@@ -189,9 +189,9 @@ function drawBlob(g, t) {
   g.beginPath(); g.ellipse(-r * 0.42, -r * 0.5, r * 0.32, r * 0.16, -0.5, 0, TAU); g.fillStyle = 'rgba(255,255,255,0.95)'; g.fill();
   // face
   const look = Math.sin(t * 0.9) * 0.8, blink = (t % 3.4) < 0.13;
-  for (const sx of [-1, 1]) { const ex = sx * 3.6 + look, ey = -0.8;
+  for (const sx of [-1, 1]) { const ex = sx * 3.1 + look, ey = -0.6;
     if (blink) { g.beginPath(); g.moveTo(ex - 1.3, ey); g.quadraticCurveTo(ex, ey + 0.8, ex + 1.3, ey); g.lineWidth = 0.55; g.lineCap = 'round'; g.strokeStyle = '#1e0a16'; g.stroke(); }
-    else { g.beginPath(); g.ellipse(ex, ey, 1.35, 1.85, 0, 0, TAU); g.fillStyle = '#1e0a16'; g.fill(); g.beginPath(); g.arc(ex - 0.45, ey - 0.7, 0.5, 0, TAU); g.fillStyle = '#fff'; g.fill(); g.beginPath(); g.arc(ex + 0.4, ey + 0.6, 0.22, 0, TAU); g.fill(); } }
+    else { g.beginPath(); g.ellipse(ex, ey, 1.15, 1.3, 0, 0, TAU); g.fillStyle = '#1e0a16'; g.fill(); } }
   for (const sx of [-1, 1]) { g.beginPath(); g.ellipse(sx * 6.2 + look, 1.8, 1.5, 0.8, 0, 0, TAU); g.fillStyle = 'rgba(255,120,160,0.45)'; g.fill(); }
   g.beginPath(); g.moveTo(-2.6 + look, 2.6); g.quadraticCurveTo(look, 5.6, 2.6 + look, 2.6); g.closePath(); g.fillStyle = '#3a0c1e'; g.fill();
   g.fillStyle = '#fff'; g.beginPath(); g.roundRect(-1.2 + look, 2.55, 1.1, 1.3, 0.25); g.fill(); g.beginPath(); g.roundRect(0.15 + look, 2.55, 1.1, 1.3, 0.25); g.fill();

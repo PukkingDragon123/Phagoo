@@ -114,7 +114,7 @@ export class HUD {
     const ab = (this.abEl = h('div', 'abilities')); el.appendChild(ab);
     // --- base actions (bottom-right) ---
     const ba = (this.baseEl = h('div', 'baseacts')); el.appendChild(ba);
-    this.baseSlots = [['punch', 'LMB'], ['stretch_punch', 'RMB'], ['shield', 'R'], ['spin_push', 'SPACE'], ['swim_boost', 'SHIFT'], ['engulf', 'E']].map(([n, k]) => { const s = h('div', 'bslot'); s.appendChild(iconCanvas(n, 40)); s.appendChild(h('kbd', '', k)); const ring = h('i', 'ring'); s.appendChild(ring); ba.appendChild(s); return { s, n, ring }; });
+    this.baseSlots = [['punch', 'LMB'], ['stretch_punch', 'RMB'], ['shield', 'R'], ['spin_push', 'SPACE'], ['swim_boost', 'SHIFT'], ['engulf', 'E']].map(([n, k]) => { const s = h('div', 'bslot'); s.appendChild(iconCanvas(n, 50)); s.appendChild(h('kbd', '', k)); const ring = h('i', 'ring'); s.appendChild(ring); ba.appendChild(s); return { s, n, ring }; });
     // --- overlays ---
     this.notes = h('div', 'notes'); el.appendChild(this.notes);
     this.hintEl = h('div', 'hint'); el.appendChild(this.hintEl);
