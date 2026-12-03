@@ -1,0 +1,77 @@
+// Persistent game state, derived stats, progression, single-slot save.
+import { MUTATIONS, PARTS, TROPHIES } from './data.js';
+
+const KEY = 'phagoo_save_v1', SKEY = 'phagoo_settings_v1';
+const listeners = {};
+export const bus = {
+  on(e, f) { (listeners[e] ||= new Set()).add(f); return () => listeners[e].delete(f); },
+  emit(e, d) { listeners[e]?.forEach((f) => f(d)); },
+};
+export function freshState() {
+  return {
+    room: 'home', door: null, checkpoint: null, chapter: 0,
+    glucose: 0, mats: { protein: 0, lipid: 0, enzyme: 0 }, level: 1, exp: 0, size: 1,
+    hp: 100, nodes: {}, mutations: {}, equipped: { active: [null, null, null], passive: [null, null, null] },
+    flags: {}, visited: {}, eaten: {}, kills: 0, eatCount: 0, collect: {}, trophies: {}, deaths: 0, playTime: 0,
+  };
+}
+export let S = freshState();
+export const settings = Object.assign({ master: 0.8, music: 0.7, sfx: 0.9, quality: 'high', shake: 1, motionBlur: true }, safeParse(localStorage.getItem(SKEY)));
+function safeParse(s) { try { return s ? JSON.parse(s) : {}; } catch { return {}; } }
+export function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch {} }
+export function hasSave() { try { return !!localStorage.getItem(KEY); } catch { return false; } }
+export function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); bus.emit('saved'); return true; } catch { return false; } }
+export function load() { const d = safeParse(localStorage.getItem(KEY)); if (!d || !d.room) return false; S = Object.assign(freshState(), d); bus.emit('loaded'); return true; }
+export function resetSave() { try { localStorage.removeItem(KEY); } catch {} S = freshState(); bus.emit('reset'); }
+export function newGame() { S = freshState(); }
+
+export function nodeFx(key) { let v = 0; for (const p of Object.values(PARTS)) for (const n of p.nodes) if (S.nodes[n.id] && n.fx[key]) v += n.fx[key]; return v; }
+export function mutLv(id) { return S.mutations[id]?.lv ?? 0; }
+export function equippedPassive(id) { return S.equipped.passive.includes(id) ? mutLv(id) : 0; }
+export function slots() { return { active: 1 + nodeFx('aslot') + (S.flags.bossSlot ? 1 : 0) > 3 ? 3 : 1 + nodeFx('aslot') + (S.flags.bossSlot ? 1 : 0), passive: Math.min(3, 1 + nodeFx('pslot')) }; }
+export function stats() {
+  const thick = equippedPassive('thick_membrane'), chain = equippedPassive('chain_combo'), flag = equippedPassive('flagella_boost'), crab = equippedPassive('crab_claw'), regen = equippedPassive('regen'), sticky = equippedPassive('sticky_membrane'), sense = equippedPassive('glucose_sense');
+  const lvl = S.level - 1;
+  const maxHp = Math.round((100 + lvl * 6 + nodeFx('hp')) * (1 + thick * 0.15));
+  return {
+    maxHp, dmg: (1 + lvl * 0.04 + nodeFx('dmg') + [0, 0.2, 0.3, 0.4][crab]) , reach: 1 + nodeFx('reach'), fist: 1 + nodeFx('fist') + (crab ? 0.15 : 0),
+    punchRate: 1 + [0, 0.12, 0.24, 0.36][chain], chain, charge: 1 + nodeFx('charge'), armor: nodeFx('armor') + (thick >= 3 ? 0.1 : 0),
+    speed: 1 + nodeFx('speed') + [0, 0.15, 0.25, 0.35][flag], currentRes: flag >= 3 ? 0.6 : flag ? 0.2 : 0,
+    shieldMax: 100 * (1 + nodeFx('shield')), shieldRegen: 22 * (1 + nodeFx('shieldRegen')), parry: nodeFx('parry') > 0,
+    digest: 1 + nodeFx('digest'), stomach: 1 + nodeFx('stomach'), eatHeal: 1 + nodeFx('eatHeal'), exp: 1 + nodeFx('exp'),
+    regen: nodeFx('regen') + [0, 0.006, 0.01, 0.015][regen], engulf: 1 + [0, 0.3, 0.6, 1][sticky], glucoseMult: 1 + [0, 0.3, 0.5, 0.7][sense],
+    spin: 1 + nodeFx('spin'), dash: 1 + nodeFx('dash'), size: S.size, armorBreak: crab >= 3,
+  };
+}
+export const expFor = (lv) => Math.round(40 * Math.pow(lv, 1.45));
+export function addExp(n) {
+  S.exp += Math.round(n * stats().exp); let ups = 0;
+  while (S.exp >= expFor(S.level)) { S.exp -= expFor(S.level); S.level++; ups++; }
+  if (ups) bus.emit('levelup', S.level);
+  bus.emit('stats');
+}
+export function addGlucose(n) { const v = Math.max(1, Math.round(n * stats().glucoseMult)); S.glucose += v; bus.emit('glucose', v); if (S.glucose >= 500) trophy('rich'); return v; }
+export function addMats(m) { for (const k in m) S.mats[k] = (S.mats[k] || 0) + m[k]; bus.emit('stats'); }
+export function addMutation(id) {
+  const def = MUTATIONS[id]; if (!def) return null;
+  const m = (S.mutations[id] ||= { lv: 0, xp: 0 }); let res;
+  if (m.lv === 0) { m.lv = 1; res = { id, lv: 1, isNew: true }; autoEquip(id); }
+  else { m.xp++; const need = m.lv; if (m.lv < 3 && m.xp >= need) { m.lv++; m.xp = 0; res = { id, lv: m.lv, upgraded: true }; } else res = { id, lv: m.lv, progress: m.xp / need }; }
+  bus.emit('mutation', res); return res;
+}
+export function autoEquip(id) {
+  const def = MUTATIONS[id], kind = def.type, sl = slots()[kind], arr = S.equipped[kind];
+  if (arr.includes(id)) return true;
+  for (let i = 0; i < sl; i++) if (!arr[i]) { arr[i] = id; bus.emit('equip'); return true; }
+  return false;
+}
+export function equip(kind, i, id) { const arr = S.equipped[kind]; const j = arr.indexOf(id); if (j >= 0) arr[j] = arr[i]; arr[i] = id; bus.emit('equip'); }
+export function canAfford(cost) { for (const k in cost) if ((k === 'glucose' ? S.glucose : S.mats[k] || 0) < cost[k]) return false; return true; }
+export function pay(cost) { for (const k in cost) { if (k === 'glucose') S.glucose -= cost[k]; else S.mats[k] -= cost[k]; } bus.emit('stats'); }
+export function buyNode(part, id) {
+  const n = PARTS[part].nodes.find((x) => x.id === id); if (!n || S.nodes[id]) return false;
+  if (n.req && !n.req.every((r) => S.nodes[r])) return false; if (!canAfford(n.cost)) return false;
+  pay(n.cost); S.nodes[id] = true; bus.emit('node', n); bus.emit('stats'); return true;
+}
+export function trophy(id) { if (S.trophies[id] || !TROPHIES[id]) return; S.trophies[id] = Date.now(); bus.emit('trophy', id); try { const t = safeParse(localStorage.getItem('phagoo_trophies')); t[id] = 1; localStorage.setItem('phagoo_trophies', JSON.stringify(t)); } catch {} }
+export function allTrophies() { return Object.assign(safeParse(localStorage.getItem('phagoo_trophies')), S.trophies); }

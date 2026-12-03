@@ -1,0 +1,94 @@
+import * as THREE from 'three';
+import { GLSL_NOISE } from '../core/math.js';
+import { tissueTextures, membraneTextures } from './textures.js';
+
+export const shared = { time: { value: 0 }, beat: { value: 0 } }; // global time + heartbeat pulse 0..1
+
+// Triplanar wet tissue for level geometry. Vertex color = AO * tint.
+export function tissueMaterial(theme) {
+  const T = tissueTextures();
+  const m = new THREE.MeshPhysicalMaterial({
+    vertexColors: true, roughness: 0.42, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.3,
+    sheen: 0.6, sheenColor: new THREE.Color(theme.sheen ?? 0xff8a8a), sheenRoughness: 0.5, envMapIntensity: 1.1,
+  });
+  const u = {
+    tAlb: { value: T.map }, tNrm: { value: T.normalMap }, tRgh: { value: T.roughnessMap }, tMask: { value: T.mask },
+    uScale: { value: theme.texScale ?? 0.16 }, uTint: { value: new THREE.Color(theme.tint ?? 0xffffff) },
+    uVein: { value: new THREE.Color(theme.vein ?? 0xff2040) }, uVeinGlow: { value: theme.veinGlow ?? 0.35 },
+    uTime: shared.time, uBeat: shared.beat, uHaze: { value: new THREE.Color(theme.haze ?? 0x4a0c14) },
+  };
+  m.userData.u = u;
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vWP; varying vec3 vWN;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix*vec4(transformed,1.0)).xyz; vWN = normalize(mat3(modelMatrix)*objectNormal);');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
+      varying vec3 vWP; varying vec3 vWN; uniform sampler2D tAlb, tNrm, tRgh, tMask; uniform float uScale, uVeinGlow, uTime, uBeat; uniform vec3 uTint, uVein, uHaze;
+      vec3 triW(){ vec3 w = pow(abs(normalize(vWN)), vec3(4.0)); return w/(w.x+w.y+w.z); }
+      vec4 tri(sampler2D t){ vec3 w = triW(); vec3 p = vWP*uScale; return texture2D(t,p.zy)*w.x + texture2D(t,p.xz)*w.y + texture2D(t,p.xy)*w.z; }`)
+      .replace('#include <map_fragment>', `vec4 tA = tri(tAlb); diffuseColor.rgb *= mix(vec3(1.0), tA.rgb * 1.25, 0.8) * uTint;
+        float fz = smoothstep(1.4, 4.2, vWP.z); diffuseColor.rgb *= mix(1.0, 0.22, fz);
+        float haze = smoothstep(-0.6, -5.0, vWP.z); float side = (1.0 - abs(normalize(vWN).z)) * (1.0 - smoothstep(0.5, 2.0, abs(vWP.z)));
+        diffuseColor.rgb *= (1.0 + side * 0.9) * (1.0 - haze * 0.9);`)
+      .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness * (0.6 + tri(tRgh).g), 0.85, haze);')
+      .replace('#include <normal_fragment_maps>', `{
+        vec3 w = triW(); vec3 p = vWP*uScale; vec3 n = normalize(vWN);
+        vec3 tx = texture2D(tNrm,p.zy).xyz*2.0-1.0, ty = texture2D(tNrm,p.xz).xyz*2.0-1.0, tz = texture2D(tNrm,p.xy).xyz*2.0-1.0;
+        tx = vec3(tx.xy + n.zy, abs(tx.z)*n.x); ty = vec3(ty.xy + n.xz, abs(ty.z)*n.y); tz = vec3(tz.xy + n.xy, abs(tz.z)*n.z);
+        vec3 wn = normalize(tx.zyx*w.x + ty.xzy*w.y + tz.xyz*w.z);
+        normal = normalize((viewMatrix*vec4(wn,0.0)).xyz); }`)
+      .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.clearcoat *= (1.0 - haze);')
+      .replace('#include <emissivemap_fragment>', `vec4 tM = tri(tMask); float pulse = 0.55 + uBeat*0.9;
+        totalEmissiveRadiance += uVein * (tM.r*uVeinGlow*pulse + tM.g*uVeinGlow*0.35) * (1.0 - fz) * (1.0 - haze*0.5) + uHaze * haze * (0.75 + 0.25*tA.r);`);
+  };
+  return m;
+}
+
+// Soft translucent wet membrane for cell characters. Wobble, hit flash, tint, fresnel alpha.
+export function cellMaterial({ color = 0xf6f2ff, sheen = 0xc9b8ff, map, normalMap, opacity = 0.93, core = 0.55, wobble = 0.035, emissive = 0x000000, rough = 0.32, transmissive = false } = {}) {
+  const M = membraneTextures();
+  const m = new THREE.MeshPhysicalMaterial({
+    color, map: map ?? M.map, normalMap: normalMap ?? M.normalMap, normalScale: new THREE.Vector2(0.6, 0.6),
+    roughness: rough, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.15, sheen: 1, sheenColor: new THREE.Color(sheen), sheenRoughness: 0.4,
+    transparent: opacity < 1, opacity: 1, emissive, envMapIntensity: 1.2, depthWrite: true,
+  });
+  const u = {
+    uTime: { value: Math.random() * 10 }, uWob: { value: wobble }, uFlash: { value: 0 }, uTintC: { value: new THREE.Color(0xffffff) },
+    uTintA: { value: 0 }, uCore: { value: core }, uOpacity: { value: opacity }, uGlow: { value: 0 }, uGlowC: { value: new THREE.Color(0xffffff) },
+  };
+  m.userData.u = u;
+  m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, u);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uWob;\n' + GLSL_NOISE)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float wn = snoise(position*1.6 + vec3(uTime*0.9, uTime*0.7, 0.0)) + 0.5*snoise(position*3.4 - uTime*1.3);
+        transformed += normal * wn * uWob;`);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFlash, uTintA, uCore, uOpacity, uGlow; uniform vec3 uTintC, uGlowC;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*uTintC*1.4, uTintA);')
+      .replace('#include <opaque_fragment>', `#include <opaque_fragment>
+        float fr = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
+        gl_FragColor.rgb += uFlash * vec3(1.0, 0.96, 0.92) + uGlowC * uGlow * (0.4 + fr);
+        gl_FragColor.a = uOpacity * mix(uCore, 1.0, smoothstep(0.0, 0.85, fr*fr*1.6));`);
+  };
+  m.customProgramCacheKey = () => 'cellmat';
+  return m;
+}
+
+// Simple glossy organic material (for enemies/props) with flash + tint support (no transparency)
+export function fleshMaterial(opts = {}) {
+  const m = cellMaterial({ opacity: 1, core: 1, wobble: opts.wobble ?? 0.02, ...opts });
+  m.transparent = false; return m;
+}
+
+// Wrap GLB materials: keep baked maps, add flash/tint/wobble uniforms.
+export function upgradeMaterial(src, opts = {}) {
+  const m = (opts.cell ? cellMaterial : fleshMaterial)({
+    color: opts.color ?? 0xffffff, map: src.map ?? null, normalMap: src.normalMap ?? null, rough: opts.rough ?? 0.4,
+    emissive: opts.emissive ?? 0x000000, wobble: opts.wobble ?? 0.0, opacity: opts.opacity ?? 1, core: opts.core ?? 1, sheen: opts.sheen ?? 0xffc0c0,
+  });
+  if (!src.map && src.color) m.color.copy(src.color);
+  if (src.roughnessMap) m.roughnessMap = src.roughnessMap;
+  if (src.emissiveMap) { m.emissiveMap = src.emissiveMap; m.emissive.set(opts.emissive ?? 0xffffff); m.emissiveIntensity = opts.emissiveIntensity ?? 2; }
+  if (src.vertexColors) m.vertexColors = true;
+  return m;
+}
