@@ -1,10 +1,10 @@
-// In-game HUD: 3D face portrait, sloshing liquid health, shield/exp, glucose, ability & passive slots with
-// pixel-art icons + cooldowns, stomach, prompts, notifications, cut-ins, boss UI, transitions & cinematic overlays.
+// In-game HUD: diegetic 3D layer (hud3d.js: face-blob health, floating ability cells) + papercraft text overlays:
+// prompts, notifications, cut-ins, boss UI, transitions and cinematic overlays.
 import * as THREE from 'three';
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
 import { getIcon, drawIcon, ICONS } from './icons3d.js';
-import { CellModel } from '../entities/cellModel.js';
+import { Hud3D } from './hud3d.js';
 import { Face } from '../gfx/face.js';
 import { S, bus, stats, slots, expFor } from '../game/state.js';
 import { MUTATIONS, ENEMIES, TROPHIES } from '../game/data.js';
@@ -63,58 +63,10 @@ export class LiquidBar {
   }
 }
 
-// ---------------- 3D portrait (scissored render of a PHAGOO bust) ----------------
-class Portrait {
-  constructor(hud) {
-    this.hud = hud; this.scene = new THREE.Scene(); this.cam = new THREE.PerspectiveCamera(28, 1, 0.1, 50); this.cam.position.set(0.15, 0.25, 4.1); this.cam.lookAt(0, 0.12, 0);
-    this.scene.add(new THREE.HemisphereLight(0xfff0f8, 0x401020, 1.6)); const k = new THREE.DirectionalLight(0xffffff, 2.6); k.position.set(2, 3, 4); this.scene.add(k); const r = new THREE.DirectionalLight(0xff8aa8, 3); r.position.set(-3, 1, -2); this.scene.add(r);
-    this.model = null; this.t = 0; this.shake = 0; this.enabled = true; this.rect = null; this.bg = new THREE.Color();
-  }
-  ensure() {
-    const P = this.hud.game.player; if (!P) return null;
-    if (!this.model) { this.model = new CellModel({ R: 1, face: { teeth: true, eyeSize: 1.05 }, scene: this.scene, opacity: 0.92, core: 0.45, fur: { shells: 22 }, arms: false }); this.scene.add(this.model.root); this.scene.environment = engine.scene.environment; }
-    const pm = P.model, m = this.model;
-    if (pm.acc.hat && !m.acc.hat) m.addHat('heli'); if (!pm.acc.hat && m.acc.hat) { m.acc.hat.parent?.remove(m.acc.hat); m.acc.hat = null; }
-    if (m.acc.hat && pm.acc.hat) { m.acc.hat.rotation.z = pm.acc.hat.rotation.z; m.acc.hat.position.x = pm.acc.hat.position.x; }
-    m.propBroken = pm.propBroken; return P;
-  }
-  render(renderer) {
-    if (!this.enabled || !this.rect) return; const P = this.ensure(); if (!P) return; const m = this.model, dt = engine.realDt;
-    this.t += dt; this.shake = damp(this.shake, 0, 6, dt);
-    const tgt = P.model.face.target; if (m.face.target !== tgt) m.face.set(tgt); m.face.talk = P.model.face.talk; m.face.lookX = Math.sin(this.t * 0.7) * 0.15 + P.aim[0] * 0.25; m.face.lookY = P.aim[1] * 0.15;
-    m.bulk = P.model.bulk; m.u.uTintA.value = P.model.u.uTintA.value; m.u.uTintC.value.copy(P.model.u.uTintC.value); m.flash = Math.max(m.flash, P.model.flash);
-    m.update(dt, { vx: Math.sin(this.t * 0.8) * 0.3, vy: Math.cos(this.t) * 0.2, aimX: 0.35, aimY: 0.1 });
-    m.root.position.set(Math.sin(this.t * 50) * this.shake * 0.06, Math.sin(this.t * 1.6) * 0.04 - 0.05, 0); m.root.rotation.y = -0.35 + Math.sin(this.t * 0.6) * 0.08; m.root.rotation.z = Math.sin(this.t * 0.9) * 0.04;
-    const R = this.rect, H = innerHeight, low = P.hpPct < 0.3 ? 0.5 + Math.sin(this.t * 8) * 0.5 : 0;
-    this.bg.setRGB(0.09 + low * 0.25, 0.015, 0.035);
-    renderer.setScissorTest(true); renderer.setScissor(R.x, H - R.y - R.h, R.w, R.h); renderer.setViewport(R.x, H - R.y - R.h, R.w, R.h);
-    const cc = renderer.getClearColor(new THREE.Color()), ca = renderer.getClearAlpha(); renderer.setClearColor(this.bg, 1); renderer.clear(true, true);
-    this.cam.aspect = R.w / R.h; this.cam.updateProjectionMatrix(); renderer.render(this.scene, this.cam);
-    renderer.setScissorTest(false); renderer.setViewport(0, 0, innerWidth, innerHeight); renderer.setClearColor(cc, ca);
-  }
-}
-
 export class HUD {
   constructor(game, root) {
     this.game = game; this.root = root; this.t = 0;
     const el = (this.el = h('div', 'hud')); root.appendChild(el);
-    // --- top-left vitals ---
-    const v = h('div', 'vitals'); el.appendChild(v);
-    this.pframe = h('div', 'portrait'); this.pframe.innerHTML = '<i class="pc tl"></i><i class="pc tr"></i><i class="pc bl"></i><i class="pc br"></i><b class="lv">1</b>'; v.appendChild(this.pframe); this.lvEl = this.pframe.querySelector('.lv');
-    const bars = h('div', 'bars'); v.appendChild(bars);
-    this.hpBar = new LiquidBar(300, 36, { bg: '#2a0a14', hi: '#ffffff', mid: '#f3ecff', lo: '#cfc0ee', shine: '#ffffff', bubble: 'rgba(205,190,240,0.9)', edge: '#ffffff', trail: '#ff4a6a', bubbles: 7 });
-    const hpw = h('div', 'bar hp'); hpw.appendChild(this.hpBar.c); this.hpTxt = h('span', 'bartxt', '100%'); hpw.appendChild(this.hpTxt); bars.appendChild(hpw); this.hpw = hpw;
-    this.shBar = new LiquidBar(200, 14, { bg: '#0a1a2a', hi: '#e8fbff', mid: '#9fe8ff', lo: '#5ab0e0', shine: '#ffffff', bubble: 'rgba(255,255,255,0.7)', edge: '#ffffff', trail: '#ff6a6a', bubbles: 2 });
-    const shw = h('div', 'bar sh'); shw.appendChild(this.shBar.c); bars.appendChild(shw); this.shw = shw;
-    const ex = h('div', 'bar ex'); this.exFill = h('i'); ex.appendChild(this.exFill); bars.appendChild(ex);
-    const row = h('div', 'subrow'); bars.appendChild(row);
-    const glu = h('div', 'glu'); glu.appendChild(iconCanvas('glucose', 26)); this.gluTxt = h('span', '', '0'); glu.appendChild(this.gluTxt); row.appendChild(glu); this.gluEl = glu; this.gluShown = 0;
-    this.stomachEl = h('div', 'stomach'); row.appendChild(this.stomachEl);
-    // --- ability bar (bottom-left) ---
-    const ab = (this.abEl = h('div', 'abilities')); el.appendChild(ab);
-    // --- base actions (bottom-right) ---
-    const ba = (this.baseEl = h('div', 'baseacts')); el.appendChild(ba);
-    this.baseSlots = [['punch', 'LMB'], ['stretch_punch', 'RMB'], ['shield', 'R'], ['spin_push', 'SPACE'], ['swim_boost', 'SHIFT'], ['engulf', 'E']].map(([n, k]) => { const s = h('div', 'bslot'); s.appendChild(iconCanvas(n, 50)); s.appendChild(h('kbd', '', k)); const ring = h('i', 'ring'); s.appendChild(ring); ba.appendChild(s); return { s, n, ring }; });
     // --- overlays ---
     this.notes = h('div', 'notes'); el.appendChild(this.notes);
     this.hintEl = h('div', 'hint'); el.appendChild(this.hintEl);
@@ -133,52 +85,22 @@ export class HUD {
     this.cut = h('div', 'cutin'); root.appendChild(this.cut);
     this.center = h('div', 'centercard'); root.appendChild(this.center);
     this.radioEl = h('div', 'radio'); root.appendChild(this.radioEl);
-    this.portrait = new Portrait(this); engine.portrait = this.portrait;
-    this.cdEls = []; this.buildSlots();
+    this.h3 = new Hud3D(this); engine.portrait = this.h3;
     this.prompt = null; this.visible = true; this.hpPctShown = 1; this.lastHp = 1; this.objText = null;
     this.unsub = [
-      bus.on('equip', () => this.buildSlots()), bus.on('node', () => this.buildSlots()), bus.on('stats', () => this.buildSlots(true)),
+      bus.on('equip', () => this.h3.sync()), bus.on('node', () => this.h3.sync()), bus.on('stats', () => this.h3.sync()),
       bus.on('digested', (d) => this.noteDigest(d)), bus.on('mutation', (m) => this.noteMutation(m)), bus.on('levelup', (l) => this.levelUp(l)),
-      bus.on('trophy', (id) => this.noteTrophy(id)), bus.on('saved', () => this.toast('part_nucleus', 'Progress saved', 'save')), bus.on('glucose', () => { this.gluEl.classList.remove('pop'); void this.gluEl.offsetWidth; this.gluEl.classList.add('pop'); }),
+      bus.on('trophy', (id) => this.noteTrophy(id)), bus.on('saved', () => this.toast('part_nucleus', 'Progress saved', 'save')),
     ];
     addEventListener('resize', () => this.measure()); this.measure();
     this.offTick = engine.on((dt, raw) => this.drawWipe(raw));
   }
-  measure() { const r = this.pframe.getBoundingClientRect(); this.portrait.rect = { x: Math.round(r.left + 6), y: Math.round(r.top + 6), w: Math.round(r.width - 12), h: Math.round(r.height - 12) }; this.wipe.width = Math.ceil(innerWidth / 6); this.wipe.height = Math.ceil(innerHeight / 6); this.slCan.width = Math.ceil(innerWidth / 3); this.slCan.height = Math.ceil(innerHeight / 3); }
-  show(on) { this.visible = on; this.el.classList.toggle('hidden', !on); this.portrait.enabled = on; }
-  buildSlots(soft) {
-    const sl = slots(), key = JSON.stringify([sl, S.equipped, Object.entries(S.mutations).map(([k, v]) => k + v.lv)]); if (soft && key === this._slotKey) return; this._slotKey = key;
-    this.abEl.innerHTML = ''; this.cdEls = [];
-    const act = h('div', 'srow act'); this.abEl.appendChild(act); const keys = ['Q', '2', '3'];
-    for (let i = 0; i < 3; i++) {
-      const id = S.equipped.active[i], locked = i >= sl.active; const s = h('div', 'slot big' + (locked ? ' locked' : id ? '' : ' empty'));
-      if (locked) s.appendChild(iconCanvas('slot_locked', 56)); else if (id) { s.appendChild(iconCanvas(MUTATIONS[id].icon, 56)); const lv = S.mutations[id]?.lv ?? 1; s.appendChild(h('span', 'lvp', '◆'.repeat(lv))); } else s.appendChild(iconCanvas('slot_empty', 56));
-      s.appendChild(h('kbd', '', keys[i])); const cd = h('i', 'cd'); s.appendChild(cd); const cdt = h('span', 'cdt'); s.appendChild(cdt);
-      if (id) s.title = MUTATIONS[id].name; act.appendChild(s); this.cdEls.push({ id, cd, cdt, s });
-    }
-    const pas = h('div', 'srow pas'); this.abEl.appendChild(pas);
-    for (let i = 0; i < 3; i++) { const id = S.equipped.passive[i], locked = i >= sl.passive; const s = h('div', 'slot small' + (locked ? ' locked' : id ? '' : ' empty')); s.appendChild(iconCanvas(locked ? 'slot_locked' : id ? MUTATIONS[id].icon : 'slot_empty', 36)); if (id) { s.title = MUTATIONS[id].name; s.appendChild(h('span', 'lvp', '◆'.repeat(S.mutations[id]?.lv ?? 1))); } pas.appendChild(s); }
-  }
+  measure() { this.wipe.width = Math.ceil(innerWidth / 6); this.wipe.height = Math.ceil(innerHeight / 6); this.slCan.width = Math.ceil(innerWidth / 3); this.slCan.height = Math.ceil(innerHeight / 3); }
+  show(on) { this.visible = on; this.el.classList.toggle('hidden', !on); this.h3.enabled = on; }
   // ---------- per-frame ----------
   update(dt) {
     this.t += dt; const P = this.game.player; if (!P) return;
-    const pct = clamp(P.hp / P.maxHp); this.hpBar.update(dt, pct); this.hpTxt.textContent = Math.ceil(pct * 100) + '%';
-    if (pct < this.lastHp - 0.001) { this.hpw.classList.remove('hit'); void this.hpw.offsetWidth; this.hpw.classList.add('hit'); this.portrait.shake = 1; } this.lastHp = pct;
-    this.hpw.classList.toggle('low', pct < 0.3); this.hpw.classList.toggle('bulk', P.bulkT > 0);
-    this.shBar.update(dt, clamp(P.shield.val / P.st.shieldMax)); this.shw.classList.toggle('broken', P.shield.broken); this.shw.classList.toggle('up', P.shield.up);
-    this.exFill.style.transform = `scaleX(${clamp(S.exp / expFor(S.level))})`; this.lvEl.textContent = S.level;
-    if (this.gluShown !== S.glucose) { this.gluShown += Math.sign(S.glucose - this.gluShown) * Math.max(1, Math.floor(Math.abs(S.glucose - this.gluShown) * 0.2)); this.gluTxt.textContent = this.gluShown; }
-    // stomach
-    const cap = P.st.stomach, sk = cap + ':' + P.stomach.map((s) => s.e.type).join(',');
-    if (sk !== this._stomK) { this._stomK = sk; this.stomachEl.innerHTML = ''; for (let i = 0; i < cap; i++) { const s = P.stomach[i]; const d = h('div', 'st' + (s ? ' full' : '')); if (s) d.appendChild(iconCanvas(ENEMIES[s.e.type]?.icon || 'enemy_staph', 22)); d.appendChild(h('i')); this.stomachEl.appendChild(d); } }
-    [...this.stomachEl.children].forEach((d, i) => { const s = P.stomach[i]; if (s) d.lastChild.style.setProperty('--p', clamp(s.t / s.dur)); });
-    // cooldowns & icon animation
-    for (const c of this.cdEls) { if (!c.id) continue; const left = P.cds[c.id] || 0, max = MUTATIONS[c.id].cd || 1; c.cd.style.setProperty('--p', clamp(left / max)); c.cdt.textContent = left > 0.05 ? (left < 1 ? left.toFixed(1) : Math.ceil(left)) : ''; c.s.classList.toggle('ready', left <= 0); if (left <= 0 && c.wasCd) { c.s.classList.remove('flashr'); void c.s.offsetWidth; c.s.classList.add('flashr'); } c.wasCd = left > 0; c.s.classList.toggle('active', (c.id === 'bulk_up' && P.bulkT > 0)); }
-    if ((this._iconT = (this._iconT || 0) + dt) > 1 / 6) { this._iconT = 0; for (const c of this.el.querySelectorAll('.slot canvas.ico, .bslot canvas.ico, .glu canvas.ico, .stomach canvas.ico')) animIcon(c, this.t); }
-    // base actions state
-    const B = this.baseSlots; B[1].ring.style.setProperty('--p', P.charging ? clamp(P.charge) : 0); B[2].s.classList.toggle('on', P.shield.up); B[2].s.classList.toggle('off', P.shield.broken); B[2].ring.style.setProperty('--p', P.shield.broken ? 0 : clamp(P.shield.val / P.st.shieldMax));
-    B[3].s.classList.toggle('off', P.bulkT > 0); B[3].ring.style.setProperty('--p', P.spinning ? clamp(P.spinC) : 0); B[4].s.classList.toggle('on', input.key('ShiftLeft') || input.key('ShiftRight')); B[5].s.classList.toggle('on', !!P.engulf);
-    B[0].s.classList.toggle('on', !!P.punch && !P.punch.heavy);
+    this.h3.update(dt);
     // prompts
     this.updatePrompts(dt);
     // boss
@@ -282,7 +204,7 @@ export class HUD {
     else if (m.upgraded) this.unlockCard(def.icon, 'MUTATION EVOLVED', `${def.name} Lv.${m.lv}`, def.lv[m.lv - 1]);
     else { const n = this.card('mut', `<header><span>MUTATION DNA</span><b>${def.name}</b></header><div class="prog"><i style="--p:${m.progress}"></i></div>`); n.querySelector('header').prepend(iconCanvas(def.icon, 40)); }
   }
-  levelUp(l) { const n = this.card('lvl', `<header><span>LEVEL UP!</span><b>Level ${l}</b></header><p>+HP · +Damage</p>`, 3.5); n.querySelector('header').prepend(iconCanvas('part_nucleus', 40)); this.game.sfx?.('levelup'); this.lvEl.classList.remove('pop'); void this.lvEl.offsetWidth; this.lvEl.classList.add('pop'); }
+  levelUp(l) { const n = this.card('lvl', `<header><span>LEVEL UP!</span><b>Level ${l}</b></header><p>+HP · +Damage</p>`, 3.5); n.querySelector('header').prepend(iconCanvas('part_nucleus', 40)); this.game.sfx?.('levelup'); }
   noteTrophy(id) { const T = TROPHIES[id]; if (!T) return; const n = this.card('trophy', `<header><span>TROPHY UNLOCKED</span><b>${T.name}</b></header><p>${T.desc}</p>`, 5); n.querySelector('header').prepend(iconCanvas('trophy_' + id, 44)); this.game.sfx?.('trophy'); }
   toast(icon, text) { const n = this.card('toast', `<span>${text}</span>`, 2); n.prepend(iconCanvas(icon, 22)); }
   memory(o) {
@@ -294,5 +216,5 @@ export class HUD {
     this.show(false); void c.offsetWidth; c.classList.add('on'); this.game.sfx?.('death_sting');
     await sleep(2600); c.classList.remove('on'); await sleep(200); this.show(true);
   }
-  dispose() { this.offTick?.(); this.unsub.forEach((f) => f()); this.el.remove(); engine.portrait = null; }
+  dispose() { this.offTick?.(); this.unsub.forEach((f) => f()); this.el.remove(); engine.portrait = null; this.h3.dispose(); }
 }

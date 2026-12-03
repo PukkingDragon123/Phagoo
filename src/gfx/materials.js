@@ -8,8 +8,8 @@ export const shared = { time: { value: 0 }, beat: { value: 0 } }; // global time
 export function tissueMaterial(theme) {
   const T = tissueTextures();
   const m = new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.42, metalness: 0, clearcoat: 0.6, clearcoatRoughness: 0.3,
-    sheen: 0.6, sheenColor: new THREE.Color(theme.sheen ?? 0xff8a8a), sheenRoughness: 0.5, envMapIntensity: 1.1,
+    vertexColors: true, roughness: 0.7, metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.6,
+    sheen: 0.6, sheenColor: new THREE.Color(theme.sheen ?? 0xff8a8a), sheenRoughness: 0.5, envMapIntensity: 0.45,
   });
   const u = {
     tAlb: { value: T.map }, tNrm: { value: T.normalMap }, tRgh: { value: T.roughnessMap }, tMask: { value: T.mask },
@@ -38,6 +38,7 @@ export function tissueMaterial(theme) {
         vec3 wn = normalize(tx.zyx*w.x + ty.xzy*w.y + tz.xyz*w.z);
         normal = normalize((viewMatrix*vec4(wn,0.0)).xyz); }`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.clearcoat *= (1.0 - haze);')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + PAINT_GLSL)
       .replace('#include <emissivemap_fragment>', `vec4 tM = tri(tMask); float pulse = 0.55 + uBeat*0.9;
         totalEmissiveRadiance += uVein * (tM.r*uVeinGlow*pulse + tM.g*uVeinGlow*0.35) * (1.0 - fz) * (1.0 - haze*0.5) + uHaze * haze * (0.75 + 0.25*tA.r);`);
   };
@@ -45,16 +46,21 @@ export function tissueMaterial(theme) {
 }
 
 // Soft translucent wet membrane for cell characters. Wobble, hit flash, tint, fresnel alpha.
+// Painted light: soft 3-tone ramp on direct diffuse, muted specular (gouache instead of glossy plastic)
+export const PAINT_GLSL = `
+  { float dl = dot(reflectedLight.directDiffuse, vec3(0.299,0.587,0.114)); float b = clamp(dl, 0.0, 1.6) * 2.6;
+    float q = (floor(b) + smoothstep(0.32, 0.68, fract(b))) / 2.6; reflectedLight.directDiffuse *= mix(1.0, q / max(dl, 1e-4), 0.75);
+    reflectedLight.directSpecular *= 0.28; reflectedLight.indirectSpecular *= 0.35; reflectedLight.indirectDiffuse *= 1.12; }`;
 export function cellMaterial({ color = 0xf6f2ff, sheen = 0xc9b8ff, map, normalMap, opacity = 0.93, core = 0.55, wobble = 0.035, emissive = 0x000000, rough = 0.32, transmissive = false } = {}) {
   const M = membraneTextures();
   const m = new THREE.MeshPhysicalMaterial({
     color, map: map ?? M.map, normalMap: normalMap ?? M.normalMap, normalScale: new THREE.Vector2(0.6, 0.6),
-    roughness: rough, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.15, sheen: 1, sheenColor: new THREE.Color(sheen), sheenRoughness: 0.4,
-    transparent: opacity < 1, opacity: 1, emissive, envMapIntensity: 1.2, depthWrite: true,
+    roughness: Math.max(rough, 0.62), metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.55, sheen: 0.8, sheenColor: new THREE.Color(sheen), sheenRoughness: 0.6,
+    transparent: opacity < 1, opacity: 1, emissive, envMapIntensity: 0.4, depthWrite: true,
   });
   const u = {
     uTime: { value: Math.random() * 10 }, uWob: { value: wobble }, uFlash: { value: 0 }, uTintC: { value: new THREE.Color(0xffffff) },
-    uTintA: { value: 0 }, uCore: { value: core }, uOpacity: { value: opacity }, uGlow: { value: 0 }, uGlowC: { value: new THREE.Color(0xffffff) },
+    uTintA: { value: 0 }, uCore: { value: core }, uOpacity: { value: opacity }, uGlow: { value: 0 }, uGlowC: { value: new THREE.Color(0xffffff) }, uInkRim: { value: 0 },
   };
   m.userData.u = u;
   m.onBeforeCompile = (s) => {
@@ -63,12 +69,14 @@ export function cellMaterial({ color = 0xf6f2ff, sheen = 0xc9b8ff, map, normalMa
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float wn = snoise(position*1.6 + vec3(uTime*0.9, uTime*0.7, 0.0)) + 0.5*snoise(position*3.4 - uTime*1.3);
         transformed += normal * wn * uWob;`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFlash, uTintA, uCore, uOpacity, uGlow; uniform vec3 uTintC, uGlowC;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFlash, uTintA, uCore, uOpacity, uGlow, uInkRim; uniform vec3 uTintC, uGlowC;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*uTintC*1.4, uTintA);')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + PAINT_GLSL)
       .replace('#include <opaque_fragment>', `#include <opaque_fragment>
         float fr = 1.0 - abs(dot(normalize(normal), normalize(vViewPosition)));
         gl_FragColor.rgb += uFlash * vec3(1.0, 0.96, 0.92) + uGlowC * uGlow * (0.4 + fr);
-        gl_FragColor.a = uOpacity * mix(uCore, 1.0, smoothstep(0.0, 0.85, fr*fr*1.6));`);
+        gl_FragColor.a = uOpacity * mix(uCore, 1.0, smoothstep(0.0, 0.85, fr*fr*1.6));
+        float rimI = smoothstep(0.58, 0.8, fr) * uInkRim; gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(0.165, 0.08, 0.14), rimI); gl_FragColor.a = max(gl_FragColor.a, rimI);`);
   };
   m.customProgramCacheKey = () => 'cellmat';
   return m;

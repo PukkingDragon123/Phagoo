@@ -2,9 +2,10 @@
 """
 PHAGOO asset builder (headless Blender / bpy 5.3).
 
-Builds every 3D game asset procedurally, bakes procedural shader detail
-(base color, normal, roughness, AO, emissive, alpha) to textures with Cycles
-and exports one .glb per asset into public/models/.
+Builds every 3D game asset procedurally, paints it with a procedural
+"gouache" recipe (flat colour blocks, brush strokes, painted light / shadow,
+painted AO), bakes that to a base-colour texture with Cycles and exports one
+.glb per asset into public/models/.
 
 Usage (see README.md):
     python tools/blender/build_assets.py                # build + preview all
@@ -876,6 +877,164 @@ class NB:
     def pointiness(self):
         return self.geom().outputs['Pointiness']
 
+    def img(self, path, vec, extension='CLIP', interp='Linear', noncolor=False):
+        """Sample an image (e.g. a PIL-drawn decal) at vector `vec` (u, v in 0..1)."""
+        im = bpy.data.images.load(path, check_existing=True)
+        im.colorspace_settings.name = 'Non-Color' if noncolor else 'sRGB'
+        n = self.node('ShaderNodeTexImage')
+        n.image = im
+        n.extension = extension
+        n.interpolation = interp
+        self.set(n.inputs['Vector'], vec)
+        return n
+
+
+# ---------------------------------------------------------------------------
+# painterly finish ("gouache" look)
+# ---------------------------------------------------------------------------
+# Every recipe first designs flat local colour blocks, then `paint()` lays them
+# down like a painter would: soft 3-4 value bands toward a fixed top-left key
+# light (warm, lighter light side; cool, saturated shadow side), band borders
+# broken up by elongated brush dabs, per-dab value/hue jitter and bristle
+# streaks.  Painted ambient occlusion (hue-shifted, soft) is added after the
+# bake in BakeGroup._compose.  No photoreal micro detail / normal maps.
+
+LIGHT = Vector((-0.36, -0.58, 0.73)).normalized()   # game key light (three.js (-6, 12, 14)) in Blender space
+VIEW = Vector((0.0, -1.0, 0.0))                      # game camera looks at the +Z (glTF) / -Y (Blender) side
+SHADOW_TINT = (0.52, 0.44, 0.8)                      # cool violet shadow side
+HI_TINT = (1.0, 0.78, 0.42)                          # warm (yellowish) light side
+AO_TINT = (0.40, 0.26, 0.52)                         # painted crevice colour (multiplied)
+
+
+def C(h, k=1.0):
+    """sRGB hex ('#rrggbb') or 0..1 sRGB tuple -> linear tuple for shader constants (optionally value-scaled)."""
+    if isinstance(h, str):
+        h = h.lstrip('#')
+        h = tuple(int(h[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+    out = []
+    for c in h[:3]:
+        c = min(1.0, max(0.0, c * k))
+        out.append(c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4)
+    return tuple(out)
+
+
+def _aniso(nb, P, direction, stretch):
+    """Compress coordinates along `direction` so features become `stretch` x longer along it."""
+    D = Vector(direction).normalized()
+    proj = nb.dot(P, tuple(D))
+    return nb.vsub(P, nb.vscale(tuple(D), nb.mul(proj, 1.0 - 1.0 / stretch)))
+
+
+def _hash(nb, x, k=0.0):
+    """Pseudo-random 0..1 from a (quantised) value."""
+    return nb.math('FRACT', nb.mul(nb.sin(nb.add(nb.mul(x, 12.9898), k)), 43758.5453))
+
+
+def brush(nb, P, p):
+    """Brush-stroke fields shared by a material.
+    Strokes = iso-bands of an anisotropic noise (elongated along two stroke directions, crisp curved edges),
+    each band gets its own random value.
+    r: stroke value 0..1; bristle: fine streaks along the strokes (0..1); sel: stroke-direction patch mask;
+    low: soft low-frequency wash field (0..1)."""
+    key = ('brush', id(P)) + tuple(repr(p.get(k)) for k in ('scale', 'dab', 'stretch', 'bands_k', 'sdir', 'sdir2',
+                                                             'dab_warp', 'dir_patch', 'wash'))
+    cache = getattr(nb, '_cache', None)
+    if cache is None:
+        cache = nb._cache = {}
+    if key in cache:
+        return cache[key]
+    sc = p.get('scale', 1.0)
+    Ps = nb.vscale(P, 1.0 / sc)
+    s = p.get('dab', 3.0)
+    st = p.get('stretch', 5.0)
+    K = p.get('bands_k', 9.0)
+    d1 = Vector(p.get('sdir', (0.62, 0.2, 0.76))).normalized()
+    d2 = Vector(p.get('sdir2', (-0.72, 0.35, 0.6))).normalized()
+    Pw = nb.warp(Ps, p.get('dab_warp', 0.12), 1.4)
+    n1 = nb.nfac(_aniso(nb, Pw, d1, st), s, 1.0, 0.5)
+    n2 = nb.nfac(nb.vadd(_aniso(nb, Pw, d2, st), (11.3, 4.7, 2.9)), s, 1.0, 0.5)
+    sel = nb.math('GREATER_THAN', nb.nfac(nb.vadd(Ps, (3.1, 7.7, 1.3)), p.get('dir_patch', 1.0), 1), 0.5)
+    r1 = _hash(nb, nb.math('FLOOR', nb.mul(n1, K)), 0.31)
+    r2 = _hash(nb, nb.math('FLOOR', nb.mul(n2, K)), 7.17)
+    r = nb.lerp(r1, r2, sel)
+    b1 = nb.nfac(_aniso(nb, Ps, d1, 18.0), s * 7.0, 2, 0.5)
+    b2 = nb.nfac(nb.vadd(_aniso(nb, Ps, d2, 18.0), (5.0, 1.0, 3.0)), s * 7.0, 2, 0.5)
+    bristle = nb.mrange(nb.lerp(b1, b2, sel), 0.25, 0.75)
+    low = nb.mrange(nb.nfac(nb.warp(Ps, 0.35, 0.9), p.get('wash', 1.3), 2, 0.5), 0.25, 0.75)
+    out = dict(r=r, bristle=bristle, sel=sel, low=low, Ps=Ps)
+    cache[key] = out
+    return out
+
+
+def dab_mask(nb, B, x, soft=0.12, dither=0.35):
+    """Turn a 0..1 field into a painted mask: threshold at 0.5 dithered per brush dab (stroke-shaped border)."""
+    xx = nb.add(x, nb.mul(nb.sub(B['r'], 0.5), dither))
+    xx = nb.add(xx, nb.mul(nb.sub(B['bristle'], 0.5), dither * 0.5))
+    return nb.sstep(0.5 - soft, 0.5 + soft, xx)
+
+
+def wash(nb, B, col, col2, amt=0.35, lo=0.45, hi=0.75):
+    """Colour bleed: a second hue washed in over soft low-frequency patches (dab-dithered borders)."""
+    m = nb.mrange(nb.add(B['low'], nb.mul(nb.sub(B['r'], 0.5), 0.12)), lo, hi, 0.0, amt)
+    return nb.mixc(m, col, col2)
+
+
+def paint(nb, P, p, col, tone=None, B=None, gmask=None):
+    """Lay the flat local colour `col` down with painted light & shadow.
+    tone: optional socket added to the light value (-1..1, e.g. painted occlusion of a region).
+    gmask: optional 0..1 socket limiting where the painted glint may appear."""
+    B = B or brush(nb, P, p)
+    N = nb.geom().outputs['Normal']
+    lam = nb.dot(N, tuple(LIGHT))
+    nz_ = nb.sep(N)[2]
+    T = nb.add(0.5, nb.mul(nb.add(nb.mul(lam, 0.6), nb.mul(nz_, 0.4)), p.get('contrast', 0.62)))
+    if tone is not None:
+        T = nb.add(T, tone)
+    k = p.get('bands', 4)
+    Tq = nb.div(nb.math('FLOOR', nb.add(nb.mul(nb.clamp01(T), k - 1), nb.mul(B['r'], 0.98))), k - 1)
+    T2 = nb.lerp(T, Tq, p.get('band', 0.5))
+    T2 = nb.add(T2, nb.mul(nb.sub(B['bristle'], 0.5), p.get('bristle', 0.16)))
+    T2 = nb.clamp01(T2)
+    shade = p.get('shade', 1.0)
+    st = p.get('shadow', SHADOW_TINT)
+    st = tuple(1.0 - (1.0 - c) * shade for c in st)
+    shadow = nb.mixc(1.0, col, st, 'MULTIPLY')
+    # core shadow: a slightly deeper, more saturated band just past the terminator; bounce light below it
+    core = p.get('core', 0.14) * shade
+    if core:
+        cm = nb.mul(nb.sstep(0.06, 0.2, T2), nb.sstep(0.42, 0.26, T2))
+        shadow = nb.mixc(nb.mul(cm, core * 4.0), shadow, nb.mixc(1.0, shadow, (0.78, 0.7, 0.86), 'MULTIPLY'))
+        shadow = nb.mixc(nb.mul(nb.sstep(0.1, 0.0, T2), 0.35 * shade), shadow, nb.mixc(0.35, col, p.get('bounce', (1.0, 0.55, 0.45))))
+    hm = p.get('hi_mul', (1.34, 1.22, 1.02))
+    hm = tuple(1.0 + (c - 1.0) * shade for c in hm)
+    lit = nb.mixc(p.get('hi_amt', 0.08) * shade, nb.mixc(1.0, col, hm, 'MULTIPLY'), p.get('hi', HI_TINT))
+    lo_ = nb.mixc(nb.clamp01(nb.mul(T2, 2.0)), shadow, col)
+    out = nb.mixc(nb.clamp01(nb.sub(nb.mul(T2, 2.0), 1.0)), lo_, lit)
+    # painted glint (glossy things): a soft brushed highlight shape facing the key light
+    g = p.get('glint', 0.0)
+    if g:
+        H = (LIGHT + VIEW * 0.6).normalized()
+        nh = nb.dot(N, tuple(H))
+        nh = nb.add(nh, nb.mul(nb.sub(B['bristle'], 0.5), 0.016))
+        # small comma-like highlight: thresholds are tightened so the glint stays a dab, never a white blotch
+        glo = 1.0 - (1.0 - p.get('glint_lo', 0.9)) * p.get('glint_k', 0.42)
+        gl = nb.sstep(glo, glo + p.get('glint_w', 0.012), nh)
+        if gmask is not None:
+            gl = nb.mul(gl, gmask)
+        out = nb.mixc(nb.mul(gl, g), out, p.get('glint_c', (1.0, 0.97, 0.9)))
+    # stroke jitter: each stroke a slightly different value / hue
+    jit = p.get('jit', 0.1)
+    out = nb.hsv(out, nb.add(0.5, nb.mul(nb.sub(B['r'], 0.5), p.get('hue_jit', 0.016))), 1.0,
+                 nb.add(1.0, nb.mul(nb.sub(B['r'], 0.5), jit)))
+    return out
+
+
+def finish(nb, P, p, col, **extra):
+    """Standard recipe tail: painted colour + matte, no height."""
+    out = dict(color=paint(nb, P, p, col, extra.pop('tone', None), gmask=extra.pop('gmask', None)))
+    out.update(extra)
+    return out
+
 
 # ---------------------------------------------------------------------------
 # bake pipeline
@@ -921,9 +1080,9 @@ class Part:
         self.ao_dist = ao_dist
 
 
-def make_bake_material(part, idx):
+def make_bake_material(part, idx, want_normal=False):
     ng = build_recipe_group('R_%s_%d' % (part.ob.name, idx), part.recipe, part.params)
-    bump = ng['bump']
+    bump = ng['bump'] if want_normal else 0.0
     mat = bpy.data.materials.new('BAKE_%s_%d' % (part.ob.name, idx))
     nt = mat.node_tree
     nt.nodes.clear()
@@ -956,7 +1115,7 @@ def make_bake_material(part, idx):
     em = nb.node('ShaderNodeEmission')
     em.inputs['Strength'].default_value = 1.0
     ao = nb.node('ShaderNodeAmbientOcclusion')
-    ao.samples = 16
+    ao.samples = part.params.get('ao_samples', 24)
     ao.only_local = part.ao_local
     ao.inputs['Distance'].default_value = part.ao_dist
     out = nb.node('ShaderNodeOutputMaterial')
@@ -1047,53 +1206,94 @@ def save_np(arr, path, quality=88):
         if path.lower().endswith('.png'):
             rgb.save(path, optimize=True)
         else:
-            rgb.save(path, quality=quality, subsampling=0 if path.endswith('_nrm.jpg') else 2, optimize=True)
+            rgb.save(path, quality=quality, subsampling=0, optimize=True)
     return path
 
 
-def dilate_np(arr, mask, iters=8):
-    """Push colours outward from covered texels into the gutters (cheap edge padding)."""
-    a = arr.copy()
-    m = mask.copy()
-    for _ in range(iters):
-        if m.all():
-            break
-        acc = np.zeros_like(a)
-        cnt = np.zeros(m.shape, np.float32)
-        for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            sm = np.roll(m, (dy, dx), (0, 1))
-            sa = np.roll(a, (dy, dx), (0, 1))
-            acc += sa * sm[..., None]
-            cnt += sm
-        grow = (~m) & (cnt > 0)
-        a[grow] = acc[grow] / cnt[grow][..., None]
-        m = m | grow
-    return a
+def blur_np(a, sigma):
+    """Separable gaussian blur (wraps at the borders - fine for texture atlases with gutters)."""
+    if sigma <= 0.05:
+        return a
+    r = max(1, int(math.ceil(sigma * 2.5)))
+    k = np.exp(-0.5 * (np.arange(-r, r + 1) / sigma) ** 2)
+    k /= k.sum()
+    out = a.astype(np.float32)
+    for ax in (0, 1):
+        acc = np.zeros_like(out)
+        for i, w in enumerate(k):
+            acc += np.roll(out, i - r, axis=ax) * w
+        out = acc
+    return out
+
+
+def kuwahara_np(img, r=2):
+    """Classic 4-quadrant Kuwahara filter (oil-paint flattening) on an HxWx3 float image."""
+    if r <= 0:
+        return img
+    H, W, _ = img.shape
+    pad = np.pad(img, ((r, r), (r, r), (0, 0)), mode='wrap')
+    lum = pad @ np.array([0.299, 0.587, 0.114], np.float32)
+
+    def box(a):
+        c = np.cumsum(np.cumsum(np.pad(a, [(1, 0), (1, 0)] + [(0, 0)] * (a.ndim - 2)), 0), 1)
+        return c
+    S = box(pad)
+    S2 = box(lum ** 2)
+    S1 = box(lum)
+
+    def region(Cs, y0, x0):
+        # sum over window [y0, y0+r], [x0, x0+r] for every output pixel
+        ys = np.arange(H)[:, None] + y0
+        xs = np.arange(W)[None, :] + x0
+        a = Cs[ys + r + 1, xs + r + 1] - Cs[ys, xs + r + 1] - Cs[ys + r + 1, xs] + Cs[ys, xs]
+        return a
+    n = float((r + 1) ** 2)
+    best = None
+    bestv = None
+    for (y0, x0) in ((0, 0), (0, r), (r, 0), (r, r)):
+        m = region(S, y0, x0) / n
+        ml = region(S1, y0, x0) / n
+        v = region(S2, y0, x0) / n - ml ** 2
+        if best is None:
+            best, bestv = m, v
+        else:
+            sel = v < bestv
+            best = np.where(sel[..., None], m, best)
+            bestv = np.where(sel, v, bestv)
+    return best
 
 
 class BakeGroup:
-    """A set of parts sharing one texture atlas."""
+    """A set of parts sharing one painted texture atlas (base colour, optional emissive / alpha)."""
 
-    def __init__(self, name, parts, res=HERO, passes=('color', 'rough', 'normal', 'ao'),
-                 ao_albedo=0.35, ao_orm=0.8, uv_angle=75.0, uv_margin=None, uv='smart',
-                 jpeg_q=84, alpha=False, emit=False, res_h=None):
+    def __init__(self, name, parts, res=512, ao_amt=0.7, ao_tint=AO_TINT, ao_gamma=0.85, ao_gain=1.25,
+                 ao_blur=1.2, uv_angle=66.0, uv_margin=None, uv='smart', jpeg_q=88, alpha=False, emit=False,
+                 res_h=None, normal=False, kuwahara=1, ao_samples=6):
         self.name = name
         self.parts = parts
         self.res = res
         self.res_h = res_h or res
-        self.passes = list(passes)
-        if emit and 'emit' not in self.passes:
+        self.passes = ['color', 'ao', 'aow']
+        if emit:
             self.passes.append('emit')
-        if alpha and 'alpha' not in self.passes:
+        if alpha:
             self.passes.append('alpha')
-        self.ao_albedo = ao_albedo
-        self.ao_orm = ao_orm
+        if normal:
+            self.passes.append('normal')
+        self.ao_amt = ao_amt
+        self.ao_tint = np.array(ao_tint, np.float32)
+        self.ao_gamma = ao_gamma
+        self.ao_gain = ao_gain
+        self.ao_blur = ao_blur
+        self.ao_samples = ao_samples
         self.uv_angle = uv_angle
-        self.uv_margin = uv_margin if uv_margin is not None else (5.0 / res)
+        self.uv_margin = uv_margin if uv_margin is not None else (6.0 / res)
         self.uv = uv
         self.jpeg_q = jpeg_q
         self.alpha = alpha
         self.emit = emit
+        self.normal = normal
+        self.kuwahara = kuwahara
         self.tex = {}
 
     def bake(self):
@@ -1101,20 +1301,18 @@ class BakeGroup:
         objs = [p.ob for p in self.parts]
         if self.uv in ('smart', 'unwrap'):
             uv_unwrap(objs, self.uv_angle, self.uv_margin, self.uv)
-        mats = [make_bake_material(p, i) for i, p in enumerate(self.parts)]
+        mats = [make_bake_material(p, i, self.normal) for i, p in enumerate(self.parts)]
         sc = bpy.context.scene
-        sc.render.bake.margin = 3 if self.res >= 512 else 2
+        sc.render.bake.margin = max(2, int(self.res / 128))
         sc.render.bake.margin_type = 'EXTEND'
         sc.render.bake.use_clear = True
         sc.render.bake.target = 'IMAGE_TEXTURES'
         results = {}
         w, h = self.res, self.res_h
-        extra = ['metal'] + (['aow'] if 'ao' in self.passes else [])
-        for pas in self.passes + extra:
-            noncolor = pas not in ('color', 'emit')
+        for pas in self.passes:
             img = bpy.data.images.new('%s_%s' % (self.name, pas), w, h, alpha=False,
-                                      float_buffer=pas in ('normal',))
-            img.colorspace_settings.name = 'Non-Color' if noncolor else 'sRGB'
+                                      float_buffer=pas in ('normal', 'color'))
+            img.colorspace_settings.name = {'color': 'Linear Rec.709', 'emit': 'sRGB'}.get(pas, 'Non-Color')
             img.generated_color = (0, 0, 0, 0)
             for m in mats:
                 wire_pass(m, pas, img)
@@ -1124,27 +1322,27 @@ class BakeGroup:
                 sc.render.bake.normal_space = 'TANGENT'
                 bpy.ops.object.bake(type='NORMAL', margin=sc.render.bake.margin, use_clear=True)
             else:
-                sc.cycles.samples = 6 if pas == 'ao' else 2
+                sc.cycles.samples = self.ao_samples if pas == 'ao' else 3
                 bpy.ops.object.bake(type='EMIT', margin=sc.render.bake.margin, use_clear=True)
             results[pas] = img_to_np(img)
             bpy.data.images.remove(img)
         self.raw = results
         self._compose()
-        # restore nothing: final materials are assigned by finalize()
         log('  baked %s (%dx%d) in %.1fs' % (self.name, w, h, time.time() - t0))
         return self
 
     def _compose(self):
         r = self.raw
         col = r['color'][..., :3].copy()
-        ao = r['ao'][..., 0] if 'ao' in r else np.ones(col.shape[:2])
-        aow = r['aow'][..., 0] if 'aow' in r else np.ones(col.shape[:2])
-        ao = np.clip(ao, 0, 1)
-        ao_eff = 1.0 - (1.0 - ao) * np.clip(aow if 'aow' in r else 1.0, 0, 1)
-        col = col * (1.0 - self.ao_albedo * (1.0 - ao_eff))[..., None]
-        rough = np.clip(r['rough'][..., 0], 0.02, 1.0)
-        metal = np.clip(r['metal'][..., 0], 0, 1)
-        orm = np.stack([1.0 - self.ao_orm * (1.0 - ao_eff), rough, metal], -1)
+        # float 'color' bake is linear: convert to sRGB display values
+        col = np.where(col <= 0.0031308, col * 12.92, 1.055 * np.power(np.clip(col, 0, None), 1 / 2.4) - 0.055)
+        ao = blur_np(np.clip(r['ao'][..., 0], 0, 1), self.ao_blur * self.res / 512.0)
+        aow = np.clip(r['aow'][..., 0], 0, 1)
+        occ = np.clip((1.0 - ao) * aow * self.ao_gain, 0, 1) ** self.ao_gamma
+        a = (occ * self.ao_amt)[..., None]
+        col = col * (1.0 - a) + col * self.ao_tint[None, None, :] * a
+        if self.kuwahara:
+            col = kuwahara_np(col.astype(np.float32), int(self.kuwahara * max(1, self.res // 512)))
         base = os.path.join(TMP, self.name)
         tex = {}
         if self.alpha:
@@ -1153,29 +1351,20 @@ class BakeGroup:
             tex['color'] = save_np(rgba, base + '_col.png')
         else:
             tex['color'] = save_np(col, base + '_col.jpg', self.jpeg_q)
-        tex['orm'] = save_np(orm, base + '_orm.jpg', self.jpeg_q)
-        nrm = r['normal'][..., :3]
-        tex['normal'] = save_np(nrm, base + '_nrm.jpg', 86)
+        if self.normal:
+            tex['normal'] = save_np(r['normal'][..., :3], base + '_nrm.jpg', 86)
         if self.emit:
             em = r['emit'][..., :3]
             if em.max() > 0.004:
                 tex['emit'] = save_np(em, base + '_emi.jpg', self.jpeg_q)
         self.tex = tex
-        self.metal_max = float(metal.max())
 
 
-def gltf_output_group():
-    ng = bpy.data.node_groups.get('glTF Material Output')
-    if ng is None:
-        ng = bpy.data.node_groups.new('glTF Material Output', 'ShaderNodeTree')
-        ng.interface.new_socket('Occlusion', in_out='INPUT', socket_type='NodeSocketFloat')
-        ng.nodes.new('NodeGroupInput')
-    return ng
-
-
-def final_material(name, grp, alpha_mode='OPAQUE', emissive_strength=1.0, coat=0.0, coat_rough=0.08,
-                   double_sided=False, alpha_scale=1.0, normal_strength=1.0, rough_mul=1.0, sheen=0.0):
-    tex = grp.tex
+def final_material(name, grp=None, alpha_mode='OPAQUE', emissive_strength=1.0, rough=0.85, alpha=1.0,
+                   double_sided=False, metal=0.0, color=None, normal_strength=0.5, emit_color=None):
+    """Matte glTF material: painted base colour (+ emissive / alpha); constant roughness, no metal by default.
+    grp=None -> untextured material using `color`."""
+    tex = grp.tex if grp is not None else {}
     mat = bpy.data.materials.new(name)
     nt = mat.node_tree
     nt.nodes.clear()
@@ -1191,42 +1380,40 @@ def final_material(name, grp, alpha_mode='OPAQUE', emissive_strength=1.0, coat=0
         n.image = im
         return n
 
-    c = img_node(tex['color'], False)
-    nb.link(c.outputs['Color'], bsdf.inputs['Base Color'])
+    if 'color' in tex:
+        c = img_node(tex['color'], False)
+        nb.link(c.outputs['Color'], bsdf.inputs['Base Color'])
+    else:
+        bsdf.inputs['Base Color'].default_value = tuple(color or (0.8, 0.8, 0.8)) + (1.0,)
     if alpha_mode == 'BLEND':
-        nb.link(c.outputs['Alpha'], bsdf.inputs['Alpha'])
+        if grp is not None and grp.alpha and 'color' in tex:
+            nb.link(c.outputs['Alpha'], bsdf.inputs['Alpha'])
+        else:
+            bsdf.inputs['Alpha'].default_value = alpha
         mat.surface_render_method = 'BLENDED'
     else:
         mat.surface_render_method = 'DITHERED'
-    o = img_node(tex['orm'], True)
-    sepn = nb.node('ShaderNodeSeparateColor')
-    nb.link(o.outputs['Color'], sepn.inputs['Color'])
-    nb.link(sepn.outputs['Green'], bsdf.inputs['Roughness'])
-    nb.link(sepn.outputs['Blue'], bsdf.inputs['Metallic'])
-    g = nb.node('ShaderNodeGroup')
-    g.node_tree = gltf_output_group()
-    nb.link(sepn.outputs['Red'], g.inputs['Occlusion'])
-    n = img_node(tex['normal'], True)
-    nm = nb.node('ShaderNodeNormalMap')
-    nm.inputs['Strength'].default_value = normal_strength
-    nb.link(n.outputs['Color'], nm.inputs['Color'])
-    nb.link(nm.outputs['Normal'], bsdf.inputs['Normal'])
+    bsdf.inputs['Roughness'].default_value = rough
+    bsdf.inputs['Metallic'].default_value = metal
+    if 'normal' in tex:
+        n = img_node(tex['normal'], True)
+        nm = nb.node('ShaderNodeNormalMap')
+        nm.inputs['Strength'].default_value = normal_strength
+        nb.link(n.outputs['Color'], nm.inputs['Color'])
+        nb.link(nm.outputs['Normal'], bsdf.inputs['Normal'])
     if 'emit' in tex:
         e = img_node(tex['emit'], False)
         nb.link(e.outputs['Color'], bsdf.inputs['Emission Color'])
         bsdf.inputs['Emission Strength'].default_value = emissive_strength
-    if coat > 0:
-        bsdf.inputs['Coat Weight'].default_value = coat
-        bsdf.inputs['Coat Roughness'].default_value = coat_rough
-    if sheen > 0:
-        bsdf.inputs['Sheen Weight'].default_value = sheen
+    elif emit_color is not None:
+        bsdf.inputs['Emission Color'].default_value = tuple(emit_color) + (1.0,)
+        bsdf.inputs['Emission Strength'].default_value = emissive_strength
     mat.use_backface_culling = not double_sided
     return mat
 
 
 def finalize(grp, mat_specs=None, **mat_kw):
-    """Assign final glTF materials to all parts of a group.
-    mat_specs: optional dict object_name -> list of (material, face_selector) for multi-material."""
+    """Assign one final glTF material to all parts of a group."""
     mat = final_material('M_' + grp.name, grp, **mat_kw)
     for p in grp.parts:
         me = p.ob.data
@@ -1281,49 +1468,30 @@ def export_glb(name, objs):
 # color, rough, height (0..1-ish), bump (world-space amplitude), emit, alpha, metal, aow.
 
 def rec_membrane(nb, P, p):
-    """White-blood-cell membrane: cobbled granules, worm-like micro ruffles, pores,
-    lavender mottling, wet gloss.  mask R = ruffle/microvilli, G = extra lavender tint."""
-    ruf, lav, _ = nb.mask_rgb()
-    fm = nb.front_mask(P, p.get('face_in', 30), p.get('face_out', 52)) if p.get('face', True) else 0.0
-    sc = p.get('scale', 1.0)
-    Ps = nb.vscale(P, 1.0 / sc)
-    Pw = nb.warp(Ps, 0.18, 2.5)
-    mott = nb.nfac(Pw, 2.2, 4, 0.55)
-    mott2 = nb.nfac(Ps, 9.0, 3, 0.55)
-    cd = nb.voronoi(Pw, p.get('cell', 15.0), 'SMOOTH_F1', smooth=0.45).outputs['Distance']
-    gran = nb.inv(nb.sstep(0.05, 0.6, cd))
-    # worm-like micro ruffles from noise iso-lines
-    wn = nb.nfac(nb.warp(Ps, 0.35, 3.0), p.get('worm', 5.0), 2, 0.5)
-    ridge = nb.inv(nb.mul(nb.absf(nb.sub(wn, 0.5)), 2.0))
-    worm = nb.sstep(0.84, 0.97, ridge)
-    wmask = nb.sstep(0.42, 0.58, nb.nfac(nb.vadd(Ps, (5.3, 1.1, 7.7)), 3.2, 2))
-    worm = nb.mul(worm, wmask)
-    pores_v = nb.voronoi(Ps, 48.0, 'F1', rand=0.9).outputs['Distance']
-    pores = nb.inv(nb.sstep(0.05, 0.15, pores_v))
-    fine = nb.nfac(Ps, 40.0, 2, 0.5)
-    calm = nb.sub(1.0, nb.mul(fm, 0.75))
-    h_body = nb.add(nb.mul(gran, 0.55), nb.mul(worm, p.get('worm_amt', 0.75)))
-    h_body = nb.add(h_body, nb.mul(mott2, 0.25))
-    h_body = nb.add(h_body, nb.add(nb.mul(pores, -0.45), nb.mul(fine, 0.1)))
-    h_body = nb.mul(h_body, calm)
-    h_ruf = nb.add(nb.mul(mott2, 0.5), nb.mul(fine, 0.25))
-    height = nb.lerp(h_body, h_ruf, ruf)
-    base = p.get('base', (0.8, 0.79, 0.86))
-    lavc = p.get('lav', (0.5, 0.42, 0.74))
-    crev = p.get('crev', (0.42, 0.37, 0.56))
-    tint = nb.mrange(mott, 0.36, 0.7, 0.0, p.get('lav_amt', 0.5))
-    tint = nb.add(tint, nb.mul(lav, p.get('lavk', 0.35)))
-    col = nb.mixc(tint, base, lavc)
-    col = nb.mixc(nb.mul(nb.inv(gran), nb.mul(0.4, calm)), col, crev)
-    col = nb.mixc(nb.mul(worm, 0.6), col, p.get('ruf', (0.9, 0.9, 0.95)))
-    col = nb.mixc(nb.mul(pores, 0.5), col, (0.36, 0.28, 0.5))
-    rufcol = nb.mixc(nb.mrange(mott2, 0.3, 0.8, 0.0, 0.3), p.get('ruf', (0.9, 0.9, 0.95)), lavc)
-    col = nb.mixc(ruf, col, rufcol)
-    wet = nb.nfac(Ps, 3.5, 3, 0.6)
-    rough = nb.mrange(wet, 0.35, 0.7, p.get('r0', 0.1), p.get('r1', 0.42))
-    rough = nb.add(rough, nb.mul(pores, 0.15))
-    rough = nb.lerp(rough, 0.12, ruf)
-    return dict(color=col, rough=rough, height=height, bump=p.get('bump', 0.016))
+    """Painted white-blood-cell membrane: milky white with lavender / pink washes.
+    mask R = bleb / ruffle height (lighter tops), G = extra lavender tint."""
+    bleb, lav, _ = nb.mask_rgb()
+    B = brush(nb, P, p)
+    fm = nb.front_mask(P, p.get('face_in', 30), p.get('face_out', 50)) if p.get('face', True) else 0.0
+    col = nb.rgb(C(p.get('base', '#f3edf9')))
+    col = wash(nb, B, col, C(p.get('lav', '#d6c4f0')), p.get('lav_amt', 0.55), 0.35, 0.8)
+    col = nb.mixc(nb.mul(lav, p.get('lavk', 0.6)), col, C(p.get('lav2', '#c2a9e8')))
+    # warm pink bleed on the lower half (colour bleeding from the blood around)
+    low_side = nb.sstep(0.1, -0.7, nb.sep(nb.vnorm(P))[2])
+    col = nb.mixc(nb.mul(low_side, p.get('pink_amt', 0.35)), col, C(p.get('pink', '#f2c9dc')))
+    # bleb tops catch light, bleb roots stay lavender
+    col = nb.mixc(nb.mul(dab_mask(nb, B, nb.mrange(bleb, 0.15, 0.85), 0.2, 0.3), p.get('bleb_hi', 0.55)), col,
+                  C(p.get('top', '#fffaf6')))
+    col = nb.mixc(nb.mul(nb.sstep(0.35, 0.0, bleb), nb.mul(p.get('bleb_lo', 0.35), nb.sub(1.0, fm))), col,
+                  C(p.get('root', '#c9b2ea')))
+    pp = dict(p)
+    pp.setdefault('jit', 0.08)
+    out = paint(nb, P, pp, col)
+    if p.get('face', True):
+        # face region: calm, flat, so the face decal reads
+        calm = paint(nb, P, dict(pp, jit=0.03, bristle=0.06, band=0.2), col)
+        out = nb.mixc(nb.mul(fm, 0.7), out, calm)
+    return dict(color=out)
 
 
 # ---------------------------------------------------------------------------
@@ -1339,19 +1507,15 @@ def seed(n):
 # ---- 5. red blood cell ------------------------------------------------------
 
 def rec_rbc(nb, P, p):
+    B = brush(nb, P, p)
     x, y, z = nb.sep(P)
-    r = nb.vlen(nb.comb(x, 0.0, z))
-    rn = nb.div(r, 0.8)
-    n1 = nb.nfac(P, 5.0, 4, 0.6)
-    n2 = nb.nfac(P, 30.0, 3, 0.5)
-    vor = nb.voronoi(nb.warp(P, 0.1, 4.0), 18.0, 'SMOOTH_F1', smooth=0.6).outputs['Distance']
-    col = nb.ramp(rn, [(0.0, (0.10, 0.002, 0.006)), (0.45, (0.17, 0.004, 0.009)),
-                       (0.8, (0.36, 0.014, 0.02)), (1.0, (0.26, 0.008, 0.014))])
-    col = nb.mixc(nb.mrange(n1, 0.3, 0.75, 0.0, 0.3), col, (0.42, 0.03, 0.03))
-    col = nb.mixc(nb.mul(nb.inv(nb.sstep(0.0, 0.5, vor)), 0.18), col, (0.15, 0.0, 0.01))
-    height = nb.add(nb.mul(n2, 0.3), nb.mul(nb.inv(nb.sstep(0.0, 0.55, vor)), 0.7))
-    rough = nb.mrange(n1, 0.3, 0.7, 0.12, 0.3)
-    return dict(color=col, rough=rough, height=height, bump=0.005)
+    r = nb.div(nb.vlen(nb.comb(x, 0.0, z)), 0.8)          # disc axis = Y
+    rim = dab_mask(nb, B, nb.mrange(r, 0.45, 0.85), soft=0.18)
+    col = nb.mixc(rim, C('#b0122b'), C('#e0333a'))
+    col = wash(nb, B, col, C('#ef5a4a'), 0.3)
+    dimple = dab_mask(nb, B, nb.mrange(r, 0.48, 0.12), soft=0.22, dither=0.25)
+    col = nb.mixc(nb.mul(dimple, 0.7), col, C('#7a0c2c'))
+    return finish(nb, P, dict(p, hi=(1.0, 0.55, 0.4)), col, gmask=nb.sstep(0.62, 0.75, r))
 
 
 def build_rbc():
@@ -1364,46 +1528,14 @@ def build_rbc():
     top = [(r, -h) for (r, h) in reversed(bottom[:-1])]
     prof = bottom + top
     ob = lathe_obj('rbc', prof, seg=32, axis='Y')
-    # slight organic wobble so instances don't look machined
-    displace(ob, lambda c, nn: 0.012 * fbm(c * 2.2 + Vector((3, 1, 2)), 2))
+    displace(ob, lambda c, nn: 0.006 * fbm(c * 1.6 + Vector((3, 1, 2)), 2))
     set_smooth(ob)
-    grp = BakeGroup('rbc', [Part(ob, rec_rbc)], res=SMALL, ao_albedo=0.2).bake()
-    finalize(grp)
+    grp = BakeGroup('rbc', [Part(ob, rec_rbc, dict(dab=7.0, glint=0.75, glint_lo=0.93))], res=512).bake()
+    finalize(grp, rough=0.6)
     return [ob]
 
 
 # ---- 1. white blood cell body -------------------------------------------------
-
-def rec_nucleus(nb, P, p):
-    Pw = nb.warp(P, 0.2, 5.0)
-    chrom = nb.nfac(Pw, 9.0, 4, 0.6)
-    blot = nb.voronoi(Pw, 14.0, 'SMOOTH_F1', smooth=0.8).outputs['Distance']
-    col = nb.ramp(chrom, [(0.3, (0.12, 0.05, 0.28)), (0.55, (0.32, 0.17, 0.58)), (0.75, (0.52, 0.36, 0.78))])
-    col = nb.mixc(nb.mul(nb.inv(nb.sstep(0.0, 0.4, blot)), 0.4), col, (0.09, 0.03, 0.2))
-    height = nb.add(nb.mul(chrom, 0.6), nb.mul(nb.inv(nb.sstep(0.0, 0.5, blot)), 0.4))
-    rough = nb.mrange(chrom, 0.3, 0.7, 0.18, 0.4)
-    return dict(color=col, rough=rough, height=height, bump=0.01)
-
-
-def build_nucleus(name='nucleus', radius=0.5, tris=1100):
-    k = radius / 0.5
-    pieces = []
-    lobes = [(-64, 0.07, 1.0), (0, -0.05, 1.12), (64, 0.05, 0.95)]
-    cen = []
-    for i, (ang, dz, sz) in enumerate(lobes):
-        a = math.radians(ang)
-        c = Vector((math.sin(a) * 0.29, -math.cos(a) * 0.13 + 0.05, dz)) * k
-        cen.append(c)
-        q = Quaternion(UP, a) @ Quaternion((1, 0, 0), math.radians(15 * (i - 1)))
-        pieces.append(ellipsoid('lobe%d' % i, c, (0.2 * k * sz, 0.16 * k * sz, 0.185 * k * sz), q))
-    for i in range(2):
-        pieces.append(capsule('br%d' % i, cen[i], cen[i + 1], 0.085 * k, sides=10))
-    ob = union_remesh(name, pieces, voxel=0.012 * k, smooth_iter=8, smooth=0.8)
-    displace(ob, lambda c, n: 0.014 * k * fbm(c * 6.0 / k + Vector((2, 7, 1)), 2))
-    decimate_to(ob, tris)
-    set_smooth(ob)
-    return ob
-
 
 def ruffle_paths(bvh, rng, count, center=Vector((0, 0, 0)), face_cone=42.0, scale=1.0,
                  arch_frac=0.55, len_rng=(0.22, 0.42), rad_rng=(0.036, 0.052), height=(0.05, 0.1),
@@ -1480,31 +1612,164 @@ def ruffle_mesh(name, paths, sides=5):
     return mesh_obj(name, V, F, uvs=U)
 
 
+def rec_nucleus(nb, P, p):
+    """Segmented neutrophil nucleus: magenta-purple lobes, darker plum lobe rims and strands, chromatin mottles.
+    mask R = lobe rim (seen from the front), G = connecting strand, B = lobe id (0, .5, 1)."""
+    rim, strand, lobe = nb.mask_rgb()
+    B = brush(nb, P, p)
+    col = nb.mixc(nb.sstep(0.25, 0.0, lobe), C('#c24aa2'), C('#a94ab4'))        # lobe 0 more violet
+    col = nb.mixc(nb.sstep(0.75, 1.0, lobe), col, C('#d24c94'))                   # lobe 2 more magenta
+    col = wash(nb, B, col, C('#e07cc4'), 0.4, 0.4, 0.8)                           # pink bloom in the middle
+    mott = dab_mask(nb, B, nb.mrange(nb.nfac(nb.warp(P, 0.15, 3.0), 7.0, 2, 0.5), 0.5, 0.68), 0.15, 0.4)
+    col = nb.mixc(nb.mul(mott, 0.45), col, C('#8a2f8c'))                          # chromatin clumps
+    col = nb.mixc(nb.mul(dab_mask(nb, B, rim, 0.18, 0.35), 0.85), col, C('#5e1d6e'))
+    col = nb.mixc(nb.mul(strand, 0.9), col, C('#6e2478'))
+    return finish(nb, P, dict(p, glint=0.55, glint_lo=0.92), col, gmask=nb.inv(nb.math('MAXIMUM', rim, strand)))
+
+
+def rec_granule(nb, P, p):
+    """Cytoplasmic granules. mask R violet-blue, G pink-magenta, B tiny yellow-green."""
+    vb, pm, yg = nb.mask_rgb()
+    col = nb.rgb(C('#5b50e0'))
+    col = nb.mixc(pm, col, C('#ee3d98'))
+    col = nb.mixc(yg, col, C('#c6ea32'))
+    return finish(nb, P, dict(p, glint=0.6, glint_lo=0.9, glint_k=0.3, contrast=0.7, jit=0.05,
+                              hi_mul=(1.15, 1.1, 1.02)), col)
+
+
+def build_nucleus(name='nucleus', tris=1400, y0=0.1):
+    """Three bean lobes on a C-shaped arc in the XZ plane (facing the camera), joined by thin strands."""
+    lobes = [(68.0, 1.0), (178.0, 1.1), (286.0, 0.94)]
+    R0 = 0.34
+    pieces, info = [], []
+    for i, (ang, sz) in enumerate(lobes):
+        a = math.radians(ang)
+        c = Vector((math.cos(a) * R0, y0 + 0.03 * (i - 1), math.sin(a) * R0))
+        tng = Vector((-math.sin(a), 0, math.cos(a)))
+        rad = Vector((math.cos(a), 0, math.sin(a)))
+        rt, rr, ry = 0.25 * sz, 0.2 * sz, 0.17 * sz
+        m = Matrix((tng, Vector((0, 1, 0)), rad)).transposed().to_4x4()
+        ob = uvsphere('lobe%d' % i, 1.0, 24, 12)
+        ob.data.transform(Matrix.Translation(c) @ m @ Matrix.Diagonal((rt, ry, rr, 1.0)))
+        pieces.append(ob)
+        info.append((c, tng, rad, rt, rr, ry))
+    for i in range(2):
+        a0, a1 = math.radians(lobes[i][0]), math.radians(lobes[i + 1][0])
+        if a1 < a0 - math.pi:
+            a1 += TAU
+        pts = []
+        for k in range(7):
+            t = k / 6
+            aa = a0 + (a1 - a0) * t
+            pts.append(Vector((math.cos(aa) * R0 * 0.97, y0 + 0.01 * math.sin(t * 3), math.sin(aa) * R0 * 0.97)))
+        v, f, _, _ = sweep(pts, [0.085, 0.075, 0.066, 0.062, 0.066, 0.075, 0.085], 10, cap_start=True, cap_end=True)
+        pieces.append(mesh_obj('strand%d' % i, v, f))
+    ob = union_remesh(name, pieces, voxel=0.011, smooth_iter=8, smooth=0.7)
+    displace(ob, lambda c, n: 0.008 * fbm(c * 4.0 + Vector((2, 7, 1)), 2))
+    decimate_to(ob, tris)
+    set_smooth(ob)
+    # masks: rim (front-view lobe outline), strand, lobe id
+    co = get_co(ob)
+    m = np.zeros((len(co), 3))
+    for vi, c in enumerate(co):
+        c = Vector(c)
+        best, bi, rim = 9.0, 0, 0.0
+        for i, (lc, tng, rad, rt, rr, ry) in enumerate(info):
+            d = c - lc
+            e3 = math.sqrt((d.dot(tng) / rt) ** 2 + (d.dot(rad) / rr) ** 2 + (d.y / ry) ** 2)
+            if e3 < best:
+                best, bi = e3, i
+                e2 = math.sqrt((d.dot(tng) / rt) ** 2 + (d.dot(rad) / rr) ** 2)
+                rim = smoothstep(0.62, 0.98, e2)
+        m[vi] = (rim, smoothstep(1.15, 1.6, best), bi / 2.0)
+    set_mask(ob, per_vertex=m)
+    return ob
+
+
+def build_granules(nuc, rng, count=30, y_face=-0.42):
+    bvh = bvh_of(nuc)
+    kinds = [(0, 13, (0.055, 0.09)), (1, 10, (0.05, 0.082)), (2, 7, (0.038, 0.05))]
+    placed = []
+    objs = []
+    for kind, n, (ra, rb) in kinds:
+        made, tries = 0, 0
+        while made < n and tries < 6000:
+            tries += 1
+            r = rng.uniform(ra, rb)
+            p = Vector((rng.uniform(-0.7, 0.7), rng.uniform(-0.7, 0.7), rng.uniform(-0.7, 0.7)))
+            if p.length + r > 0.7:
+                continue
+            # keep the face area (front, centre) clear
+            if p.y - r < y_face and abs(p.x) < 0.5 + r and abs(p.z) < 0.45 + r:
+                continue
+            hit = bvh.find_nearest(p)
+            if hit[0] is not None:
+                outside = (p - hit[0]).dot(hit[1]) > 0
+                if not outside or hit[3] < r + 0.03:
+                    continue
+            if any((p - q).length < r + rq + 0.025 for q, rq in placed):
+                continue
+            placed.append((p, r))
+            g = ico('gr', 1.0, 2)
+            q = Quaternion(Vector((rng.uniform(-1, 1), rng.uniform(-1, 1), rng.uniform(-1, 1))).normalized(),
+                           rng.uniform(0, TAU))
+            g.data.transform(Matrix.Translation(p) @ q.to_matrix().to_4x4() @
+                             Matrix.Diagonal((r, r * rng.uniform(0.85, 1.0), r * rng.uniform(0.8, 0.95), 1.0)))
+            set_mask(g, [(1, 0, 0), (0, 1, 0), (0, 0, 1)][kind])
+            objs.append(g)
+            made += 1
+    gr = join(objs, 'granules')
+    set_smooth(gr)
+    log('  granules placed: %d' % len(placed))
+    return gr
+
+
 def build_wbc_body():
     rng = seed(1)
-    body = ico('body', 1.0, 4)
-    off1, off2 = Vector((1.7, 4.2, -2.3)), Vector((-5.1, 0.7, 3.3))
+    base_r = lambda d: 0.875 + 0.085 * front_weight(d, 26, 52)
+    core = ico('core', 1.0, 5)
+    warp(core, lambda c: c.normalized() * base_r(c.normalized()))
+    pieces = [core]
+    # rounded blebs all around the silhouette (smaller toward the face, none on it)
+    for d in fib_sphere(120, jitter=0.07, rng=rng):
+        ang = math.degrees(d.angle(FRONT))
+        if ang < 40:
+            continue
+        k = smoothstep(40, 68, ang)
+        r = rng.uniform(0.095, 0.145) * (0.55 + 0.45 * k)
+        pieces.append(ellipsoid('bleb', d * (base_r(d) + r * 0.05), (r, r, r * 0.85), rot_between((0, 0, 1), d), 12, 6))
+    # short soft membrane folds lying on the surface
+    for d in fib_sphere(34, jitter=0.2, rng=rng):
+        if math.degrees(d.angle(FRONT)) < 55:
+            continue
+        t = (Quaternion(d, rng.uniform(0, TAU)) @ any_perp(d)).normalized()
+        L = rng.uniform(0.12, 0.2)
+        c = d * (base_r(d) + 0.035)
+        a = (c - t * L).normalized() * (base_r(d) + 0.03)
+        b = (c + t * L).normalized() * (base_r(d) + 0.03)
+        pieces.append(capsule('fold', a, b, rng.uniform(0.05, 0.065), sides=10, n=5))
+    body = union_remesh('body', pieces, voxel=0.016, smooth_iter=5, smooth=0.6)
+    decimate_to(body, 10500)
+    set_smooth(body)
+    co = get_co(body)
+    m = np.zeros((len(co), 3))
+    for i, c in enumerate(co):
+        v = Vector(c)
+        d = v.normalized()
+        m[i, 0] = min(1.0, max(0.0, (v.length - base_r(d)) / 0.12))
+        m[i, 1] = 0.5 + 0.5 * fbm(d * 1.4 + Vector((2, 5, 1)), 2)
+    set_mask(body, per_vertex=m)
+    nuc = build_nucleus('nucleus', 1400)
+    gran = build_granules(nuc, rng, 30)
+    g1 = BakeGroup('wbc_body', [Part(body, rec_membrane, dict(dab=3.2), ao_dist=0.25)], res=1024,
+                   ao_amt=0.6, ao_tint=(0.6, 0.48, 0.78)).bake()
+    finalize(g1, alpha_mode='BLEND', alpha=0.5, rough=0.7)
+    g2 = BakeGroup('wbc_nucleus', [Part(nuc, rec_nucleus, dict(dab=4.0), ao_local=True, ao_dist=0.12),
+                                   Part(gran, rec_granule, dict(dab=9.0), ao_local=True, ao_dist=0.05)],
+                   res=512, ao_amt=0.55).bake()
+    finalize(g2, rough=0.6)
+    return [body, nuc, gran]
 
-    def lump(c, n):
-        fw = front_weight(c, 28, 55)
-        big = fbm(c * 1.5 + off1, 3) * 0.085
-        small = fbm(c * 3.6 + off2, 2) * 0.035
-        return (big + small) * (1 - 0.8 * fw)
-    displace(body, lump)
-    bvh = bvh_of(body)
-    paths = ruffle_paths(bvh, rng, 170, face_cone=34.0, flat_cone=48.0, rad_rng=(0.045, 0.065),
-                         len_rng=(0.26, 0.5), height=(0.05, 0.11), curl_rho=(0.07, 0.12), arch_pts=7, curl_pts=6)
-    ruf = ruffle_mesh('ruffles', paths, sides=5)
-    set_mask(body, (0, 0, 0))
-    set_mask(ruf, (1, 0, 0))
-    body = join([body, ruf], 'body')
-    nuc = build_nucleus('nucleus', 0.5, 1100)
-    set_mask(nuc, (0, 0, 0))
-    grp = BakeGroup('wbc_body', [Part(body, rec_membrane, dict(bump=0.016), ao_dist=0.22),
-                                 Part(nuc, rec_nucleus, ao_local=True, ao_dist=0.15)],
-                    res=HERO, ao_albedo=0.4).bake()
-    finalize(grp, coat=0.45, coat_rough=0.07)
-    return [body, nuc]
 
 
 # ---- 2. hand ------------------------------------------------------------------
@@ -1526,60 +1791,55 @@ def mitten_pieces(L=0.38, bulk=1.0):
 
 def build_hand():
     seed(2)
-    ob = union_remesh('hand', mitten_pieces(), voxel=0.0045, smooth_iter=6, smooth=0.6)
-    displace(ob, lambda c, n: 0.003 * fbm(c * 25.0, 2))
+    ob = union_remesh('hand', mitten_pieces(), voxel=0.0045, smooth_iter=7, smooth=0.6)
     decimate_to(ob, 1450)
     set_smooth(ob)
     set_mask(ob, (0, 0, 0))
-    grp = BakeGroup('hand', [Part(ob, rec_membrane, dict(bump=0.007, face=False, scale=0.4, cell=15.0))],
-                    res=SMALL, ao_albedo=0.35).bake()
-    finalize(grp, coat=0.45, coat_rough=0.07)
+    grp = BakeGroup('hand', [Part(ob, rec_membrane, dict(face=False, scale=0.4, pink_amt=0.2, bleb_lo=0.0))],
+                    res=512, ao_amt=0.6, ao_tint=(0.6, 0.48, 0.78)).bake()
+    finalize(grp, rough=0.7)
     set_origin(ob, (0, 0, 0))
     return [ob]
 
 
-
 # ---- 3. propeller beanie ----------------------------------------------------------
 
-HAT_COLS = [(0.75, 0.03, 0.025), (0.95, 0.62, 0.02), (0.02, 0.16, 0.7), (0.06, 0.5, 0.1)]
+HAT_COLS = ['#e2372c', '#f7c52a', '#2e6fd8', '#3cae4c']
 
 
 def rec_hat(nb, P, p):
-    """mask R: 0 cap gores, 1 visor; G: stem/hub metal-ish plastic; B: blade id (0/1)."""
+    """mask R: visor; G: yellow plastic (stem/hub); B: blade id; attr 'plastic' = plastic parts."""
     mr, mg, mb = nb.mask_rgb()
+    plastic = nb.attr('plastic').outputs['Fac']
+    B = brush(nb, P, p)
     x, y, z = nb.sep(P)
     az = nb.math('ARCTAN2', y, x)
+    az = nb.add(az, nb.mul(nb.sub(B['bristle'], 0.5), 0.035))
     g = nb.mul(nb.add(az, math.pi), 4.0 / math.pi)       # 0..8 gores
     gi = nb.math('FLOOR', g)
     gf = nb.sub(g, gi)
     idx = nb.math('MODULO', gi, 4.0)
-    cols = [nb.rgb(c) for c in HAT_COLS]
+    cols = [nb.rgb(C(c)) for c in HAT_COLS]
     c01 = nb.mixc(nb.math('GREATER_THAN', idx, 0.5), cols[0], cols[1])
     c23 = nb.mixc(nb.math('GREATER_THAN', idx, 2.5), cols[2], cols[3])
     gore = nb.mixc(nb.math('GREATER_THAN', idx, 1.5), c01, c23)
-    seam = nb.mul(nb.sstep(0.0, 0.06, gf), nb.sstep(1.0, 0.94, gf))     # 0 at seams
-    stitch_line = nb.mul(nb.sstep(0.06, 0.09, gf), nb.sstep(0.14, 0.11, gf))
-    stitch_line = nb.add(stitch_line, nb.mul(nb.sstep(0.94, 0.91, gf), nb.sstep(0.86, 0.89, gf)))
-    zz = nb.wave(P, 60.0, 'BANDS', 'Z', 'SIN')
-    stitch = nb.mul(stitch_line, nb.sstep(0.55, 0.75, zz))
-    weave = nb.mul(nb.wave(nb.vscale(P, 1.0), 220.0, 'BANDS', 'X', 'SIN'),
-                   nb.wave(nb.vscale(P, 1.0), 220.0, 'BANDS', 'Y', 'SIN'))
-    fuzz = nb.nfac(P, 30.0, 3, 0.6)
-    vis_col = nb.rgb(HAT_COLS[0])
-    col = nb.mixc(mr, gore, vis_col)
-    col = nb.mixc(nb.mul(stitch, 0.85), col, (0.9, 0.86, 0.75))
-    col = nb.mixc(nb.mrange(fuzz, 0.3, 0.7, 0.0, 0.18), col, (0.02, 0.02, 0.02))
-    # plastic parts
-    blade = nb.mixc(mb, nb.rgb(HAT_COLS[2]), nb.rgb(HAT_COLS[0]))
-    plast = nb.mixc(mg, blade, (0.95, 0.7, 0.04))
-    is_plastic = nb.math('MAXIMUM', mg, nb.math('GREATER_THAN', nb.add(mg, mb), 0.5))
-    plastic_sel = nb.attr('plastic').outputs['Fac']
-    col = nb.mixc(plastic_sel, col, plast)
-    h_cap = nb.add(nb.mul(seam, 0.6), nb.add(nb.mul(weave, 0.12), nb.mul(stitch, 0.35)))
-    h_cap = nb.add(h_cap, nb.mul(fuzz, 0.1))
-    height = nb.lerp(h_cap, nb.mul(fuzz, 0.05), plastic_sel)
-    rough = nb.lerp(nb.mrange(fuzz, 0.3, 0.7, 0.42, 0.6), 0.16, plastic_sel)
-    return dict(color=col, rough=rough, height=height, bump=0.006)
+    gore = wash(nb, B, gore, (1.0, 0.92, 0.75), 0.18)
+    seam = nb.math('MAXIMUM', nb.sstep(0.07, 0.0, gf), nb.sstep(0.93, 1.0, gf))
+    col = nb.mixc(nb.mul(seam, 0.7), gore, nb.mixc(1.0, gore, (0.45, 0.4, 0.5), 'MULTIPLY'))
+    # hand-stitched dashes either side of every seam
+    st_line = nb.math('MAXIMUM', nb.mul(nb.sstep(0.09, 0.12, gf), nb.sstep(0.17, 0.14, gf)),
+                      nb.mul(nb.sstep(0.91, 0.88, gf), nb.sstep(0.83, 0.86, gf)))
+    dash = nb.sstep(0.1, 0.5, nb.wave(P, 26.0, 'BANDS', 'Z', 'SIN'))
+    col = nb.mixc(nb.mul(nb.mul(st_line, dash), nb.mul(nb.inv(mr), 0.9)), col, C('#fff4dc'))
+    # visor: red with a cream piping along its outer edge
+    rr = nb.vlen(nb.comb(x, y, 0.0))
+    vis = nb.mixc(nb.sstep(0.58, 0.6, rr), nb.rgb(C('#d8332c')), C('#ffe7c2'))
+    col = nb.mixc(mr, col, vis)
+    # plastic propeller parts
+    blade = nb.mixc(mb, nb.rgb(C('#2f74dc')), C('#e23b30'))
+    plast = nb.mixc(mg, blade, C('#ffcc2e'))
+    col = nb.mixc(plastic, col, plast)
+    return finish(nb, P, dict(p, glint=0.9, glint_lo=0.9), col, gmask=nb.add(nb.mul(plastic, 0.9), 0.1))
 
 
 def set_attr(ob, name, value):
@@ -1630,37 +1890,35 @@ def build_heli_hat():
         g = (az + math.pi) * 4 / math.pi
         f = g - math.floor(g)
         h = max(0.0, c.z) / H
-        return 0.012 * math.sin(math.pi * f) * math.sin(math.pi * min(1, h * 1.1)) ** 0.5
+        return 0.016 * math.sin(math.pi * f) * math.sin(math.pi * min(1, h * 1.1)) ** 0.5
     displace(cap, puff)
-    vis = visor('visor', R * 0.97, 0.19, 118, 0.03, 0.022, seg=18, rows=4, z=0.012)
+    vis = visor('visor', R * 0.97, 0.2, 118, 0.03, 0.026, seg=18, rows=4, z=0.012)
     set_mask(vis, (1, 0, 0))
     set_mask(cap, (0, 0, 0))
     cap = join([cap, vis], 'cap')
     set_attr(cap, 'plastic', 0.0)
-    # stem
     stem = lathe_obj('stem', [(0.06, H - 0.03), (0.06, H + 0.005), (0.028, H + 0.02), (0.022, H + 0.1),
                               (0.034, H + 0.105), (0.034, H + 0.125), (0.0, H + 0.125)], seg=16)
     set_mask(stem, (0, 1, 0))
     set_attr(stem, 'plastic', 1.0)
-    # propeller
     hz = H + 0.15
-    hub = ellipsoid('hub', (0, 0, hz), (0.045, 0.045, 0.035), seg=16, rings=8)
+    hub = ellipsoid('hub', (0, 0, hz), (0.05, 0.05, 0.04), seg=16, rings=8)
     set_mask(hub, (0, 1, 0))
     blades = []
     for k, sgn in enumerate((1, -1)):
         n = 12
         pts = [Vector((sgn * (0.02 + 0.32 * i / (n - 1)), 0, hz)) for i in range(n)]
-        rad = [0.02 + 0.05 * math.sin(math.pi * min(1.0, (i / (n - 1)) * 0.8 + 0.12)) ** 0.8 for i in range(n)]
+        rad = [0.022 + 0.056 * math.sin(math.pi * min(1.0, (i / (n - 1)) * 0.8 + 0.12)) ** 0.8 for i in range(n)]
         v, f, _, _ = sweep(pts, rad, 10, cap_end=True, round_cap=0.6, start_dir=(0, 0, 1),
-                           aspect=(0.16, 1.0), twist=lambda i, s=sgn: s * math.radians(14) * (i / 11.0))
+                           aspect=(0.18, 1.0), twist=lambda i, s=sgn: s * math.radians(14) * (i / 11.0))
         b = mesh_obj('blade%d' % k, v, f)
         set_mask(b, (0, 0, float(k)))
         blades.append(b)
     prop = join([hub] + blades, 'propeller')
     set_attr(prop, 'plastic', 1.0)
-    grp = BakeGroup('heli_hat', [Part(cap, rec_hat), Part(stem, rec_hat), Part(prop, rec_hat)],
-                    res=HERO, ao_albedo=0.3).bake()
-    finalize(grp, coat=0.25, coat_rough=0.1)
+    grp = BakeGroup('heli_hat', [Part(cap, rec_hat, ao_dist=0.12), Part(stem, rec_hat, ao_dist=0.05),
+                                 Part(prop, rec_hat, ao_dist=0.05)], res=512, ao_amt=0.6).bake()
+    finalize(grp, rough=0.6)
     set_origin(cap, (0, 0, 0))
     set_origin(stem, (0, 0, H))
     set_origin(prop, (0, 0, hz))
@@ -1674,33 +1932,28 @@ LOLLI_C = 0.98
 
 def rec_lollipop(nb, P, p):
     stick, _, _ = nb.mask_rgb()
+    B = brush(nb, P, p)
     q = nb.vsub(P, (0.0, 0.0, LOLLI_C))
     x, y, z = nb.sep(q)
     r = nb.vlen(nb.comb(x, z, 0.0))
     th = nb.math('ARCTAN2', z, x)
-    arms = 2.0
-    band = nb.sin(nb.sub(nb.mul(th, arms), nb.mul(r, 70.0)))
-    sw = nb.sstep(-0.25, 0.25, band)
-    sw2 = nb.sstep(0.55, 0.85, nb.sin(nb.sub(nb.mul(th, arms), nb.add(nb.mul(r, 70.0), 1.6))))
-    n1 = nb.nfac(P, 18.0, 3, 0.5)
-    pink = (0.95, 0.12, 0.35)
-    col = nb.mixc(sw, pink, (0.95, 0.9, 0.88))
-    col = nb.mixc(nb.mul(sw2, 0.85), col, (0.55, 0.02, 0.2))
-    col = nb.mixc(nb.mrange(n1, 0.3, 0.7, 0.0, 0.12), col, (1.0, 0.6, 0.7))
-    sugar = nb.voronoi(P, 140.0, 'F1').outputs['Distance']
-    h_c = nb.add(nb.mul(nb.sstep(-0.6, 0.6, band), 0.6), nb.mul(nb.inv(nb.sstep(0.0, 0.3, sugar)), 0.08))
-    stick_col = nb.mixc(nb.mrange(n1, 0.2, 0.8, 0.0, 1.0), (0.85, 0.83, 0.78), (0.7, 0.68, 0.62))
-    paper = nb.wave(P, 30.0, 'BANDS', 'Z', 'SIN', distortion=2.0)
+    band = nb.sin(nb.sub(nb.mul(th, 2.0), nb.mul(r, 46.0)))
+    band = nb.add(band, nb.mul(nb.sub(B['bristle'], 0.5), 0.25))
+    sw = nb.sstep(-0.12, 0.12, band)
+    col = nb.mixc(sw, nb.rgb(C('#ff4d8d')), C('#fff3ec'))
+    edge = nb.sstep(0.28, 0.0, nb.absf(band))
+    col = nb.mixc(nb.mul(edge, 0.55), col, C('#e0306f'))
+    col = nb.mixc(nb.mul(nb.sstep(0.2, 0.26, r), 0.7), col, C('#ff86b0'))          # soft outer ring
+    col = nb.mixc(nb.mul(nb.sstep(0.05, 0.0, r), 0.6), col, C('#ff86b0'))          # centre dot
+    stick_col = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#fbf4e6'), C('#efe3cf'))
     col = nb.mixc(stick, col, stick_col)
-    height = nb.lerp(h_c, nb.mul(paper, 0.3), stick)
-    rough = nb.lerp(nb.mrange(n1, 0.3, 0.7, 0.05, 0.16), 0.6, stick)
-    return dict(color=col, rough=rough, height=height, bump=0.004)
+    return finish(nb, P, dict(p, glint=1.0, glint_lo=0.86, contrast=0.55), col, gmask=nb.inv(stick))
 
 
 def build_lollipop():
     seed(4)
     R = 0.28
-    T = 0.045
+    T = 0.05
     prof = [(0.0, T * 1.05)]
     for i in range(1, 7):
         rr = R * 0.86 * i / 6
@@ -1711,41 +1964,31 @@ def build_lollipop():
     prof += [(rr, -h) for (rr, h) in reversed(prof[:7])]
     disc = lathe_obj('disc', prof, seg=32, axis='Y')
     disc.data.transform(Matrix.Translation((0, 0, LOLLI_C)))
-    # slight swirl relief so the spiral catches light
-    def relief(c, n):
-        q = c - Vector((0, 0, LOLLI_C))
-        r = math.hypot(q.x, q.z)
-        th = math.atan2(q.z, q.x)
-        return 0.004 * math.sin(2 * th - r * 70.0) * min(1.0, r / 0.05) * (1 if r < R * 0.85 else 0.3)
-    displace(disc, relief)
     set_mask(disc, (0, 0, 0))
     stick = lathe_obj('stick', [(0.0, 0.0), (0.019, 0.0), (0.022, 0.008), (0.022, 0.4), (0.022, LOLLI_C - 0.05),
                                 (0.0, LOLLI_C - 0.05)], seg=14)
     set_mask(stick, (1, 0, 0))
     ob = join([disc, stick], 'lollipop')
-    grp = BakeGroup('lollipop', [Part(ob, rec_lollipop)], res=SMALL, ao_albedo=0.25).bake()
-    finalize(grp, coat=1.0, coat_rough=0.03)
+    grp = BakeGroup('lollipop', [Part(ob, rec_lollipop, dict(dab=6.0))], res=512, ao_amt=0.5).bake()
+    finalize(grp, rough=0.45)
     return [ob]
 
 
 # ---- 6. staph cluster ------------------------------------------------------------------
 
 def rec_coccus(nb, P, p):
-    sc = p.get('scale', 1.0)
-    Ps = nb.vscale(P, 1.0 / sc)
-    knob = nb.voronoi(nb.warp(Ps, 0.06, 6.0), 26.0, 'SMOOTH_F1', smooth=0.35).outputs['Distance']
-    kn = nb.inv(nb.sstep(0.0, 0.55, knob))
-    n1 = nb.nfac(Ps, 4.0, 4, 0.6)
-    fine = nb.nfac(Ps, 60.0, 2, 0.5)
+    """Golden staph: warm gold balls, darker division waist, soft lighter freckles. mask R = waist."""
     sept, _, _ = nb.mask_rgb()
-    col = nb.ramp(n1, [(0.25, (0.5, 0.2, 0.006)), (0.5, (0.8, 0.42, 0.015)), (0.75, (0.95, 0.66, 0.06))])
-    col = nb.mixc(nb.mul(nb.inv(kn), 0.5), col, (0.3, 0.09, 0.004))
-    col = nb.mixc(nb.mul(kn, 0.22), col, (1.0, 0.82, 0.25))
-    col = nb.mixc(nb.mul(sept, 0.6), col, (0.4, 0.16, 0.01))
-    height = nb.add(nb.mul(kn, 0.7), nb.add(nb.mul(fine, 0.15), nb.mul(sept, -0.6)))
-    rough = nb.mrange(n1, 0.3, 0.7, 0.22, 0.45)
-    rough = nb.add(rough, nb.mul(nb.inv(kn), 0.12))
-    return dict(color=col, rough=rough, height=height, bump=0.008 * sc)
+    B = brush(nb, P, p)
+    sc = p.get('scale', 1.0)
+    col = nb.rgb(C('#f0a536'))
+    col = wash(nb, B, col, C('#ffd46e'), 0.45, 0.4, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#e8862e'), 0.3, 0.45, 0.8)
+    fr = nb.voronoi(nb.vscale(P, 1.0 / sc), 7.0, 'F1', rand=0.8)
+    dots = nb.mul(nb.sstep(0.2, 0.12, fr.outputs['Distance']), nb.sstep(0.55, 0.7, nb.sep(fr.outputs['Color'])[0]))
+    col = nb.mixc(nb.mul(dots, 0.5), col, C('#ffe39a'))
+    col = nb.mixc(nb.mul(nb.sstep(0.25, 0.75, sept), 0.6), col, C('#c46a28'))
+    return finish(nb, P, dict(p, glint=0.6, glint_lo=0.91), col, gmask=nb.inv(sept))
 
 
 def coccus_mesh(name, center, r, rng, seg=14, rings=10, waist=True):
@@ -1794,37 +2037,28 @@ def build_staph():
     staph = join(parts, 'staph')
     single = coccus_mesh('coccus', (0, 0, 0), 0.35, rng, seg=22, rings=14, waist=True)
     grp = BakeGroup('staph', [Part(staph, rec_coccus, ao_dist=0.25), Part(single, rec_coccus, ao_dist=0.25)],
-                    res=HERO, ao_albedo=0.45).bake()
-    finalize(grp, coat=0.35, coat_rough=0.1)
+                    res=512, ao_amt=0.75, ao_tint=(0.55, 0.25, 0.3)).bake()
+    finalize(grp, rough=0.6)
     return [staph, single]
 
 
 # ---- 7. rod bacillus ---------------------------------------------------------------
 
 def rec_rod(nb, P, p):
+    """Minty bacillus with painted ring bands and soft spots; pale yellow pili. mask R = pili."""
     pil, _, _ = nb.mask_rgb()
-    Pw = nb.warp(P, 0.15, 2.0)
-    n1 = nb.nfac(Pw, 2.5, 4, 0.6)
-    hue = nb.nfac(nb.vadd(P, (7.0, 3.0, 1.0)), 1.2, 2, 0.5)
-    folds = nb.voronoi(nb.warp(P, 0.3, 2.5), 5.0, 'DISTANCE_TO_EDGE').outputs['Distance']
-    fold = nb.mul(nb.inv(nb.sstep(0.0, 0.12, folds)), nb.sstep(0.45, 0.6, nb.nfac(P, 2.0, 2)))
-    knob = nb.voronoi(Pw, 16.0, 'SMOOTH_F1', smooth=0.5).outputs['Distance']
-    kn = nb.inv(nb.sstep(0.0, 0.5, knob))
-    rings = nb.sstep(0.55, 0.9, nb.wave(nb.warp(P, 0.08, 3.0), 1.6, 'BANDS', 'X', 'SIN', distortion=1.0, detail=2))
-    pores = nb.inv(nb.sstep(0.03, 0.09, nb.voronoi(P, 34.0, 'F1').outputs['Distance']))
-    base = nb.mixc(nb.sstep(0.35, 0.65, hue), (0.27, 0.33, 0.2), (0.2, 0.32, 0.3))
-    col = nb.mixc(nb.mrange(n1, 0.3, 0.7, 0.0, 0.4), base, (0.4, 0.45, 0.3))
-    col = nb.mixc(nb.mul(kn, 0.25), col, (0.46, 0.5, 0.38))
-    col = nb.mixc(nb.mul(rings, 0.35), col, (0.14, 0.2, 0.17))
-    col = nb.mixc(nb.mul(fold, 0.45), col, (0.1, 0.14, 0.1))
-    col = nb.mixc(nb.mul(pores, 0.6), col, (0.08, 0.1, 0.06))
-    col = nb.mixc(pil, col, (0.42, 0.46, 0.34))
-    height = nb.add(nb.mul(fold, -0.35), nb.add(nb.mul(kn, 0.55), nb.mul(pores, -0.4)))
-    height = nb.add(height, nb.mul(rings, -0.25))
-    height = nb.mul(height, nb.inv(pil))
-    rough = nb.mrange(n1, 0.3, 0.7, 0.16, 0.4)
-    rough = nb.add(rough, nb.mul(fold, 0.2))
-    return dict(color=col, rough=rough, height=height, bump=0.014)
+    B = brush(nb, P, p)
+    x, y, z = nb.sep(P)
+    col = nb.rgb(C('#7fcf8c'))
+    col = wash(nb, B, col, C('#bfe89b'), 0.45, 0.4, 0.8)
+    col = nb.mixc(nb.mul(nb.sstep(0.62, 0.95, nb.absf(x)), 0.55), col, C('#57b3a0'))      # teal ends
+    rings = nb.sstep(0.55, 0.8, nb.sin(nb.add(nb.mul(x, 7.5), nb.mul(nb.sub(B['r'], 0.5), 0.8))))
+    col = nb.mixc(nb.mul(rings, 0.4), col, C('#4f9c6c'))
+    sp = nb.voronoi(nb.vadd(P, (2.0, 1.0, 3.0)), 3.2, 'F1', rand=0.9)
+    spots = nb.mul(nb.sstep(0.24, 0.16, sp.outputs['Distance']), nb.sstep(0.5, 0.6, nb.sep(sp.outputs['Color'])[1]))
+    col = nb.mixc(nb.mul(spots, 0.5), col, C('#4e9466'))
+    col = nb.mixc(pil, col, nb.mixc(nb.mrange(B['low'], 0.3, 0.7), C('#efe7a2'), C('#d9e48e')))
+    return finish(nb, P, dict(p, glint=0.45, glint_lo=0.92), col, gmask=nb.inv(pil))
 
 
 def capsule_x(name, length, radius, seg=24, cap_rings=6, body_rings=10):
@@ -1876,33 +2110,33 @@ def build_rod():
         k = c.x / 1.0
         return Vector((c.x, c.y + 0.0, c.z + 0.07 * (1 - k * k)))
     warp(body, bend)
-    displace(body, lambda c, n: 0.025 * fbm(c * 1.8 + Vector((4, 2, 9)), 3))
+    displace(body, lambda c, n: 0.02 * fbm(c * 1.5 + Vector((4, 2, 9)), 2))
     set_mask(body, (0, 0, 0))
     bvh = bvh_of(body)
-    pili = hairs('pili', bvh, Vector((0, 0, 0)), rng, 48, length=(0.14, 0.26), r0=0.026, sides=4, npts=4)
+    pili = hairs('pili', bvh, Vector((0, 0, 0)), rng, 40, length=(0.14, 0.24), r0=0.03, sides=5, npts=4)
     set_mask(pili, (1, 0, 0))
     rod = join([body, pili], 'rod')
-    grp = BakeGroup('rod', [Part(rod, rec_rod, ao_dist=0.2)], res=HERO, ao_albedo=0.4).bake()
-    finalize(grp, coat=0.3, coat_rough=0.1)
+    grp = BakeGroup('rod', [Part(rod, rec_rod, ao_dist=0.2)], res=512, ao_amt=0.65, ao_tint=(0.3, 0.42, 0.5)).bake()
+    finalize(grp, rough=0.65)
     return [rod]
 
 
 # ---- 8. spirochete ------------------------------------------------------------------
 
 def rec_spiro(nb, P, p):
+    """Candy-striped teal corkscrew. mask = (u along body, cos, sin of tube angle)."""
     u, c, s = nb.mask_rgb()
+    B = brush(nb, P, p)
     ang = nb.math('ARCTAN2', s, c)
-    stripes = nb.sin(nb.add(nb.mul(ang, 3.0), nb.mul(u, 90.0)))
-    st = nb.sstep(0.2, 0.9, stripes)
-    seg = nb.sstep(0.6, 0.95, nb.sin(nb.mul(u, 260.0)))
-    n1 = nb.nfac(P, 3.0, 4, 0.6)
-    fine = nb.nfac(P, 40.0, 2, 0.5)
-    col = nb.ramp(n1, [(0.3, (0.32, 0.62, 0.7)), (0.6, (0.55, 0.85, 0.9)), (0.8, (0.72, 0.95, 0.95))])
-    col = nb.mixc(nb.mul(st, 0.35), col, (0.85, 1.0, 1.0))
-    col = nb.mixc(nb.mul(seg, 0.2), col, (0.2, 0.45, 0.55))
-    height = nb.add(nb.mul(st, 0.5), nb.add(nb.mul(seg, -0.3), nb.mul(fine, 0.2)))
-    rough = nb.mrange(n1, 0.3, 0.7, 0.12, 0.3)
-    return dict(color=col, rough=rough, height=height, bump=0.006)
+    stripes = nb.sin(nb.add(nb.mul(ang, 2.0), nb.mul(u, 70.0)))
+    stripes = nb.add(stripes, nb.mul(nb.sub(B['bristle'], 0.5), 0.3))
+    col = nb.rgb(C('#3fb6c9'))
+    col = wash(nb, B, col, C('#6fd6c4'), 0.4)
+    col = nb.mixc(nb.sstep(0.25, 0.45, stripes), col, C('#b8f2f0'))
+    col = nb.mixc(nb.mul(nb.sstep(0.8, 0.95, nb.sin(nb.mul(u, 2 * math.pi * 11.0))), 0.35), col, C('#2585a0'))
+    ends = nb.math('MAXIMUM', nb.sstep(0.05, 0.0, u), nb.sstep(0.95, 1.0, u))
+    col = nb.mixc(nb.mul(ends, 0.6), col, C('#f28bb5'))
+    return finish(nb, P, dict(p, glint=0.6, glint_lo=0.92), col)
 
 
 def build_spirochete():
@@ -1924,31 +2158,28 @@ def build_spirochete():
     mask = np.array([[us[i], math.cos(th[i]) * 0.5 + 0.5, math.sin(th[i]) * 0.5 + 0.5] for i in range(len(v))])
     mask[:, 1:] = mask[:, 1:] * 2 - 1
     set_mask(ob, per_vertex=mask)
-    grp = BakeGroup('spirochete', [Part(ob, rec_spiro, ao_dist=0.3)], res=HERO, ao_albedo=0.3).bake()
-    finalize(grp, coat=0.5, coat_rough=0.06)
+    grp = BakeGroup('spirochete', [Part(ob, rec_spiro, dict(dab=4.0), ao_dist=0.3)], res=512, ao_amt=0.6,
+                    ao_tint=(0.3, 0.35, 0.6)).bake()
+    finalize(grp, rough=0.55)
     return [ob]
 
 
 # ---- 17. platelet -----------------------------------------------------------------------
 
 def rec_platelet(nb, P, p):
-    Pw = nb.warp(P, 0.05, 6.0)
-    n1 = nb.nfac(Pw, 6.0, 4, 0.6)
-    gran = nb.voronoi(Pw, 24.0, 'F1', rand=1.0).outputs['Distance']
-    g = nb.inv(nb.sstep(0.2, 0.36, gran))
-    canal = nb.inv(nb.mul(nb.absf(nb.sub(nb.nfac(Pw, 7.0, 2), 0.5)), 2.0))
-    cl = nb.sstep(0.88, 0.97, canal)
+    """Peach plate, lighter rim, lilac centre with a cluster of purple granule dots."""
+    B = brush(nb, P, p)
     x, y, z = nb.sep(P)
     r = nb.vlen(nb.comb(x, z, 0.0))
-    center = nb.inv(nb.sstep(0.1, 0.22, nb.add(r, nb.mul(n1, 0.08))))
-    g = nb.mul(g, nb.add(0.2, nb.mul(center, 0.8)))
-    col = nb.ramp(n1, [(0.3, (0.86, 0.64, 0.58)), (0.7, (0.98, 0.86, 0.8))])
-    col = nb.mixc(nb.mul(center, 0.6), col, (0.66, 0.42, 0.68))
-    col = nb.mixc(nb.mul(g, 0.9), col, (0.3, 0.06, 0.38))
-    col = nb.mixc(nb.mul(cl, 0.4), col, (0.99, 0.93, 0.9))
-    height = nb.add(nb.mul(g, 0.5), nb.add(nb.mul(n1, 0.5), nb.mul(cl, -0.4)))
-    rough = nb.mrange(n1, 0.3, 0.7, 0.22, 0.42)
-    return dict(color=col, rough=rough, height=height, bump=0.005)
+    col = nb.rgb(C('#f6c3a1'))
+    col = wash(nb, B, col, C('#ffd9c0'), 0.5)
+    col = nb.mixc(nb.mul(dab_mask(nb, B, nb.mrange(r, 0.2, 0.28), 0.15, 0.3), 0.7), col, C('#fff0e2'))
+    center = dab_mask(nb, B, nb.mrange(nb.add(r, nb.mul(nb.sub(B['low'], 0.5), 0.06)), 0.17, 0.09), 0.2, 0.3)
+    col = nb.mixc(nb.mul(center, 0.75), col, C('#d6a3dc'))
+    gv = nb.voronoi(P, 30.0, 'F1', rand=0.8)
+    dots = nb.mul(nb.sstep(0.3, 0.2, gv.outputs['Distance']), nb.sstep(0.35, 0.5, nb.sep(gv.outputs['Color'])[0]))
+    col = nb.mixc(nb.mul(dots, nb.mul(center, 0.95)), col, C('#7a3a9c'))
+    return finish(nb, P, dict(p, glint=0.4, glint_lo=0.93), col)
 
 
 def build_platelet():
@@ -1965,54 +2196,62 @@ def build_platelet():
         rim = 0.27 * (1 + 0.08 * math.sin(3 * ang + 0.5) + 0.04 * math.sin(5 * ang + 2) + 0.03 * fbm(d * 2 + off, 2)
                       + 0.14 * pod * (1 - abs(d.y)) ** 2)
         th = 0.085 * (1 + 0.18 * fbm(d * 3 + off, 2))
-        y = d.y * th + 0.006 * fbm(d * 4 + off * 2, 2)
+        y = d.y * th
         return Vector((d.x * rim, y, d.z * rim))
     warp(ob, shape)
     set_smooth(ob)
-    grp = BakeGroup('platelet', [Part(ob, rec_platelet)], res=SMALL, ao_albedo=0.3).bake()
-    finalize(grp, coat=0.3)
+    grp = BakeGroup('platelet', [Part(ob, rec_platelet, dict(dab=9.0))], res=256, ao_amt=0.5).bake()
+    finalize(grp, rough=0.65)
     return [ob]
 
 
 # ---- 15. glucose crystal block ---------------------------------------------------------------
 
 def rec_glucose(nb, P, p):
-    """Sugar cube: packed sparkling sugar grains (each grain a tilted facet), white-gold, warm glow in the seams."""
-    gv = nb.voronoi(nb.warp(P, 0.02, 6.0), 10.0, 'F1')
-    rnd = nb.vsub(gv.outputs['Color'], (0.5, 0.5, 0.5))
-    rel = nb.vsub(nb.vscale(P, 10.0), gv.outputs['Position'])
-    tilt = nb.dot(rel, rnd)
-    rx, ry, rz = nb.sep(gv.outputs['Color'])
-    seam = nb.voronoi(nb.warp(P, 0.02, 6.0), 10.0, 'DISTANCE_TO_EDGE').outputs['Distance']
-    groove = nb.inv(nb.sstep(0.0, 0.06, seam))
-    cloud = nb.nfac(P, 2.5, 4, 0.6)
-    sparkle = nb.sstep(0.84, 0.92, ry)
-    edge = nb.sstep(0.52, 0.6, nb.pointiness())
-    col = nb.mixc(nb.mul(rx, 0.7), (0.99, 0.97, 0.93), (1.0, 0.8, 0.42))
-    col = nb.mixc(nb.mrange(cloud, 0.45, 0.75, 0.0, 0.35), col, (1.0, 0.78, 0.36))
-    col = nb.mixc(nb.mul(groove, 0.7), col, (0.88, 0.62, 0.26))
-    col = nb.mixc(nb.mul(edge, 0.5), col, (1.0, 0.99, 0.97))
-    em = nb.mixc(nb.mrange(cloud, 0.3, 0.8, 0.0, 1.0), (0.1, 0.06, 0.015), (0.3, 0.18, 0.05))
-    em = nb.mixc(nb.mul(groove, 0.85), em, (1.0, 0.58, 0.12))
-    em = nb.mixc(nb.mul(sparkle, 0.8), em, (1.0, 0.95, 0.8))
-    height = nb.add(nb.mul(tilt, 0.6), nb.mul(groove, -0.5))
-    rough = nb.mrange(rz, 0.0, 1.0, 0.03, 0.18)
-    rough = nb.lerp(rough, 0.45, groove)
-    return dict(color=col, rough=rough, height=height, bump=0.009, emit=em)
+    """Painted sugar cube: flat cream facets (top light / left mid / right warm shadow like the UI icon),
+    soft crystal patches, sugar-grain sparkles, painted light edges, warm inner glow."""
+    B = brush(nb, P, p)
+    N = nb.geom().outputs['Normal']
+    nx, ny, nz = nb.sep(N)
+    fid = nb.add(nb.add(nb.math('ROUND', nb.mul(nx, 3.0)), nb.mul(nb.math('ROUND', nb.mul(ny, 3.0)), 9.0)),
+                 nb.mul(nb.math('ROUND', nb.mul(nz, 3.0)), 81.0))
+    fv = _hash(nb, fid, 3.3)
+    cv = nb.voronoi(nb.warp(P, 0.04, 3.0), 5.0, 'F1')
+    cr = nb.sep(cv.outputs['Color'])[0]
+    col = nb.mixc(nb.mul(fv, 0.6), C('#f8ead0'), C('#e6c48e'))
+    # sugar crystals: a mosaic of chunky grains, each its own value, with soft warm gaps
+    Pg = nb.warp(P, 0.03, 4.0)
+    gc = nb.voronoi(Pg, 8.0, 'F1')
+    gval = nb.sep(gc.outputs['Color'])[0]
+    col = nb.mixc(nb.mul(gval, 0.55), col, C('#fffbf2'))
+    gap = nb.sstep(0.07, 0.025, nb.voronoi(Pg, 8.0, 'DISTANCE_TO_EDGE').outputs['Distance'])
+    col = nb.mixc(nb.mul(dab_mask(nb, B, gap, 0.15, 0.2), 0.22), col, C('#c9a47a'))
+    col = nb.mixc(nb.mul(dab_mask(nb, B, nb.sstep(0.45, 0.85, cr), 0.15, 0.3), 0.3), col, C('#fff1d6'))
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#dcb47a'), 0.35, 0.5, 0.85)
+    gv = nb.voronoi(P, 16.0, 'F1')
+    grain = nb.mul(nb.sstep(0.16, 0.08, gv.outputs['Distance']), nb.sstep(0.7, 0.74, nb.sep(gv.outputs['Color'])[1]))
+    col = nb.mixc(nb.mul(grain, 0.6), col, (1.0, 1.0, 1.0))
+    col = nb.mixc(nb.mul(grain, nb.sstep(0.9, 0.95, nb.sep(gv.outputs['Color'])[2])), col, C('#cdb48c'))
+    spark = nb.mul(nb.sstep(0.09, 0.03, cv.outputs['Distance']), nb.sstep(0.8, 0.84, cr))
+    col = nb.mixc(spark, col, (1.0, 1.0, 1.0))
+    pt = nb.sstep(0.5, 0.56, nb.pointiness())
+    col = nb.mixc(nb.mul(pt, 0.5), col, C('#fffaf0'))
+    em = nb.mixc(nb.mul(nb.sstep(0.3, 0.9, cr), 0.6), C('#1e1206'), C('#4a2a0c'))
+    em = nb.mixc(nb.math('MAXIMUM', spark, nb.mul(grain, 0.5)), em, C('#ffe6a0'))
+    return finish(nb, P, dict(p, contrast=0.9, bands=3, band=0.75, shadow=(0.6, 0.5, 0.7), core=0.06,
+                              hi_mul=(1.06, 1.04, 1.0)), col, emit=em)
 
 
 def build_glucose_block():
     rng = seed(15)
     bm = bmesh.new()
     bmesh.ops.create_cube(bm, size=1.0)
-    bmesh.ops.bevel(bm, geom=bm.edges[:], offset=0.07, segments=2, affect='EDGES', profile=0.5)
-    # very shallow pyramids on the six main faces -> 4 big facets each catch the light separately
+    bmesh.ops.bevel(bm, geom=bm.edges[:], offset=0.08, segments=2, affect='EDGES', profile=0.5)
     big = sorted(bm.faces[:], key=lambda f: -f.calc_area())[:6]
     res = bmesh.ops.poke(bm, faces=big)
     for v in res['verts']:
         n = Vector([round(a * 2) for a in v.co])
         v.co = v.co + n * rng.uniform(0.015, 0.03) + Vector([0 if n[i] else rng.uniform(-0.05, 0.05) for i in range(3)])
-    # two chipped corners
     for _ in range(2):
         corner = Vector([rng.choice((-1, 1)) * 0.5 for _ in range(3)])
         nrm = (corner.normalized() + Vector((rng.uniform(-0.3, 0.3), rng.uniform(-0.3, 0.3),
@@ -2030,11 +2269,10 @@ def build_glucose_block():
     co = get_co(ob)
     ext = co.max(0) - co.min(0)
     set_co(ob, (co - (co.max(0) + co.min(0)) / 2) / ext.max())
-    grp = BakeGroup('glucose_block', [Part(ob, rec_glucose, ao_dist=0.12)], res=SMALL, ao_albedo=0.15,
+    grp = BakeGroup('glucose_block', [Part(ob, rec_glucose, dict(dab=4.0), ao_dist=0.12)], res=512, ao_amt=0.4,
                     emit=True, uv_angle=40.0).bake()
-    finalize(grp, coat=1.0, coat_rough=0.03, emissive_strength=1.0)
+    finalize(grp, rough=0.5, emissive_strength=1.0)
     return [ob]
-
 
 
 # ---------------------------------------------------------------------------
@@ -2083,114 +2321,101 @@ def rec_combo(nb, P, p):
 
 
 def rec_tumor(nb, P, p):
-    """Cancerous shell: black-violet lumps, magenta glowing cracks/pores.
+    """Storybook villain flesh: deep violet with plum washes, a few glowing magenta cracks, candy-pink pustules,
+    raised berry veins, pale bone spikes, yellow slit eyes.
     mask R pustule, G vein, B spike/bone; mask2 R eye, G glow boost."""
     pus, vein, spike = nb.mask_rgb()
     eye, boost, _ = nb.mask_rgb('mask2')
+    B = brush(nb, P, p)
     sc = p.get('scale', 1.0)
     Ps = nb.vscale(P, 1.0 / sc)
-    Pw = nb.warp(Ps, 0.25, 1.5)
-    n1 = nb.nfac(Pw, 2.0, 5, 0.62)
-    lump = nb.inv(nb.sstep(0.0, 0.6, nb.voronoi(Pw, 6.0, 'SMOOTH_F1', smooth=0.6).outputs['Distance']))
-    cr = nb.voronoi(nb.warp(Ps, 0.35, 2.5), 3.5, 'DISTANCE_TO_EDGE').outputs['Distance']
-    crack = nb.mul(nb.inv(nb.sstep(0.0, 0.03, cr)), nb.sstep(0.52, 0.66, nb.nfac(Ps, 1.5, 2)))
-    crack = nb.mul(crack, p.get('crack', 1.0))
-    pv = nb.voronoi(Ps, 16.0, 'F1').outputs['Distance']
-    pore = nb.mul(nb.inv(nb.sstep(0.05, 0.12, pv)), nb.sstep(0.5, 0.64, nb.nfac(nb.vadd(Ps, (3, 1, 2)), 2.5, 2)))
-    wn = nb.nfac(nb.warp(Ps, 0.3, 2.0), 3.0, 2)
-    rv = nb.mul(nb.sstep(0.9, 0.98, nb.inv(nb.mul(nb.absf(nb.sub(wn, 0.5)), 2.0))),
-                nb.sstep(0.4, 0.6, nb.nfac(Ps, 2.2, 2)))
-    fine = nb.nfac(Ps, 30.0, 2, 0.5)
-    col = nb.ramp(n1, [(0.25, (0.006, 0.002, 0.012)), (0.5, (0.03, 0.009, 0.045)), (0.75, (0.1, 0.03, 0.13))])
-    col = nb.mixc(nb.mul(lump, 0.4), col, (0.13, 0.04, 0.16))
-    col = nb.mixc(nb.mul(rv, 0.7), col, (0.35, 0.03, 0.18))
-    col = nb.mixc(nb.mul(nb.add(crack, pore), 0.8), col, (0.7, 0.08, 0.42))
-    hot = (1.0, 0.06, 0.5)
+    col = nb.rgb(C(p.get('base', '#4e2468')))
+    col = wash(nb, B, col, C(p.get('wash1', '#7a3384')), 0.55, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#2f1442'), 0.45, 0.45, 0.85)
+    # soft lighter lumps (painted "form" spots)
+    lump = nb.inv(nb.sstep(0.0, 0.55, nb.voronoi(nb.warp(Ps, 0.2, 1.5), 3.0, 'SMOOTH_F1', smooth=0.6).outputs['Distance']))
+    col = nb.mixc(nb.mul(dab_mask(nb, B, lump, 0.2, 0.3), 0.35), col, C('#8d58a6'))
+    # sparse glowing spots (round, painted: dark halo, hot body, pale centre) instead of a crack network
+    sv = nb.voronoi(nb.warp(Ps, 0.12, 2.0), p.get('spot_scale', 3.2), 'F1', rand=0.85)
+    sd = sv.outputs['Distance']
+    pick = nb.sstep(0.6, 0.64, nb.sep(sv.outputs['Color'])[0])
+    sd = nb.add(sd, nb.mul(nb.sub(B['r'], 0.5), 0.03))
+    crack = nb.mul(nb.mul(nb.sstep(0.2, 0.16, sd), pick), p.get('crack', 1.0))
+    halo = nb.mul(nb.mul(nb.sstep(0.29, 0.21, sd), pick), p.get('crack', 1.0))
+    core_ = nb.mul(nb.sstep(0.1, 0.05, sd), crack)
+    col = nb.mixc(nb.mul(halo, 0.7), col, C('#2a0f3c'))
+    col = nb.mixc(crack, col, C('#ff4fb4'))
+    col = nb.mixc(core_, col, C('#ffc2e6'))
+    hot = C('#ff2e9a')
     gl = p.get('glow', 1.0)
-    em = nb.mixc(nb.mul(nb.add(nb.mul(crack, 0.4), nb.mul(pore, 0.9)), gl), (0, 0, 0), hot)
-    em = nb.mixc(nb.mul(rv, 0.12 * gl), em, hot)
+    em = nb.mixc(nb.mul(crack, 0.9 * gl), (0, 0, 0), hot)
+    em = nb.mixc(core_, em, nb.mixc(0.6 * gl, (0, 0, 0), C('#ff9ad6')))
     # pustules
-    pn = nb.nfac(Ps, 18.0, 3, 0.6)
-    pcol = nb.ramp(pn, [(0.3, (0.55, 0.03, 0.3)), (0.7, (1.0, 0.35, 0.75))])
+    pcol = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#ff6fb5'), C('#ff9ccb'))
     col = nb.mixc(pus, col, pcol)
-    em = nb.mixc(pus, em, nb.mixc(nb.sstep(0.3, 0.7, pn), (0.7, 0.02, 0.35), (1.0, 0.3, 0.75)))
+    em = nb.mixc(pus, em, nb.mixc(0.5, (0, 0, 0), C('#ff3fa0')))
     # veins
-    vcol = nb.mixc(nb.sstep(0.3, 0.7, pn), (0.28, 0.02, 0.12), (0.5, 0.05, 0.25))
-    col = nb.mixc(vein, col, vcol)
-    em = nb.mixc(nb.mul(vein, 0.35 * gl), em, hot)
+    col = nb.mixc(vein, col, C('#c42d7e'))
+    em = nb.mixc(nb.mul(vein, 0.3 * gl), em, hot)
     # spikes / bone tips
-    col = nb.mixc(spike, col, nb.mixc(nb.sstep(0.3, 0.7, n1), (0.25, 0.2, 0.24), (0.55, 0.48, 0.5)))
+    col = nb.mixc(spike, col, nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#e9d7ee'), C('#f7ecdf')))
     em = nb.mixc(spike, em, (0, 0, 0))
-    # eyes (iris glow + pupil slit computed from eye-local coords)
+    gmask = nb.math('MAXIMUM', pus, eye)
     if 'eye_c' in p:
         q = nb.vsub(P, p['eye_c'])
         qx, qy, qz = nb.sep(q)
-        slit = nb.mul(nb.inv(nb.sstep(0.012, 0.025, nb.absf(qx))), nb.sstep(0.0, -0.05, qy))
-        iris = nb.inv(nb.sstep(0.06, 0.11, nb.vlen(nb.comb(qx, 0.0, qz))))
-        iris = nb.mul(iris, nb.sstep(0.0, -0.06, qy))
-        ecol = nb.mixc(iris, (0.6, 0.75, 0.05), (1.0, 0.95, 0.3))
-        ecol = nb.mixc(slit, ecol, (0.0, 0.0, 0.0))
+        slit = nb.mul(nb.inv(nb.sstep(0.016, 0.03, nb.absf(qx))), nb.sstep(0.0, -0.05, qy))
+        rr = nb.vlen(nb.comb(qx, 0.0, qz))
+        iris = nb.mul(nb.inv(nb.sstep(0.1, 0.13, rr)), nb.sstep(0.0, -0.06, qy))
+        ecol = nb.mixc(iris, C('#fff3c4'), C('#ffd23a'))
+        ecol = nb.mixc(nb.mul(nb.sstep(0.07, 0.11, rr), iris), ecol, C('#f29a1e'))
+        ecol = nb.mixc(slit, ecol, C('#1a0a12'))
         col = nb.mixc(eye, col, ecol)
-        eem = nb.mixc(slit, nb.mixc(iris, (0.35, 0.5, 0.0), (1.0, 0.9, 0.2)), (0, 0, 0))
-        em = nb.mixc(eye, em, eem)
+        eem = nb.mixc(slit, nb.mixc(iris, (0.05, 0.04, 0.0), C('#ffb000')), (0, 0, 0))
+        em = nb.mixc(eye, em, nb.mixc(0.5, (0, 0, 0), eem))
     em = nb.mixc(boost, em, nb.mixc(0.5, em, hot))
-    height = nb.add(nb.mul(lump, 0.5), nb.add(nb.mul(n1, 0.3), nb.mul(crack, -0.5)))
-    height = nb.add(height, nb.add(nb.mul(pore, -0.6), nb.mul(fine, 0.12)))
-    height = nb.add(height, nb.mul(rv, 0.35))
-    height = nb.lerp(height, nb.mul(pn, 0.4), nb.math('MAXIMUM', pus, eye))
-    rough = nb.mrange(n1, 0.3, 0.7, p.get('r0', 0.2), p.get('r1', 0.5))
-    rough = nb.lerp(rough, 0.08, nb.math('MAXIMUM', pus, eye))
-    rough = nb.lerp(rough, 0.5, spike)
-    return dict(color=col, rough=rough, height=height, bump=p.get('bump', 0.02) * sc, emit=em)
+    return finish(nb, P, dict(p, glint=0.85, glint_lo=0.9), col, emit=em, gmask=gmask, aow=nb.inv(nb.mul(crack, 0.8)))
 
 
 def rec_fat(nb, P, p):
+    """Buttery fat: yellow globules, cream highlights, orange shadow washes, a few red capillary squiggles."""
+    B = brush(nb, P, p)
     sc = p.get('scale', 1.0)
     Ps = nb.vscale(P, 1.0 / sc)
-    Pw = nb.warp(Ps, 0.12, 2.0)
-    n1 = nb.nfac(Pw, 1.6, 4, 0.6)
-    cl = nb.voronoi(Pw, 4.5, 'DISTANCE_TO_EDGE').outputs['Distance']
-    cell = nb.mul(nb.inv(nb.sstep(0.0, 0.025, cl)), 0.5)
-    wn = nb.nfac(nb.warp(Ps, 0.25, 2.0), 2.4, 2)
-    capi = nb.mul(nb.sstep(0.93, 0.985, nb.inv(nb.mul(nb.absf(nb.sub(wn, 0.5)), 2.0))),
-                  nb.sstep(0.45, 0.6, nb.nfac(nb.vadd(Ps, (4, 4, 1)), 2.0, 2)))
-    speck = nb.inv(nb.sstep(0.0, 0.12, nb.voronoi(Ps, 30.0, 'F1').outputs['Distance']))
-    col = nb.ramp(n1, [(0.25, (0.62, 0.3, 0.02)), (0.5, (0.9, 0.62, 0.1)), (0.78, (1.0, 0.85, 0.38))])
-    col = nb.mixc(nb.mul(cell, 0.45), col, (1.0, 0.93, 0.62))
-    col = nb.mixc(nb.mul(capi, p.get('capi', 0.8)), col, (0.55, 0.03, 0.03))
-    col = nb.mixc(nb.mul(speck, 0.3), col, (1.0, 0.96, 0.8))
-    height = nb.add(nb.mul(cell, -0.4), nb.add(nb.mul(n1, 0.35), nb.mul(capi, 0.35)))
-    height = nb.add(height, nb.mul(speck, 0.15))
-    rough = nb.mrange(n1, 0.3, 0.7, 0.06, 0.2)
-    return dict(color=col, rough=rough, height=height, bump=0.01 * sc)
+    col = nb.rgb(C('#f5c446'))
+    col = wash(nb, B, col, C('#ffe28c'), 0.55, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#ee9b34'), 0.4, 0.45, 0.85)
+    blob = nb.inv(nb.sstep(0.05, 0.42, nb.voronoi(nb.warp(Ps, 0.15, 2.0), 2.6, 'SMOOTH_F1', smooth=0.7).outputs['Distance']))
+    col = nb.mixc(nb.mul(dab_mask(nb, B, blob, 0.18, 0.3), 0.4), col, C('#fff0b4'))
+    wn = nb.nfac(nb.warp(Ps, 0.25, 2.0), 1.8, 2)
+    capi = nb.mul(nb.sstep(0.955, 0.985, nb.inv(nb.mul(nb.absf(nb.sub(wn, 0.5)), 2.0))),
+                  nb.sstep(0.5, 0.62, nb.nfac(nb.vadd(Ps, (4, 4, 1)), 1.6, 2)))
+    col = nb.mixc(nb.mul(capi, p.get('capi', 0.8)), col, C('#d8443a'))
+    return finish(nb, P, dict(p, glint=0.45, glint_lo=0.92, shadow=(0.62, 0.44, 0.62)), col)
 
 
 def rec_bone(nb, P, p):
+    B = brush(nb, P, p)
     sc = p.get('scale', 1.0)
-    Ps = nb.vscale(P, 1.0 / sc)
-    n1 = nb.nfac(nb.warp(Ps, 0.1, 2.0), 3.0, 5, 0.6)
-    pits = nb.inv(nb.sstep(0.03, 0.1, nb.voronoi(Ps, 28.0, 'F1').outputs['Distance']))
-    grain = nb.wave(nb.warp(Ps, 0.05, 6.0), 14.0, 'BANDS', 'X', 'SIN', distortion=3.0, detail=3)
-    col = nb.ramp(n1, [(0.3, (0.55, 0.46, 0.32)), (0.6, (0.82, 0.76, 0.6)), (0.8, (0.92, 0.9, 0.8))])
-    col = nb.mixc(nb.mul(pits, 0.6), col, (0.35, 0.26, 0.16))
-    col = nb.mixc(nb.mul(nb.sstep(0.5, 1.0, grain), 0.15), col, (0.95, 0.93, 0.86))
-    height = nb.add(nb.mul(n1, 0.4), nb.add(nb.mul(pits, -0.5), nb.mul(grain, 0.15)))
-    rough = nb.mrange(n1, 0.3, 0.7, 0.35, 0.6)
-    return dict(color=col, rough=rough, height=height, bump=0.006 * sc)
+    col = nb.rgb(C('#f2e4c2'))
+    col = wash(nb, B, col, C('#fff7e2'), 0.5)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#dcc39a'), 0.35, 0.5, 0.85)
+    pv = nb.voronoi(nb.vscale(P, 1.0 / sc), 9.0, 'F1', rand=0.9)
+    pits = nb.mul(nb.sstep(0.14, 0.08, pv.outputs['Distance']), nb.sstep(0.7, 0.8, nb.sep(pv.outputs['Color'])[0]))
+    col = nb.mixc(nb.mul(pits, 0.5), col, C('#b89a70'))
+    return finish(nb, P, dict(p, shadow=(0.66, 0.56, 0.78)), col)
 
 
 def rec_tendon(nb, P, p):
-    sc = p.get('scale', 1.0)
-    Ps = nb.vscale(P, 1.0 / sc)
     ax = p.get('axis', 'Z')
-    stretch = {'X': (1.0, 12.0, 12.0), 'Y': (12.0, 1.0, 12.0), 'Z': (12.0, 12.0, 1.0)}[ax]
-    fib = nb.nfac(nb.vmul(Ps, stretch), 2.0, 3, 0.6)
-    n1 = nb.nfac(Ps, 3.0, 3)
-    col = nb.ramp(fib, [(0.3, (0.55, 0.36, 0.34)), (0.55, (0.82, 0.68, 0.62)), (0.75, (0.95, 0.88, 0.82))])
-    col = nb.mixc(nb.mrange(n1, 0.3, 0.7, 0.0, 0.3), col, (0.7, 0.3, 0.32))
-    height = nb.add(nb.mul(fib, 0.8), nb.mul(n1, 0.2))
-    rough = nb.mrange(fib, 0.3, 0.7, 0.18, 0.38)
-    return dict(color=col, rough=rough, height=height, bump=0.006 * sc)
+    d = {'X': (1.0, 0.0, 0.0), 'Y': (0.0, 1.0, 0.0), 'Z': (0.0, 0.0, 1.0)}[ax]
+    pp = dict(p, sdir=d, sdir2=d, stretch=9.0)
+    B = brush(nb, P, pp)
+    col = nb.rgb(C('#f1c7b6'))
+    col = wash(nb, B, col, C('#fde5d8'), 0.5)
+    stripes = nb.mrange(B['bristle'], 0.6, 0.9)
+    col = nb.mixc(nb.mul(stripes, 0.45), col, C('#d48f86'))
+    return finish(nb, P, pp, col)
 
 
 def assign_faces(ob, attr, channel, mat_index, thresh=0.5):
@@ -2424,11 +2649,11 @@ def build_crab():
         v, f, _, _ = sweep(pts, [0.07, 0.055, 0.05, 0.05], 8, cap_end=False)
         stalk = mesh_obj('stalk', v, f)
         set_mask(stalk, (0, 0, 0))
-        ec = top + Vector((0, -0.02, 0.07))
-        ball = ellipsoid('eye', ec, (0.12, 0.11, 0.115), seg=16, rings=10)
+        ec = top + Vector((0, -0.03, 0.1))
+        ball = ellipsoid('eye', ec, (0.165, 0.15, 0.16), seg=16, rings=10)
         set_mask(ball, (0, 0, 0))
         set_mask(ball, (1, 0, 0), name='mask2')
-        lid = ellipsoid('lid', ec + Vector((0, 0.025, 0.035)), (0.135, 0.12, 0.1),
+        lid = ellipsoid('lid', ec + Vector((0, 0.03, 0.045)), (0.18, 0.165, 0.135),
                         Quaternion((0, 1, 0), math.radians(-22 * side)) @ Quaternion((1, 0, 0), math.radians(25)),
                         seg=14, rings=7)
         # keep only the upper/back half of the lid
@@ -2445,12 +2670,13 @@ def build_crab():
         if 'mask2' not in o.data.color_attributes:
             set_mask(o, (0, 0, 0), name='mask2')
     set_mask(car, (0, 0, 0), name='mask2')
-    parts = [Part(car, rec_tumor, dict(bump=0.02, crack=0.45), ao_dist=0.3)]
-    parts += [Part(o, rec_tumor, dict(bump=0.016, crack=0.3), ao_dist=0.25) for o in (claw_L, claw_R, pincer_L, pincer_R)]
-    parts += [Part(l, rec_tumor, dict(bump=0.01, crack=0.3), ao_dist=0.2) for l, _ in legs]
-    parts += [Part(e, rec_tumor, dict(bump=0.01, eye_c=tuple(ec)), ao_dist=0.15, ao_local=True) for e, _, ec in eyes]
-    grp = BakeGroup('crab', parts, res=HERO, ao_albedo=0.4, emit=True).bake()
-    finalize(grp, coat=0.6, coat_rough=0.08, emissive_strength=2.5)
+    parts = [Part(car, rec_tumor, dict(crack=0.8, dab=3.0), ao_dist=0.3)]
+    parts += [Part(o, rec_tumor, dict(crack=0.9, dab=3.5), ao_dist=0.25) for o in (claw_L, claw_R, pincer_L, pincer_R)]
+    parts += [Part(l, rec_tumor, dict(crack=0.0, dab=4.0), ao_dist=0.2) for l, _ in legs]
+    parts += [Part(e, rec_tumor, dict(crack=0.0, eye_c=tuple(ec), dab=5.0), ao_dist=0.15, ao_local=True)
+              for e, _, ec in eyes]
+    grp = BakeGroup('crab', parts, res=1024, ao_amt=0.75, ao_tint=(0.3, 0.12, 0.35), emit=True).bake()
+    finalize(grp, rough=0.6, emissive_strength=2.5)
     set_origin(car, (0, 0, 0))
     set_origin(claw_L, SL)
     set_origin(claw_R, SR)
@@ -2534,10 +2760,10 @@ def build_cancer():
         tendrils.append((td, p0))
     for o in [body] + [t for t, _ in tendrils]:
         set_mask(o, (0, 0, 0), name='mask2')
-    parts = [Part(body, rec_tumor, dict(scale=3.0, bump=0.022, r0=0.3, r1=0.6), ao_dist=1.0)]
-    parts += [Part(t, rec_tumor, dict(scale=1.5, bump=0.02, r0=0.3, r1=0.6), ao_dist=0.6) for t, _ in tendrils]
-    grp = BakeGroup('cancer', parts, res=HERO, ao_albedo=0.45, emit=True).bake()
-    finalize(grp, coat=0.25, coat_rough=0.15, emissive_strength=2.5)
+    parts = [Part(body, rec_tumor, dict(scale=3.0, base='#55246e', crack=0.8), ao_dist=1.0)]
+    parts += [Part(t, rec_tumor, dict(scale=1.5, base='#5a2a74', crack=0.75), ao_dist=0.6) for t, _ in tendrils]
+    grp = BakeGroup('cancer', parts, res=1024, ao_amt=0.75, ao_tint=(0.3, 0.12, 0.35), emit=True).bake()
+    finalize(grp, rough=0.65, emissive_strength=2.5)
     for t, p0 in tendrils:
         set_origin(t, p0)
     return [body] + [t for t, _ in tendrils]
@@ -2571,27 +2797,24 @@ def build_fat_deposit():
     co = get_co(ob)
     co[:, 2] -= co[:, 2].min()
     set_co(ob, co)
-    grp = BakeGroup('fat_deposit', [Part(ob, rec_fat, ao_dist=0.4)], res=HERO, ao_albedo=0.4).bake()
-    finalize(grp, coat=0.8, coat_rough=0.05)
+    grp = BakeGroup('fat_deposit', [Part(ob, rec_fat, dict(dab=2.5), ao_dist=0.4)], res=512, ao_amt=0.75,
+                    ao_tint=(0.62, 0.3, 0.28)).bake()
+    finalize(grp, rough=0.55)
     return [ob]
 
 
 # ---- 24. cotton puff hair bun -----------------------------------------------------------------
 
 def rec_puff(nb, P, p):
-    fib = nb.nfac(nb.warp(P, 0.04, 30.0), 60.0, 4, 0.7)
-    n1 = nb.nfac(P, 9.0, 3)
-    curl = nb.wave(nb.warp(P, 0.03, 20.0), 40.0, 'RINGS', 'X', 'SIN', distortion=8.0, detail=4,
-                   rings_dir='SPHERICAL')
-    tuft = nb.voronoi(nb.warp(P, 0.03, 12.0), 28.0, 'SMOOTH_F1', smooth=0.8).outputs['Distance']
-    tuft = nb.inv(nb.sstep(0.0, 0.7, tuft))
-    col = nb.ramp(n1, [(0.3, (0.74, 0.58, 0.82)), (0.7, (0.95, 0.88, 0.97))])
-    col = nb.mixc(nb.mul(nb.inv(tuft), 0.35), col, (0.62, 0.46, 0.72))
-    col = nb.mixc(nb.mul(nb.sstep(0.4, 0.8, fib), 0.4), col, (1.0, 0.98, 1.0))
-    col = nb.mixc(nb.mul(nb.sstep(0.6, 0.9, curl), 0.2), col, (0.85, 0.62, 0.8))
-    height = nb.add(nb.mul(fib, 0.5), nb.add(nb.mul(curl, 0.3), nb.mul(tuft, 0.6)))
-    rough = nb.mrange(fib, 0.3, 0.7, 0.45, 0.75)
-    return dict(color=col, rough=rough, height=height, bump=0.008)
+    """Cotton-candy puff: candy pink with lighter curls, lavender hollows and curly painted strokes."""
+    B = brush(nb, P, p)
+    col = nb.rgb(C('#ffc4dd'))
+    col = wash(nb, B, col, C('#ff9fc8'), 0.55, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#ffe0ee'), 0.5, 0.45, 0.85)
+    curl = nb.wave(nb.warp(P, 0.05, 6.0), 9.0, 'RINGS', 'X', 'SIN', distortion=6.0, detail=1, rings_dir='SPHERICAL')
+    col = nb.mixc(nb.mul(nb.sstep(0.75, 0.95, curl), 0.45), col, C('#fff2f8'))
+    col = nb.mixc(nb.mul(nb.sstep(0.25, 0.05, curl), 0.35), col, C('#d99ad8'))
+    return finish(nb, P, dict(p, shadow=(0.7, 0.58, 0.88)), col)
 
 
 def build_puff():
@@ -2607,8 +2830,9 @@ def build_puff():
     decimate_to(ob, 2900)
     ob.data.validate()
     set_smooth(ob)
-    grp = BakeGroup('puff', [Part(ob, rec_puff, ao_dist=0.1)], res=SMALL, ao_albedo=0.6).bake()
-    finalize(grp, sheen=0.8)
+    grp = BakeGroup('puff', [Part(ob, rec_puff, dict(dab=7.0), ao_dist=0.1)], res=512, ao_amt=0.8,
+                    ao_tint=(0.62, 0.45, 0.75)).bake()
+    finalize(grp, rough=0.9)
     return [ob]
 
 
@@ -2616,26 +2840,22 @@ def build_puff():
 # ---- 11. muscle cell (firefighter gym-bro) -----------------------------------------------
 
 def rec_muscle(nb, P, p):
+    """Gym-bro muscle: coral-red with strokes along the fibres, lighter fibre streaks, darker bundle grooves."""
     sc = p.get('scale', 1.0)
+    pp = dict(p, sdir=(0.08, 0.1, 1.0), sdir2=(-0.15, 0.05, 1.0), stretch=7.0, dab=p.get('dab', 2.6))
+    B = brush(nb, P, pp)
     Ps = nb.vscale(P, 1.0 / sc)
     fm = nb.front_mask(nb.vsub(P, p.get('face_c', (0, 0, 0))), 26, 44) if p.get('face') else 0.0
-    Pw = nb.warp(Ps, 0.08, 1.5)
-    fib = nb.nfac(nb.vmul(Pw, (9.0, 9.0, 0.9)), 1.5, 4, 0.6)
-    bund = nb.voronoi(nb.vmul(Pw, (2.0, 2.0, 0.55)), 1.0, 'DISTANCE_TO_EDGE').outputs['Distance']
-    groove = nb.inv(nb.sstep(0.0, 0.028, bund))
-    stri = nb.wave(nb.warp(Ps, 0.03, 4.0), p.get('stri', 30.0), 'BANDS', 'Z', 'SIN', distortion=1.2, detail=2)
-    n1 = nb.nfac(Ps, 1.4, 4, 0.6)
-    calm = nb.sub(1.0, nb.mul(fm, 0.7))
-    col = nb.ramp(fib, [(0.25, (0.3, 0.018, 0.025)), (0.5, (0.55, 0.07, 0.07)), (0.75, (0.82, 0.24, 0.24))])
-    col = nb.mixc(nb.mrange(n1, 0.3, 0.75, 0.0, 0.35), col, (0.85, 0.32, 0.36))
-    col = nb.mixc(nb.mul(nb.sstep(0.5, 0.9, stri), nb.mul(0.14, calm)), col, (0.22, 0.01, 0.02))
-    col = nb.mixc(nb.mul(groove, nb.mul(0.6, calm)), col, (0.28, 0.02, 0.035))
-    height = nb.add(nb.mul(fib, 0.45), nb.mul(stri, nb.mul(0.14, calm)))
-    height = nb.add(height, nb.mul(groove, -0.6))
-    height = nb.mul(height, nb.add(0.4, nb.mul(calm, 0.6)))
-    rough = nb.mrange(n1, 0.3, 0.7, 0.14, 0.34)
-    rough = nb.add(rough, nb.mul(groove, 0.12))
-    return dict(color=col, rough=rough, height=height, bump=p.get('bump', 0.02) * sc)
+    calm = nb.sub(1.0, nb.mul(fm, 0.8))
+    col = nb.rgb(C('#dc5148'))
+    col = wash(nb, B, col, C('#f07a5e'), 0.5, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#b83246'), 0.45, 0.45, 0.85)
+    fib = nb.mrange(B['bristle'], 0.62, 0.92)
+    col = nb.mixc(nb.mul(fib, nb.mul(0.4, calm)), col, C('#ff9a80'))
+    bund = nb.voronoi(nb.vmul(nb.warp(Ps, 0.06, 1.5), (2.0, 2.0, 0.5)), 1.0, 'DISTANCE_TO_EDGE').outputs['Distance']
+    groove = nb.sstep(0.05, 0.015, bund)
+    col = nb.mixc(nb.mul(groove, nb.mul(0.55, calm)), col, C('#8e2338'))
+    return finish(nb, P, dict(pp, glint=0.35, glint_lo=0.93), col, gmask=calm)
 
 
 def orient_matrix(xdir, zhint):
@@ -2689,11 +2909,11 @@ def build_muscle():
         decimate_to(fist, 1500)
         set_smooth(fist)
         fists.append((fist, W))
-    parts = [Part(torso, rec_muscle, dict(scale=2.0, face=True, face_c=(0, 0, -0.3), bump=0.012), ao_dist=0.6)]
-    parts += [Part(a, rec_muscle, dict(scale=2.0, bump=0.012), ao_dist=0.5) for a, _ in arms]
-    parts += [Part(f, rec_muscle, dict(scale=1.0, bump=0.008, stri=34.0), ao_dist=0.25) for f, _ in fists]
-    grp = BakeGroup('muscle', parts, res=HERO, ao_albedo=0.4).bake()
-    finalize(grp, coat=0.5, coat_rough=0.08)
+    parts = [Part(torso, rec_muscle, dict(scale=2.0, face=True, face_c=(0, 0, -0.3)), ao_dist=0.6)]
+    parts += [Part(a, rec_muscle, dict(scale=2.0), ao_dist=0.5) for a, _ in arms]
+    parts += [Part(f, rec_muscle, dict(scale=1.0), ao_dist=0.25) for f, _ in fists]
+    grp = BakeGroup('muscle', parts, res=1024, ao_amt=0.75, ao_tint=(0.45, 0.16, 0.3)).bake()
+    finalize(grp, rough=0.6)
     for a, S in arms:
         set_origin(a, S)
     for f, W in fists:
@@ -2704,42 +2924,33 @@ def build_muscle():
 # ---- 12. firefighter helmet ------------------------------------------------------------
 
 def rec_helmet(nb, P, p):
+    """Glossy fire-engine red helmet, painted glints, dark liner, gold shield with a red cross."""
     liner, gold, _ = nb.mask_rgb()
-    n1 = nb.nfac(P, 2.0, 4, 0.6)
-    scr = nb.wave(nb.warp(P, 0.4, 3.0), 18.0, 'BANDS', 'X', 'SAW', distortion=10.0, detail=3)
-    scratch = nb.mul(nb.sstep(0.97, 1.0, scr), nb.sstep(0.55, 0.7, nb.nfac(P, 3.0, 2)))
-    dent = nb.nfac(P, 4.0, 2, 0.5)
-    edge = nb.sstep(0.52, 0.6, nb.pointiness())
-    col = nb.mixc(nb.mrange(n1, 0.3, 0.7, 0.0, 1.0), (0.42, 0.012, 0.008), (0.62, 0.03, 0.02))
-    col = nb.mixc(nb.mul(edge, 0.4), col, (0.85, 0.12, 0.08))
-    col = nb.mixc(nb.mul(scratch, 0.5), col, (0.75, 0.55, 0.5))
-    col = nb.mixc(liner, col, nb.mixc(nb.sstep(0.3, 0.7, n1), (0.02, 0.018, 0.016), (0.07, 0.05, 0.04)))
-    # gold badge with relief emblem (badge-local coords: x right, z up, faces -Y)
+    B = brush(nb, P, p)
+    col = nb.rgb(C('#da2c27'))
+    col = wash(nb, B, col, C('#ef4a34'), 0.45)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#b51e2e'), 0.35, 0.45, 0.85)
+    edge = nb.sstep(0.51, 0.56, nb.pointiness())
+    col = nb.mixc(nb.mul(edge, 0.6), col, C('#ff7a5c'))
+    col = nb.mixc(liner, col, nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#2b1b18'), C('#43302a')))
     q = nb.vsub(P, p.get('badge_c', (0, 0, 0)))
     bx, by, _ = nb.sep(q)
     bz = nb.dot(q, p.get('badge_up', (0.0, 0.0, 1.0)))
     rad = nb.vlen(nb.comb(bx, bz, 0.0))
     ax, az = nb.absf(bx), nb.absf(bz)
-    # cross pattee: four arms widening outward
-    c1 = nb.mul(nb.inv(nb.sstep(0.0, 0.012, nb.sub(ax, nb.add(0.035, nb.mul(az, 0.32))))),
+    c1 = nb.mul(nb.inv(nb.sstep(0.0, 0.012, nb.sub(ax, nb.add(0.04, nb.mul(az, 0.32))))),
                 nb.inv(nb.sstep(0.0, 0.012, nb.sub(az, 0.27))))
-    c2 = nb.mul(nb.inv(nb.sstep(0.0, 0.012, nb.sub(az, nb.add(0.035, nb.mul(ax, 0.32))))),
+    c2 = nb.mul(nb.inv(nb.sstep(0.0, 0.012, nb.sub(az, nb.add(0.04, nb.mul(ax, 0.32))))),
                 nb.inv(nb.sstep(0.0, 0.012, nb.sub(ax, 0.27))))
     cross = nb.math('MAXIMUM', c1, c2)
-    ring = nb.mul(nb.sstep(0.32, 0.34, rad), nb.sstep(0.4, 0.38, rad))
+    ring = nb.mul(nb.sstep(0.32, 0.34, rad), nb.sstep(0.41, 0.39, rad))
     hub = nb.inv(nb.sstep(0.06, 0.075, rad))
-    relief = nb.add(nb.mul(cross, 0.6), nb.add(nb.mul(ring, 0.5), nb.mul(hub, 0.3)))
-    gcol = nb.mixc(nb.mrange(n1, 0.3, 0.7, 0.0, 1.0), (0.8, 0.5, 0.1), (1.0, 0.74, 0.26))
-    gcol = nb.mixc(nb.mul(ring, 0.5), gcol, (0.45, 0.25, 0.04))
-    gcol = nb.mixc(nb.mul(cross, nb.inv(hub)), gcol, (0.62, 0.02, 0.015))
+    gcol = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#f0b23a'), C('#ffd76a'))
+    gcol = nb.mixc(nb.mul(ring, 0.75), gcol, C('#a8651c'))
+    gcol = nb.mixc(nb.mul(cross, nb.inv(hub)), gcol, C('#cc2128'))
+    gcol = nb.mixc(hub, gcol, C('#ffe08a'))
     col = nb.mixc(gold, col, gcol)
-    height = nb.add(nb.mul(dent, 0.3), nb.mul(scratch, -0.4))
-    height = nb.lerp(height, nb.mul(relief, 1.0), gold)
-    rough = nb.add(nb.mrange(n1, 0.3, 0.7, 0.1, 0.24), nb.mul(scratch, 0.3))
-    rough = nb.lerp(rough, 0.7, liner)
-    rough = nb.lerp(rough, nb.mrange(n1, 0.3, 0.7, 0.18, 0.32), gold)
-    metal = nb.mul(gold, nb.mul(nb.inv(cross), 0.75))
-    return dict(color=col, rough=rough, height=height, bump=0.006, metal=metal)
+    return finish(nb, P, dict(p, glint=1.0, glint_lo=0.88), col, gmask=nb.inv(nb.math('MAXIMUM', liner, gold)))
 
 
 def build_fire_helmet():
@@ -2841,8 +3052,8 @@ def build_fire_helmet():
     set_mask(badge, (0, 1, 0))
     params = dict(badge_c=tuple(bc), badge_up=(0.0, math.sin(tilt), math.cos(tilt)))
     grp = BakeGroup('fire_helmet', [Part(helmet, rec_helmet, params, ao_dist=0.4), Part(badge, rec_helmet, params, ao_dist=0.1)],
-                    res=HERO, ao_albedo=0.35).bake()
-    finalize(grp, coat=1.0, coat_rough=0.04)
+                    res=512, ao_amt=0.75, ao_tint=(0.4, 0.15, 0.3)).bake()
+    finalize(grp, rough=0.45)
     set_origin(helmet, (0, 0, 0))
     set_origin(badge, bc)
     return [helmet, badge]
@@ -2910,8 +3121,8 @@ def build_punching_bag():
     set_mask(cord, (1, 0, 0))
     combo = dict(subs=[(rec_fat, dict(scale=1.0, capi=0.6)), (rec_tendon, dict(axis='Z'))])
     grp = BakeGroup('punching_bag', [Part(bagobj, rec_combo, combo, ao_dist=0.25), Part(cord, rec_combo, combo, ao_dist=0.1)],
-                    res=HERO, ao_albedo=0.4).bake()
-    finalize(grp, coat=0.6, coat_rough=0.06)
+                    res=512, ao_amt=0.75, ao_tint=(0.6, 0.3, 0.3)).bake()
+    finalize(grp, rough=0.6)
     set_origin(bagobj, (0, 0, 0))
     set_origin(cord, (0, 0, 0))
     return [bagobj, cord]
@@ -2951,8 +3162,9 @@ def build_dumbbell():
         weights.append(col)
     db = join([bone] + weights, 'dumbbell')
     combo = dict(subs=[(rec_bone, {}), (rec_fat, dict(scale=0.5, capi=0.5)), (rec_tendon, dict(axis='Y', scale=0.4))])
-    grp = BakeGroup('dumbbell', [Part(db, rec_combo, combo, ao_dist=0.15)], res=SMALL, ao_albedo=0.4).bake()
-    finalize(grp, coat=0.5, coat_rough=0.08)
+    grp = BakeGroup('dumbbell', [Part(db, rec_combo, combo, ao_dist=0.15)], res=512, ao_amt=0.75,
+                    ao_tint=(0.55, 0.32, 0.36)).bake()
+    finalize(grp, rough=0.6)
     return [db]
 
 
@@ -2998,10 +3210,12 @@ def build_hammer():
     for o in (handle, knob):
         set_mask(o, (0, 0.6, 0))
     ham = join([head, handle, knob], 'hammer')
-    grp = BakeGroup('hammer', [Part(ham, rec_membrane, dict(face=False, bump=0.008, scale=0.8, lavk=0.9,
-                                                             lav=(0.5, 0.36, 0.78)), ao_dist=0.2)],
-                    res=HERO, ao_albedo=0.45).bake()
-    finalize(grp, coat=0.45, coat_rough=0.07)
+    grp = BakeGroup('hammer', [Part(ham, rec_membrane, dict(face=False, scale=0.8, lavk=1.0, bleb_lo=0.0,
+                                                             base='#eadff9', lav='#bfa6ee', lav2='#9273d4',
+                                                             pink='#f4a8cc', pink_amt=0.45, root='#8f6cc8'),
+                                     ao_dist=0.2)],
+                    res=512, ao_amt=0.7, ao_tint=(0.55, 0.42, 0.75)).bake()
+    finalize(grp, rough=0.65)
     set_origin(ham, (0, 0, 0))
     return [ham]
 
@@ -3028,10 +3242,11 @@ def build_needle():
     merge_doubles(collar, 1e-4)
     ob = join([shaft, collar], 'needle')
     set_mask(ob, per_vertex=[(0, min(1.0, max(0.0, (Vector(c).x / L - 0.45) / 0.45)), 0) for c in get_co(ob)])
-    grp = BakeGroup('needle', [Part(ob, rec_membrane, dict(face=False, bump=0.008, scale=0.6, lav=(0.56, 0.32, 0.64),
-                                                           base=(0.86, 0.8, 0.88)), ao_dist=0.1)],
-                    res=SMALL, ao_albedo=0.4).bake()
-    finalize(grp, coat=0.6, coat_rough=0.05)
+    grp = BakeGroup('needle', [Part(ob, rec_membrane, dict(face=False, scale=0.6, bleb_lo=0.0, pink_amt=0.35,
+                                                           base='#f1e8fb', lav='#c9a6ea', lav2='#a06ad0',
+                                                           pink='#f6a6cf', lavk=1.0), ao_dist=0.1)],
+                    res=256, ao_amt=0.6, ao_tint=(0.55, 0.42, 0.75)).bake()
+    finalize(grp, rough=0.6)
     return [ob]
 
 
@@ -3039,78 +3254,74 @@ def build_needle():
 # ---- 13. bone-marrow nurse -------------------------------------------------------------------
 
 def rec_soft(nb, P, p):
-    """Smooth pastel membrane with tiny soft bumps (nurse)."""
+    """Nurse: soft candy-pink membrane, lighter pillows, lilac washes, calm face area."""
+    B = brush(nb, P, p)
     fm = nb.front_mask(P, 28, 50)
-    calm = nb.sub(1.0, nb.mul(fm, 0.7))
-    Pw = nb.warp(P, 0.1, 2.0)
-    n1 = nb.nfac(Pw, 2.0, 4, 0.55)
-    bumps = nb.inv(nb.sstep(0.05, 0.6, nb.voronoi(Pw, 26.0, 'SMOOTH_F1', smooth=0.6).outputs['Distance']))
-    big = nb.inv(nb.sstep(0.1, 0.7, nb.voronoi(Pw, 7.0, 'SMOOTH_F1', smooth=0.8).outputs['Distance']))
-    fine = nb.nfac(P, 50.0, 2)
-    col = nb.ramp(n1, [(0.3, (0.66, 0.42, 0.64)), (0.55, (0.84, 0.6, 0.78)), (0.8, (0.95, 0.78, 0.9))])
-    col = nb.mixc(nb.mul(nb.inv(bumps), 0.3), col, (0.56, 0.34, 0.58))
-    col = nb.mixc(nb.mul(big, 0.15), col, (0.98, 0.9, 0.95))
-    height = nb.add(nb.mul(bumps, 0.55), nb.add(nb.mul(big, 0.4), nb.mul(fine, 0.08)))
-    height = nb.mul(height, calm)
-    rough = nb.mrange(n1, 0.3, 0.7, 0.2, 0.4)
-    return dict(color=col, rough=rough, height=height, bump=0.012)
+    calm = nb.sub(1.0, nb.mul(fm, 0.8))
+    col = nb.rgb(C('#f5b3d2'))
+    col = wash(nb, B, col, C('#ffd3e6'), 0.6, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#d39ede'), 0.4, 0.5, 0.85)
+    big = nb.inv(nb.sstep(0.1, 0.7, nb.voronoi(nb.warp(P, 0.1, 2.0), 2.6, 'SMOOTH_F1', smooth=0.8).outputs['Distance']))
+    col = nb.mixc(nb.mul(dab_mask(nb, B, big, 0.2, 0.3), nb.mul(0.4, calm)), col, C('#ffe4f0'))
+    low_side = nb.sstep(0.1, -0.7, nb.sep(nb.vnorm(P))[2])
+    col = nb.mixc(nb.mul(low_side, 0.35), col, C('#e783b6'))
+    pp = dict(p, jit=0.08)
+    out = paint(nb, P, pp, col, B=B)
+    flat = paint(nb, P, dict(pp, jit=0.03, bristle=0.06, band=0.2), col, B=B)
+    return dict(color=nb.mixc(nb.mul(fm, 0.7), out, flat))
+
+
+def _cross(nb, q, w, l, soft=0.006):
+    qx, _, qz = nb.sep(q)
+    b1 = nb.mul(nb.inv(nb.sstep(w - soft, w, nb.absf(qx))), nb.inv(nb.sstep(l - soft, l, nb.absf(qz))))
+    b2 = nb.mul(nb.inv(nb.sstep(w - soft, w, nb.absf(qz))), nb.inv(nb.sstep(l - soft, l, nb.absf(qx))))
+    front = nb.sstep(0.3, 0.6, nb.dot(nb.geom().outputs['Normal'], (0.0, -1.0, 0.0)))
+    return nb.mul(nb.math('MAXIMUM', b1, b2), front)
 
 
 def rec_cloth(nb, P, p):
-    weave = nb.mul(nb.wave(P, 260.0, 'BANDS', 'X', 'SIN'), nb.wave(P, 260.0, 'BANDS', 'Z', 'SIN'))
-    n1 = nb.nfac(P, 6.0, 3)
-    col = nb.mixc(nb.mrange(n1, 0.3, 0.7, 0.0, 1.0), (0.82, 0.82, 0.84), (0.95, 0.95, 0.96))
+    """Starched white nurse cap: warm white, cool blue-lilac folds, bold painted red cross."""
+    B = brush(nb, P, dict(p, dab=6.0))
+    col = nb.rgb(C('#fbf6f0'))
+    col = wash(nb, B, col, C('#e6e4f6'), 0.5, 0.4, 0.85)
     q = nb.vsub(P, p.get('cross_c', (0, 0, 0)))
-    qx, qy, qz = nb.sep(q)
-    w, l = 0.045, 0.13
-    bar1 = nb.mul(nb.inv(nb.sstep(w - 0.005, w, nb.absf(qx))), nb.inv(nb.sstep(l - 0.005, l, nb.absf(qz))))
-    bar2 = nb.mul(nb.inv(nb.sstep(w - 0.005, w, nb.absf(qz))), nb.inv(nb.sstep(l - 0.005, l, nb.absf(qx))))
-    front = nb.sstep(0.3, 0.6, nb.dot(nb.geom().outputs['Normal'], (0.0, -1.0, 0.0)))
-    cross = nb.mul(nb.math('MAXIMUM', bar1, bar2), front)
-    col = nb.mixc(cross, col, (0.75, 0.02, 0.03))
-    height = nb.add(nb.mul(weave, 0.3), nb.mul(cross, 0.5))
-    rough = nb.lerp(nb.mrange(n1, 0.3, 0.7, 0.45, 0.6), 0.3, cross)
-    return dict(color=col, rough=rough, height=height, bump=0.003)
+    q = nb.vadd(q, nb.vscale(nb.comb(nb.sub(B['r'], 0.5), 0.0, nb.sub(B['bristle'], 0.5)), 0.006))
+    cross = _cross(nb, q, 0.048, 0.135, 0.008)
+    col = nb.mixc(cross, col, nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#e0242c'), C('#f04a3c')))
+    return finish(nb, P, dict(p, dab=6.0, shadow=(0.7, 0.72, 0.92), contrast=0.7), col)
 
 
 def rec_leather(nb, P, p):
+    """Red doctor bag: glossy cherry red, cream piping, gold clasp, white cross."""
     trim, metal, _ = nb.mask_rgb()
-    n1 = nb.nfac(P, 5.0, 4, 0.6)
-    grain = nb.voronoi(P, 70.0, 'F1').outputs['Distance']
-    wr = nb.nfac(nb.warp(P, 0.1, 4.0), 12.0, 3)
-    col = nb.ramp(n1, [(0.3, (0.42, 0.03, 0.08)), (0.7, (0.75, 0.12, 0.22))])
-    q = nb.vsub(P, p.get('cross_c', (0, 0, 0)))
-    qx, qy, qz = nb.sep(q)
-    w, l = 0.03, 0.085
-    bar1 = nb.mul(nb.inv(nb.sstep(w - 0.004, w, nb.absf(qx))), nb.inv(nb.sstep(l - 0.004, l, nb.absf(qz))))
-    bar2 = nb.mul(nb.inv(nb.sstep(w - 0.004, w, nb.absf(qz))), nb.inv(nb.sstep(l - 0.004, l, nb.absf(qx))))
-    cross = nb.mul(nb.math('MAXIMUM', bar1, bar2), nb.sstep(0.3, 0.6, nb.dot(nb.geom().outputs['Normal'], (0.0, -1.0, 0.0))))
-    col = nb.mixc(cross, col, (0.95, 0.93, 0.9))
-    col = nb.mixc(trim, col, nb.mixc(nb.sstep(0.3, 0.7, n1), (0.85, 0.75, 0.78), (0.97, 0.92, 0.94)))
-    col = nb.mixc(metal, col, (0.95, 0.75, 0.35))
-    height = nb.add(nb.mul(grain, 0.3), nb.add(nb.mul(wr, 0.4), nb.mul(cross, 0.3)))
-    rough = nb.lerp(nb.mrange(n1, 0.3, 0.7, 0.3, 0.5), 0.25, metal)
-    return dict(color=col, rough=rough, height=height, bump=0.003, metal=nb.mul(metal, 0.8))
+    B = brush(nb, P, p)
+    col = nb.rgb(C('#d4303a'))
+    col = wash(nb, B, col, C('#ee5546'), 0.5, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#a01c36'), 0.4, 0.45, 0.85)
+    cross = _cross(nb, nb.vsub(P, p.get('cross_c', (0, 0, 0))), 0.045, 0.125, 0.008)
+    col = nb.mixc(cross, col, C('#fff6ea'))
+    col = nb.mixc(trim, col, nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#f2dcc8'), C('#fff3e6')))
+    col = nb.mixc(metal, col, nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#e9a334'), C('#ffd46a')))
+    return finish(nb, P, dict(p, glint=0.8, glint_lo=0.9), col, gmask=nb.inv(nb.math('MAXIMUM', trim, cross)))
 
 
 def rec_syringe(nb, P, p):
+    """Toy syringe: pale blue glass with lilac graduation marks, glowing candy-pink fluid, pink plastic, steel."""
     glass, fluid, steel = nb.mask_rgb()
-    n1 = nb.nfac(P, 6.0, 3)
+    B = brush(nb, P, dict(p, dab=8.0))
     x, y, z = nb.sep(P)
-    marks = nb.mul(nb.sstep(0.82, 0.92, nb.wave(P, 18.0, 'BANDS', 'X', 'SIN')), nb.sstep(0.0, -0.03, y))
+    marks = nb.mul(nb.sstep(0.82, 0.9, nb.wave(P, 18.0, 'BANDS', 'X', 'SIN')), nb.sstep(0.0, -0.03, y))
     marks = nb.mul(marks, nb.sstep(0.0, 0.04, z))
-    col = nb.mixc(nb.mrange(n1, 0.3, 0.7, 0.0, 1.0), (0.85, 0.55, 0.72), (0.98, 0.8, 0.9))
-    gcol = nb.mixc(marks, (0.85, 0.93, 1.0), (0.3, 0.12, 0.35))
+    col = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#ef8fbd'), C('#ffc6df'))
+    gcol = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#cfe6ff'), C('#f2f8ff'))
+    gcol = nb.mixc(marks, gcol, C('#6a3a8a'))
     col = nb.mixc(glass, col, gcol)
-    fcol = nb.mixc(nb.mrange(n1, 0.3, 0.7, 0.0, 1.0), (0.95, 0.15, 0.5), (1.0, 0.45, 0.75))
+    fcol = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#ff3d96'), C('#ff8cc4'))
     col = nb.mixc(fluid, col, fcol)
-    col = nb.mixc(steel, col, (0.85, 0.86, 0.9))
-    alpha = nb.lerp(1.0, nb.add(0.22, nb.mul(marks, 0.7)), glass)
-    em = nb.mixc(fluid, (0, 0, 0), (0.5, 0.05, 0.25))
-    rough = nb.lerp(nb.lerp(0.3, 0.04, glass), 0.2, steel)
-    rough = nb.lerp(rough, 0.1, fluid)
-    height = nb.mul(n1, 0.2)
-    return dict(color=col, rough=rough, height=height, bump=0.002, alpha=alpha, metal=steel, emit=em)
+    col = nb.mixc(steel, col, nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#b9bfd2'), C('#eef0f8')))
+    alpha = nb.lerp(1.0, nb.add(0.3, nb.mul(marks, 0.65)), glass)
+    em = nb.mixc(fluid, (0, 0, 0), C('#a01250'))
+    return finish(nb, P, dict(p, dab=8.0, glint=0.9, glint_lo=0.88), col, alpha=alpha, emit=em)
 
 
 def build_nurse():
@@ -3219,11 +3430,11 @@ def build_nurse():
         set_mask(o, (0, 0, 0))
     g1 = BakeGroup('nurse', [Part(body, rec_soft, ao_dist=0.3), Part(cap, rec_cloth, dict(cross_c=tuple(cross_c)), ao_dist=0.1),
                              Part(bag, rec_leather, dict(cross_c=tuple(bag_cross)), ao_dist=0.1)],
-                   res=HERO, ao_albedo=0.35).bake()
-    finalize(g1, coat=0.35, coat_rough=0.1)
-    g2 = BakeGroup('nurse_syringe', [Part(syr, rec_syringe, ao_dist=0.05, ao_local=True)], res=SMALL, ao_albedo=0.2,
+                   res=1024).bake()
+    finalize(g1, rough=0.75)
+    g2 = BakeGroup('nurse_syringe', [Part(syr, rec_syringe, ao_dist=0.05, ao_local=True)], res=256, ao_amt=0.4,
                    alpha=True, emit=True).bake()
-    finalize_multi(g2, [('', dict(coat=0.3)), ('_glass', dict(alpha_mode='BLEND', coat=0.0))])
+    finalize_multi(g2, [('', dict(rough=0.55)), ('_glass', dict(alpha_mode='BLEND', rough=0.3))])
     set_origin(body, (0, 0, 0))
     set_origin(cap, cap_base)
     set_origin(syr, syr_pos)
@@ -3234,102 +3445,99 @@ def build_nurse():
 # ---- 14. Gingivore, the Plaque Titan ----------------------------------------------------------
 
 def rec_plaque(nb, P, p):
+    """Plaque Titan hide: grubby mustard / pea-green plaque, lighter colony lumps, brown stains, a few dark pores,
+    deep maroon mouth cavity."""
     sc = p.get('scale', 4.0)
+    B = brush(nb, P, p)
     Ps = nb.vscale(P, 1.0 / sc)
-    Pw = nb.warp(Ps, 0.2, 1.5)
-    n1 = nb.nfac(Pw, 2.0, 5, 0.6)
-    hue = nb.nfac(nb.vadd(Ps, (4, 2, 9)), 1.0, 3, 0.5)
-    colony = nb.inv(nb.sstep(0.0, 0.55, nb.voronoi(Pw, 9.0, 'SMOOTH_F1', smooth=0.5).outputs['Distance']))
-    pv = nb.voronoi(nb.warp(Ps, 0.05, 5.0), 7.0, 'F1').outputs['Distance']
-    pore = nb.mul(nb.inv(nb.sstep(0.05, 0.11, pv)), nb.sstep(0.4, 0.55, nb.nfac(nb.vadd(Ps, (1, 1, 1)), 2.0, 2)))
-    prim = nb.mul(nb.mul(nb.sstep(0.09, 0.12, pv), nb.inv(nb.sstep(0.12, 0.17, pv))),
-                  nb.sstep(0.4, 0.55, nb.nfac(nb.vadd(Ps, (1, 1, 1)), 2.0, 2)))
-    streak = nb.sstep(0.55, 0.8, nb.wave(nb.warp(Ps, 0.3, 2.0), 3.0, 'BANDS', 'Z', 'SIN', distortion=5.0, detail=3))
-    base = nb.mixc(nb.sstep(0.35, 0.65, hue), (0.34, 0.4, 0.05), (0.28, 0.17, 0.04))
-    col = nb.mixc(nb.mrange(n1, 0.3, 0.75, 0.0, 0.5), base, (0.62, 0.62, 0.15))
-    col = nb.mixc(nb.mul(colony, 0.3), col, (0.72, 0.7, 0.25))
-    col = nb.mixc(nb.mul(streak, 0.3), col, (0.55, 0.65, 0.12))
-    col = nb.mixc(nb.mul(prim, 0.7), col, (0.8, 0.72, 0.3))
-    col = nb.mixc(pore, col, (0.05, 0.03, 0.01))
+    col = nb.rgb(C('#b5b23c'))
+    col = wash(nb, B, col, C('#d9cf5e'), 0.55, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#7f8f2e'), 0.5, 0.45, 0.85)
+    colony = nb.inv(nb.sstep(0.05, 0.5, nb.voronoi(nb.warp(Ps, 0.2, 1.5), 3.0, 'SMOOTH_F1', smooth=0.6).outputs['Distance']))
+    col = nb.mixc(nb.mul(dab_mask(nb, B, colony, 0.2, 0.3), 0.45), col, C('#ece27e'))
+    stain = nb.sstep(0.58, 0.68, nb.nfac(nb.warp(nb.vadd(Ps, (4, 2, 9)), 0.2, 1.0), 1.1, 2))
+    col = nb.mixc(nb.mul(dab_mask(nb, B, stain, 0.2, 0.3), 0.55), col, C('#9b6a2c'))
+    pv = nb.voronoi(nb.warp(Ps, 0.05, 5.0), 5.0, 'F1', rand=0.9)
+    pore = nb.mul(nb.sstep(0.13, 0.08, pv.outputs['Distance']), nb.sstep(0.72, 0.76, nb.sep(pv.outputs['Color'])[0]))
+    ring = nb.mul(nb.mul(nb.sstep(0.1, 0.13, pv.outputs['Distance']), nb.sstep(0.2, 0.15, pv.outputs['Distance'])),
+                  nb.sstep(0.72, 0.76, nb.sep(pv.outputs['Color'])[0]))
+    col = nb.mixc(nb.mul(ring, 0.7), col, C('#f2e8a0'))
+    col = nb.mixc(pore, col, C('#3e2a12'))
+    tone = None
     if 'mouth_c' in p:
         q = nb.vsub(P, p['mouth_c'])
         qx, qy, qz = nb.sep(q)
         mm = nb.inv(nb.sstep(0.7, 1.0, nb.vlen(nb.comb(nb.div(qx, 2.3), nb.div(qy, 1.5), nb.div(qz, 0.75)))))
-        col = nb.mixc(mm, col, nb.mixc(nb.sstep(0.3, 0.7, n1), (0.06, 0.008, 0.01), (0.2, 0.02, 0.03)))
-    height = nb.add(nb.mul(colony, 0.45), nb.add(nb.mul(n1, 0.35), nb.mul(pore, -0.7)))
-    height = nb.add(height, nb.mul(prim, 0.25))
-    rough = nb.mrange(n1, 0.3, 0.7, 0.18, 0.45)
-    rough = nb.lerp(rough, 0.06, streak)
-    return dict(color=col, rough=rough, height=height, bump=0.03 * sc / 4.0)
+        col = nb.mixc(mm, col, nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#3a0816'), C('#6a1228')))
+        tone = nb.mul(mm, -0.3)
+    return finish(nb, P, dict(p, glint=0.5, glint_lo=0.93), col, tone=tone, gmask=nb.sub(1.0, pore),
+                  aow=nb.sub(1.0, nb.mul(pore, 0.5)))
 
 
 def rec_tartar(nb, P, p):
+    """Tartar armour: chunky cream-tan crust, painted lighter strata bands, ochre stains, sparse pits."""
     sc = p.get('scale', 2.0)
+    B = brush(nb, P, p)
     Ps = nb.vscale(P, 1.0 / sc)
-    Pw = nb.warp(Ps, 0.15, 2.0)
-    n1 = nb.nfac(Pw, 3.0, 6, 0.65)
-    crust = nb.inv(nb.sstep(0.0, 0.5, nb.voronoi(Pw, 14.0, 'SMOOTH_F1', smooth=0.3).outputs['Distance']))
-    cr = nb.voronoi(nb.warp(Ps, 0.2, 3.0), 4.0, 'DISTANCE_TO_EDGE').outputs['Distance']
-    crack = nb.inv(nb.sstep(0.0, 0.03, cr))
-    pits = nb.inv(nb.sstep(0.03, 0.1, nb.voronoi(Ps, 30.0, 'F1').outputs['Distance']))
-    stain = nb.nfac(nb.vadd(Ps, (7, 1, 3)), 1.2, 3)
-    strata = nb.sstep(0.5, 0.9, nb.wave(nb.warp(Ps, 0.1, 3.0), 9.0, 'RINGS', 'X', 'SIN', distortion=3.0, detail=2,
-                                         rings_dir='SPHERICAL'))
-    col = nb.ramp(n1, [(0.25, (0.32, 0.21, 0.05)), (0.5, (0.6, 0.45, 0.17)), (0.75, (0.8, 0.67, 0.36))])
-    col = nb.mixc(nb.mul(nb.sstep(0.5, 0.75, stain), 0.65), col, (0.34, 0.2, 0.05))
-    col = nb.mixc(nb.mul(strata, 0.22), col, (0.92, 0.85, 0.62))
-    col = nb.mixc(nb.mul(crust, 0.2), col, (0.88, 0.76, 0.46))
-    col = nb.mixc(nb.mul(nb.add(crack, pits), 0.8), col, (0.16, 0.1, 0.03))
-    height = nb.add(nb.mul(crust, 0.5), nb.add(nb.mul(n1, 0.4), nb.mul(nb.add(crack, pits), -0.6)))
-    height = nb.add(height, nb.mul(strata, 0.2))
-    rough = nb.mrange(n1, 0.3, 0.7, 0.55, 0.85)
-    return dict(color=col, rough=rough, height=height, bump=0.02 * sc / 2.0)
+    col = nb.rgb(C('#dcc184'))
+    col = wash(nb, B, col, C('#f3e2b2'), 0.55, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#b18a4c'), 0.5, 0.45, 0.85)
+    strata = nb.wave(nb.warp(Ps, 0.1, 3.0), 4.5, 'RINGS', 'X', 'SIN', distortion=2.0, detail=1, rings_dir='SPHERICAL')
+    col = nb.mixc(nb.mul(dab_mask(nb, B, nb.sstep(0.55, 0.8, strata), 0.15, 0.3), 0.5), col, C('#fff3cf'))
+    col = nb.mixc(nb.mul(dab_mask(nb, B, nb.sstep(0.2, 0.05, strata), 0.15, 0.3), 0.35), col, C('#a2733a'))
+    pv = nb.voronoi(Ps, 9.0, 'F1', rand=0.9)
+    pits = nb.mul(nb.sstep(0.14, 0.08, pv.outputs['Distance']), nb.sstep(0.75, 0.8, nb.sep(pv.outputs['Color'])[0]))
+    col = nb.mixc(nb.mul(pits, 0.8), col, C('#6a4a22'))
+    edge = nb.sstep(0.52, 0.58, nb.pointiness())
+    col = nb.mixc(nb.mul(edge, 0.55), col, C('#fff7e0'))
+    return finish(nb, P, dict(p, shadow=(0.62, 0.5, 0.7)), col)
 
 
 def rec_gum(nb, P, p):
+    """Gum jaws: juicy pink-red gums with darker gum line; teeth = yellowed enamel, brown roots, a few cavities."""
     tooth, _, _ = nb.mask_rgb()
-    Pw = nb.warp(P, 0.1, 2.0)
-    n1 = nb.nfac(Pw, 3.0, 4, 0.6)
-    vein = nb.sstep(0.92, 0.98, nb.inv(nb.mul(nb.absf(nb.sub(nb.nfac(nb.warp(P, 0.2, 2), 2.0, 2), 0.5)), 2.0)))
-    col = nb.ramp(n1, [(0.3, (0.35, 0.03, 0.06)), (0.6, (0.6, 0.1, 0.14)), (0.8, (0.85, 0.35, 0.4))])
-    col = nb.mixc(nb.mul(vein, 0.6), col, (0.25, 0.0, 0.05))
-    # teeth: yellowed enamel, brown plaque at the root, cavities
-    q = p.get('root_z', None)
-    tn = nb.nfac(nb.warp(P, 0.05, 6.0), 6.0, 4)
-    cav = nb.mul(nb.inv(nb.sstep(0.03, 0.08, nb.voronoi(P, 8.0, 'F1').outputs['Distance'])), nb.sstep(0.55, 0.65, tn))
-    tcol = nb.ramp(tn, [(0.3, (0.55, 0.42, 0.15)), (0.6, (0.85, 0.78, 0.5)), (0.8, (0.95, 0.92, 0.78))])
-    tcol = nb.mixc(cav, tcol, (0.08, 0.05, 0.02))
+    B = brush(nb, P, p)
+    col = nb.rgb(C('#d84a66'))
+    col = wash(nb, B, col, C('#f07a90'), 0.55, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#9e2648'), 0.45, 0.45, 0.85)
+    tcol = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#f6eab8'), C('#fff8de'))
+    tcol = wash(nb, dict(B, low=nb.inv(B['low'])), tcol, C('#d6b25c'), 0.6, 0.45, 0.8)
+    cv = nb.voronoi(P, 6.0, 'F1', rand=0.9)
+    cav = nb.mul(nb.sstep(0.12, 0.07, cv.outputs['Distance']), nb.sstep(0.82, 0.86, nb.sep(cv.outputs['Color'])[0]))
+    tcol = nb.mixc(cav, tcol, C('#4a2c14'))
     col = nb.mixc(tooth, col, tcol)
-    height = nb.add(nb.mul(n1, 0.5), nb.mul(vein, 0.3))
-    height = nb.lerp(height, nb.add(nb.mul(tn, 0.3), nb.mul(cav, -0.6)), tooth)
-    rough = nb.lerp(nb.mrange(n1, 0.3, 0.7, 0.1, 0.3), nb.mrange(tn, 0.3, 0.7, 0.2, 0.45), tooth)
-    return dict(color=col, rough=rough, height=height, bump=0.02)
+    return finish(nb, P, dict(p, glint=0.7, glint_lo=0.9), col, gmask=nb.sub(1.0, cav))
 
 
 def rec_pili(nb, P, p):
+    """Segmented olive tentacles: alternating lighter rings along the length (mask R = u along the tentacle)."""
     u, _, _ = nb.mask_rgb()
-    n1 = nb.nfac(P, 1.5, 4, 0.6)
-    seg = nb.sstep(0.6, 0.95, nb.sin(nb.mul(u, p.get('segs', 14) * math.pi * 2)))
-    fib = nb.nfac(nb.vscale(P, 3.0), 3.0, 3)
-    col = nb.ramp(n1, [(0.3, (0.22, 0.2, 0.04)), (0.6, (0.42, 0.42, 0.08)), (0.8, (0.6, 0.6, 0.18))])
-    col = nb.mixc(nb.mul(seg, 0.5), col, (0.75, 0.72, 0.35))
-    height = nb.add(nb.mul(seg, 0.5), nb.mul(fib, 0.4))
-    rough = nb.lerp(nb.mrange(n1, 0.3, 0.7, 0.1, 0.3), 0.4, seg)
-    return dict(color=col, rough=rough, height=height, bump=0.03)
+    B = brush(nb, P, p)
+    col = nb.rgb(C('#8b9a32'))
+    col = wash(nb, B, col, C('#b0b84a'), 0.5, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#5e7026'), 0.45, 0.45, 0.85)
+    seg = nb.sstep(0.45, 0.8, nb.sin(nb.mul(u, p.get('segs', 14) * math.pi * 2)))
+    col = nb.mixc(nb.mul(dab_mask(nb, B, seg, 0.15, 0.25), 0.6), col, C('#dcd876'))
+    groove = nb.sstep(-0.75, -0.95, nb.sin(nb.mul(u, p.get('segs', 14) * math.pi * 2)))
+    col = nb.mixc(nb.mul(groove, 0.55), col, C('#3f4a1a'))
+    tip = nb.sstep(0.85, 0.97, u)
+    col = nb.mixc(nb.mul(tip, 0.7), col, C('#d6a640'))
+    return finish(nb, P, dict(p, glint=0.5, glint_lo=0.92), col, aow=nb.sub(1.0, nb.mul(groove, 0.4)))
 
 
 def rec_core(nb, P, p):
+    """Glowing weak-point core: hot yellow centre facing out, orange body, ruby rim, soft swirls, painted glint."""
     q = nb.vsub(P, p.get('c', (0, 0, 0)))
-    Pw = nb.warp(q, 0.3, 2.0)
-    vor = nb.voronoi(Pw, 3.5, 'DISTANCE_TO_EDGE').outputs['Distance']
-    vein = nb.inv(nb.sstep(0.0, 0.06, vor))
-    n1 = nb.nfac(Pw, 3.0, 5, 0.6)
-    col = nb.ramp(n1, [(0.3, (0.9, 0.25, 0.02)), (0.6, (1.0, 0.55, 0.08)), (0.8, (1.0, 0.85, 0.4))])
-    col = nb.mixc(nb.mul(vein, 0.75), col, (0.3, 0.04, 0.0))
-    em = nb.mixc(nb.mrange(n1, 0.3, 0.8, 0.0, 1.0), (0.9, 0.25, 0.02), (1.0, 0.7, 0.25))
-    em = nb.mixc(nb.mul(vein, 0.85), em, (0.15, 0.02, 0.0))
-    height = nb.add(nb.mul(vein, -0.6), nb.mul(n1, 0.3))
-    return dict(color=col, rough=0.15, height=height, bump=0.02, emit=em)
+    B = brush(nb, q, dict(p, dab=4.0))
+    N = nb.geom().outputs['Normal']
+    face = nb.clamp01(nb.dot(N, tuple(Vector(p.get('n', (0, -1, 0.4))).normalized())))
+    sw = nb.wave(nb.warp(q, 0.25, 2.0), 3.0, 'RINGS', 'X', 'SIN', distortion=3.0, detail=1, rings_dir='SPHERICAL')
+    col = nb.mixc(nb.sstep(0.2, 0.9, face), C('#e2421c'), C('#ff9a26'))
+    col = nb.mixc(nb.mul(nb.sstep(0.7, 1.0, face), 0.9), col, C('#ffe27a'))
+    col = nb.mixc(nb.mul(nb.sstep(0.6, 0.9, sw), 0.35), col, C('#ffd06a'))
+    em = nb.mixc(nb.sstep(0.2, 0.95, face), C('#8a1a04'), C('#ff8a1e'))
+    em = nb.mixc(nb.mul(nb.sstep(0.75, 1.0, face), 0.8), em, C('#ffd36a'))
+    return finish(nb, q, dict(p, dab=4.0, glint=1.0, glint_lo=0.86, contrast=0.4, shade=0.6), col, emit=em)
 
 
 def armor_plate(name, bvh, center, d, ang, thick, rng, segs=30, rings=6, base_h=0.0):
@@ -3486,18 +3694,18 @@ def build_boss_plaque():
     for o in (body, core):
         set_mask(o, (0, 0, 0))
     g1 = BakeGroup('boss_body', [Part(body, rec_plaque, dict(scale=4.0, mouth_c=tuple(mouth_c)), ao_dist=1.2)],
-                   res=HERO, ao_albedo=0.45).bake()
-    finalize(g1, coat=0.6, coat_rough=0.08)
+                   res=1024, ao_amt=0.75).bake()
+    finalize(g1, rough=0.7)
     g2 = BakeGroup('boss_armor', [Part(pl, rec_tartar, dict(scale=2.0), ao_dist=0.5) for pl, _ in plates],
-                   res=HERO, ao_albedo=0.35).bake()
-    finalize(g2)
-    g4 = BakeGroup('boss_core', [Part(core, rec_core, dict(c=tuple(core_c)), ao_local=True, ao_dist=0.2)],
-                   res=SMALL, ao_albedo=0.1, emit=True).bake()
-    finalize(g4, emissive_strength=2.4, coat=1.0, coat_rough=0.03)
+                   res=512).bake()
+    finalize(g2, rough=0.85)
+    g4 = BakeGroup('boss_core', [Part(core, rec_core, dict(c=tuple(core_c), n=tuple(core_n)), ao_local=True,
+                                      ao_dist=0.2)], res=256, ao_amt=0.3, emit=True).bake()
+    finalize(g4, emissive_strength=2.4, rough=0.35)
     g3 = BakeGroup('boss_limbs', [Part(jaw_upper, rec_gum, ao_dist=0.4), Part(jaw_lower, rec_gum, ao_dist=0.4)] +
                    [Part(te, rec_pili, dict(segs=13), ao_dist=0.5) for te, _ in tents],
-                   res=HERO, ao_albedo=0.4).bake()
-    finalize(g3, coat=0.5, coat_rough=0.08)
+                   res=1024).bake()
+    finalize(g3, rough=0.65)
     for pl, pc in plates:
         set_origin(pl, pc)
     set_origin(core, core_c)
@@ -3511,29 +3719,33 @@ def build_boss_plaque():
 # ---- 23. biofilm ---------------------------------------------------------------------------------
 
 def rec_biofilm(nb, P, p):
+    """Biofilm: translucent lime slime with pale bubbles over a dark moss core, olive rods, sage polyps with
+    magenta heads and glowing yellow spots.  mask R slime, G rod, B polyp; mask2 R polyp head."""
     slime, rod, polyp = nb.mask_rgb()
     head, _, _ = nb.mask_rgb('mask2')
-    Pw = nb.warp(P, 0.1, 2.0)
-    n1 = nb.nfac(Pw, 2.5, 4, 0.6)
-    bub = nb.inv(nb.sstep(0.05, 0.15, nb.voronoi(P, 14.0, 'F1').outputs['Distance']))
-    streak = nb.sstep(0.6, 0.85, nb.wave(nb.warp(P, 0.2, 3.0), 4.0, 'BANDS', 'Z', 'SIN', distortion=4.0))
-    core = nb.ramp(n1, [(0.3, (0.03, 0.08, 0.02)), (0.6, (0.1, 0.22, 0.04)), (0.8, (0.25, 0.35, 0.06))])
-    scol = nb.ramp(n1, [(0.3, (0.12, 0.45, 0.08)), (0.7, (0.4, 0.85, 0.2))])
-    scol = nb.mixc(nb.mul(bub, 0.5), scol, (0.75, 1.0, 0.6))
-    scol = nb.mixc(nb.mul(streak, 0.25), scol, (0.6, 0.9, 0.3))
-    rcol = nb.mixc(nb.sstep(0.3, 0.7, n1), (0.45, 0.5, 0.12), (0.7, 0.75, 0.25))
-    pcol = nb.mixc(nb.sstep(0.3, 0.7, n1), (0.6, 0.7, 0.35), (0.85, 0.9, 0.55))
-    spots = nb.inv(nb.sstep(0.1, 0.25, nb.voronoi(P, 30.0, 'F1').outputs['Distance']))
-    hcol = nb.mixc(spots, (0.55, 0.1, 0.45), (0.95, 0.75, 0.3))
+    B = brush(nb, P, dict(p, dab=4.0))
+    core = nb.rgb(C('#356a22'))
+    core = wash(nb, B, core, C('#4f8a2a'), 0.55, 0.35, 0.8)
+    core = wash(nb, dict(B, low=nb.inv(B['low'])), core, C('#1f4a1c'), 0.45, 0.45, 0.85)
+    bv = nb.voronoi(P, 5.0, 'F1', rand=0.9)
+    bub = nb.mul(nb.sstep(0.24, 0.18, bv.outputs['Distance']), nb.sstep(0.5, 0.55, nb.sep(bv.outputs['Color'])[0]))
+    bd = nb.vsub(nb.vscale(P, 5.0), bv.outputs['Position'])
+    bhi = nb.mul(bub, nb.sstep(0.07, 0.04, nb.vlen(nb.vadd(bd, (0.06, 0.06, -0.09)))))
+    scol = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#78c83a'), C('#a8e45a'))
+    scol = nb.mixc(nb.mul(bub, 0.55), scol, C('#d4f69a'))
+    scol = nb.mixc(bhi, scol, C('#f6ffe6'))
+    rcol = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#b4ac38'), C('#dcd462'))
+    pcol = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#a6c878'), C('#d0e6a4'))
+    sv = nb.voronoi(P, 22.0, 'F1')
+    spots = nb.sstep(0.3, 0.2, sv.outputs['Distance'])
+    hcol = nb.mixc(spots, nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#a42c8e'), C('#d04ab0')), C('#ffd84a'))
     col = nb.mixc(slime, core, scol)
     col = nb.mixc(rod, col, rcol)
     col = nb.mixc(polyp, col, pcol)
     col = nb.mixc(head, col, hcol)
-    alpha = nb.lerp(1.0, nb.add(0.42, nb.mul(bub, 0.3)), slime)
-    em = nb.mixc(nb.mul(head, spots), (0, 0, 0), (0.6, 0.4, 0.1))
-    height = nb.add(nb.mul(n1, 0.4), nb.mul(bub, 0.4))
-    rough = nb.lerp(nb.mrange(n1, 0.3, 0.7, 0.2, 0.45), 0.04, slime)
-    return dict(color=col, rough=rough, height=height, bump=0.008, alpha=alpha, emit=em)
+    alpha = nb.lerp(1.0, nb.add(0.5, nb.mul(bub, 0.3)), slime)
+    em = nb.mixc(nb.mul(head, spots), (0, 0, 0), C('#c08a10'))
+    return finish(nb, P, dict(p, dab=4.0, glint=0.9, glint_lo=0.88), col, alpha=alpha, emit=em, gmask=head)
 
 
 def build_biofilm():
@@ -3603,9 +3815,9 @@ def build_biofilm():
         set_mask(o, (0, 0, 0), name='mask2')
     bio = join([core, rodm, pm, slime], 'biofilm')
     assign_faces(bio, 'mask', 0, 1)
-    grp = BakeGroup('biofilm', [Part(bio, rec_biofilm, ao_dist=0.2)], res=HERO, ao_albedo=0.3, alpha=True,
+    grp = BakeGroup('biofilm', [Part(bio, rec_biofilm, ao_dist=0.2)], res=512, ao_amt=0.6, alpha=True,
                     emit=True).bake()
-    finalize_multi(grp, [('', dict(coat=0.4)), ('_slime', dict(alpha_mode='BLEND', coat=0.8, coat_rough=0.03))])
+    finalize_multi(grp, [('', dict(rough=0.7)), ('_slime', dict(alpha_mode='BLEND', rough=0.35))])
     co = get_co(bio)
     co[:, 2] -= co[:, 2].min()
     set_co(bio, co)
@@ -3615,26 +3827,30 @@ def build_biofilm():
 # ---- 18. membrane barrier --------------------------------------------------------------------
 
 def rec_barrier(nb, P, p):
+    """Membrane barrier: translucent rose sheet, lighter cell blobs, hand-drawn magenta capillaries that glow,
+    deeper pink rolled rims.  mask R = sheet."""
     sheet, _, _ = nb.mask_rgb()
-    Pw = nb.warp(P, 0.08, 2.0)
-    n1 = nb.nfac(Pw, 2.0, 4, 0.6)
-    e1 = nb.voronoi(nb.warp(P, 0.18, 1.2), 1.4, 'DISTANCE_TO_EDGE').outputs['Distance']
-    vein = nb.inv(nb.sstep(0.0, 0.035, e1))
-    e2 = nb.voronoi(nb.warp(nb.vadd(P, (3, 3, 3)), 0.12, 2.5), 3.5, 'DISTANCE_TO_EDGE').outputs['Distance']
-    vein2 = nb.mul(nb.inv(nb.sstep(0.0, 0.03, e2)), nb.mul(nb.sstep(0.45, 0.6, nb.nfac(P, 1.5, 2)), 0.65))
-    vv = nb.math('MAXIMUM', vein, vein2)
-    cells = nb.voronoi(Pw, 9.0, 'DISTANCE_TO_EDGE').outputs['Distance']
-    cl = nb.mul(nb.inv(nb.sstep(0.0, 0.04, cells)), 0.5)
-    col = nb.ramp(n1, [(0.3, (0.5, 0.3, 0.5)), (0.7, (0.8, 0.62, 0.8))])
-    col = nb.mixc(nb.mul(cl, 0.5), col, (0.95, 0.82, 0.95))
-    col = nb.mixc(vv, col, (0.42, 0.02, 0.14))
+    B = brush(nb, P, dict(p, dab=4.0))
+    col = nb.rgb(C('#f2a2c6'))
+    col = wash(nb, B, col, C('#ffc8de'), 0.55, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#d48ad6'), 0.4, 0.45, 0.85)
+    cells = nb.inv(nb.sstep(0.05, 0.45, nb.voronoi(nb.warp(P, 0.08, 2.0), 4.0, 'SMOOTH_F1', smooth=0.6).outputs['Distance']))
+    col = nb.mixc(nb.mul(dab_mask(nb, B, cells, 0.2, 0.3), 0.5), col, C('#ffe2ee'))
+    nv = nb.voronoi(nb.warp(P, 0.08, 2.0), 4.0, 'F1')
+    nuc = nb.sstep(0.16, 0.11, nv.outputs['Distance'])
+    col = nb.mixc(nb.mul(nuc, 0.45), col, C('#c98ad8'))
+    def capillary(off, sc, w):
+        n = nb.nfac(nb.warp(nb.vadd(P, off), 0.2, 2.0), sc, 2)
+        return nb.sstep(1.0 - w, 1.0 - w * 0.4, nb.inv(nb.mul(nb.absf(nb.sub(n, 0.5)), 2.0)))
+    v1 = nb.mul(capillary((0, 0, 0), 0.8, 0.028), nb.sstep(0.35, 0.5, nb.nfac(nb.vadd(P, (2, 5, 1)), 0.9, 2)))
+    v2 = nb.mul(capillary((3, 3, 3), 1.8, 0.022), nb.sstep(0.55, 0.65, nb.nfac(nb.vadd(P, (7, 1, 2)), 1.2, 2)))
+    vv = nb.math('MAXIMUM', v1, nb.mul(v2, 0.8))
+    col = nb.mixc(vv, col, C('#d23a78'))
     rim = nb.inv(sheet)
-    col = nb.mixc(rim, col, nb.mixc(nb.sstep(0.3, 0.7, n1), (0.5, 0.25, 0.45), (0.8, 0.6, 0.78)))
-    alpha = nb.lerp(1.0, nb.add(0.26, nb.add(nb.mul(vv, 0.62), nb.mul(cl, 0.18))), sheet)
-    em = nb.mixc(nb.mul(vv, sheet), (0, 0, 0), (0.22, 0.02, 0.08))
-    height = nb.add(nb.mul(vv, 0.6), nb.add(nb.mul(cl, 0.3), nb.mul(n1, 0.3)))
-    rough = nb.lerp(nb.mrange(n1, 0.3, 0.7, 0.15, 0.35), 0.06, sheet)
-    return dict(color=col, rough=rough, height=height, bump=0.008, alpha=alpha, emit=em)
+    col = nb.mixc(rim, col, nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#d8628e'), C('#f08ab0')))
+    alpha = nb.lerp(1.0, nb.add(0.34, nb.add(nb.mul(vv, 0.55), nb.mul(cells, 0.12))), sheet)
+    em = nb.mixc(nb.mul(vv, sheet), (0, 0, 0), C('#9a0c48'))
+    return finish(nb, P, dict(p, dab=4.0), col, alpha=alpha, emit=em)
 
 
 def build_membrane_barrier():
@@ -3670,10 +3886,636 @@ def build_membrane_barrier():
     set_mask(rimo, (0, 0, 0))
     bar = join([sheet, rimo], 'barrier')
     assign_faces(bar, 'mask', 0, 1)
-    grp = BakeGroup('membrane_barrier', [Part(bar, rec_barrier, ao_dist=0.1)], res=HERO, ao_albedo=0.2, alpha=True,
+    grp = BakeGroup('membrane_barrier', [Part(bar, rec_barrier, ao_dist=0.1)], res=512, ao_amt=0.5, alpha=True,
                     emit=True).bake()
-    finalize_multi(grp, [('', dict(coat=0.3)), ('_sheet', dict(alpha_mode='BLEND', double_sided=True, emissive_strength=1.0))])
+    finalize_multi(grp, [('', dict(rough=0.6)), ('_sheet', dict(alpha_mode='BLEND', double_sided=True, rough=0.4,
+                                                          emissive_strength=1.0))])
     return [bar]
+
+
+# ---- 25. magnifying glass (clinic intro prop) -------------------------------------------------
+
+def rec_paint(nb, P, p):
+    """Generic painted prop: flat local colour p['c'] + optional washes c2 (light patches) / c3 (dark patches),
+    painted light edges, optional glint, constant emit / alpha."""
+    B = brush(nb, P, p)
+    col = nb.rgb(C(p['c']))
+    if p.get('c2'):
+        col = wash(nb, B, col, C(p['c2']), p.get('w2', 0.5), 0.35, 0.8)
+    if p.get('c3'):
+        col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C(p['c3']), p.get('w3', 0.4), 0.45, 0.85)
+    if p.get('edge'):
+        e = nb.sstep(0.51, 0.57, nb.pointiness())
+        col = nb.mixc(nb.mul(e, p['edge']), col, C(p.get('edge_c', '#fffaf0')))
+    if p.get('stripe'):
+        # soft painted stripe band along an axis: (axis index, centre, half width, colour)
+        ax, c0, hw, sc = p['stripe']
+        x = nb.sep(P)[ax]
+        band = nb.sstep(hw + 0.01, hw - 0.01, nb.absf(nb.sub(x, c0)))
+        col = nb.mixc(dab_mask(nb, B, band, 0.1, 0.15), col, C(sc))
+    extra = {}
+    if 'emit' in p:
+        extra['emit'] = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C(p['emit'], 0.85), C(p['emit']))
+    if 'alpha' in p:
+        extra['alpha'] = p['alpha']
+    return finish(nb, P, p, col, **extra)
+
+
+def rec_glass(nb, P, p):
+    """Painted glass: pale tint, two diagonal cartoon glint strokes, brighter rim; mostly transparent.
+    p: c (tint), alpha, axes=(i, j) plane of the glint strokes, c0 centre, size."""
+    B = brush(nb, P, dict(p, dab=6.0))
+    i, j = p.get('axes', (0, 2))
+    q = nb.vsub(P, p.get('c0', (0.0, 0.0, 0.0)))
+    comps = nb.sep(q)
+    a, b = comps[i], comps[j]
+    s = p.get('size', 0.36)
+    u = nb.mul(nb.add(a, b), 0.7071 / s)
+    v = nb.mul(nb.sub(b, a), 0.7071 / s)
+    v = nb.add(v, nb.mul(nb.sub(B['bristle'], 0.5), 0.03))
+    g1 = nb.mul(nb.sstep(0.1, 0.07, nb.absf(nb.sub(v, 0.5))), nb.sstep(0.36, 0.28, nb.absf(u)))
+    g2 = nb.mul(nb.sstep(0.045, 0.025, nb.absf(nb.sub(v, 0.68))), nb.sstep(0.22, 0.16, nb.absf(u)))
+    gl = nb.math('MAXIMUM', g1, g2)
+    col = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C(p.get('c', '#cfeaff')), C(p.get('c2', '#eef8ff')))
+    rim = nb.sstep(p.get('rim0', 0.8), p.get('rim1', 0.97), nb.div(nb.vlen(nb.comb(a, b, 0.0)), s))
+    col = nb.mixc(nb.mul(rim, 0.5), col, C(p.get('rim_c', '#9fc8ec')))
+    col = nb.mixc(gl, col, (1.0, 1.0, 1.0))
+    alpha = nb.add(p.get('alpha', 0.28), nb.add(nb.mul(gl, 0.7), nb.mul(rim, 0.25)))
+    return dict(color=col, alpha=nb.clamp01(alpha))
+
+
+def bake_sets(name, sets):
+    """Bake several part sets, each into its own atlas + final material 'M_<group>', then join every part into one
+    object called `name`.  sets: [(group_name, parts, BakeGroup kwargs, final material kwargs), ...]"""
+    objs = []
+    for gname, parts, gkw, mkw in sets:
+        grp = BakeGroup(gname, parts, **gkw).bake()
+        finalize(grp, **mkw)
+        objs += [p.ob for p in parts]
+    return join(objs, name)
+
+
+BRASS = dict(c='#dc9226', c2='#f8c34c', c3='#9e5212', w3=0.55, edge=0.5, edge_c='#ffe08a', glint=1.0, glint_lo=0.88,
+             shadow=(0.56, 0.36, 0.46), contrast=0.75)
+
+
+def build_magnifying_glass():
+    seed(25)
+    R, rt = 0.42, 0.08                                     # ring centre-line radius, tube radius -> outer ~0.5
+    def torus(name, R_, r_, sides, seg, y0=0.0, ky=1.25):
+        prof = [(R_ + r_ * math.cos(TAU * j / sides), y0 + ky * r_ * math.sin(TAU * j / sides)) for j in range(sides + 1)]
+        ob = lathe_obj(name, prof, seg=seg, axis='Y', close_top=False, close_bottom=False)
+        recalc_normals(ob)
+        return ob
+    ringo = torus('ring', R, rt, 14, 56)
+    lipo = torus('lip', R - 0.07, 0.022, 6, 40, y0=0.035, ky=1.0)
+    neck = lathe_obj('neck', [(0.0, -0.66), (0.075, -0.66), (0.085, -0.635), (0.075, -0.61), (0.058, -0.6),
+                              (0.05, -0.54), (0.062, -0.5), (0.0, -0.46)], seg=18, axis='Z')
+    stud = ellipsoid('stud', (0.0, -0.03, R + rt * 0.75), (0.045, 0.045, 0.04), seg=10, rings=6)
+    frame_parts = [Part(o, rec_paint, dict(BRASS), ao_dist=0.08) for o in (ringo, lipo, neck, stud)]
+    # chunky cartoon wooden handle (pointing down = glTF -Y)
+    prof = [(0.0, -0.64), (0.062, -0.64), (0.066, -0.7), (0.078, -0.8), (0.088, -0.93), (0.086, -1.04),
+            (0.074, -1.14), (0.068, -1.2), (0.084, -1.24), (0.094, -1.28), (0.086, -1.32), (0.05, -1.345), (0.0, -1.35)]
+    prof = list(reversed(prof))
+    handle = lathe_obj('handle', prof, seg=22, axis='Z')
+    hparts = [Part(handle, rec_paint, dict(c='#b8562c', c2='#d9773e', c3='#8a3a22', w3=0.5, sdir=(0.05, 0.0, 1.0),
+                                           sdir2=(-0.05, 0.1, 1.0), stretch=10.0, edge=0.3, edge_c='#f0a060',
+                                           stripe=(2, -1.215, 0.018, '#ffe2a8'), glint=0.6, glint_lo=0.92),
+                   ao_dist=0.08)]
+    # bulged lens disc (faces -Y in Blender = glTF +Z)
+    lens = lathe_obj('lens', [(0.0, -0.045), (0.2, -0.036), (0.31, -0.016), (0.355, 0.0), (0.31, 0.016),
+                              (0.2, 0.036), (0.0, 0.045)], seg=40, axis='Y')
+    recalc_normals(lens)
+    for o in (ringo, lipo, neck, stud, handle, lens):
+        set_smooth(o)
+    g1 = BakeGroup('magnifying_glass', frame_parts + hparts, res=512, ao_amt=0.6).bake()
+    finalize(g1, rough=0.45)
+    frame = join([ringo, lipo, neck, stud], 'frame')
+    g2 = BakeGroup('magnifying_lens', [Part(lens, rec_glass, dict(axes=(0, 2), size=0.36, c='#bfe6ff', c2='#e4f6ff',
+                                                                   alpha=0.3), ao_dist=0.02)],
+                   res=128, ao_amt=0.0, alpha=True, kuwahara=0).bake()
+    finalize(g2, alpha_mode='BLEND', rough=0.15)
+    for o in (frame, handle, lens):
+        set_origin(o, (0, 0, 0))
+    return [frame, handle, lens]
+
+
+# ---- 26. clinic room props (cute cartoon cell-doctor office) --------------------------------------------
+
+def rbox(name, size, bevel=0.05, segs=2, center=(0, 0, 0), taper=None):
+    """Rounded box (bevelled cube) of full size (sx, sy, sz) at center."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    bmesh.ops.scale(bm, vec=Vector(size), verts=bm.verts)
+    if bevel > 0:
+        bmesh.ops.bevel(bm, geom=bm.edges[:], offset=min(bevel, min(size) * 0.49), segments=segs,
+                        affect='EDGES', profile=0.5)
+    if taper:
+        for v in bm.verts:
+            k = 1.0 + taper * (v.co.z / size[2])
+            v.co.x *= k
+            v.co.y *= k
+    bmesh.ops.translate(bm, vec=Vector(center), verts=bm.verts)
+    ob = bm_obj(name, bm)
+    set_smooth(ob, sharp_angle=60)
+    return ob
+
+
+def cyl(name, r, z0, z1, seg=24, axis='Z', bevel=0.3, center=(0, 0, 0)):
+    """Rounded-edge cylinder via lathe (bevel = fraction of radius used for the rounded rim)."""
+    b = min(r * bevel, (z1 - z0) * 0.45)
+    prof = [(0.0, z0), (r - b, z0), (r - b * 0.3, z0 + b * 0.3), (r, z0 + b), (r, z1 - b), (r - b * 0.3, z1 - b * 0.3),
+            (r - b, z1), (0.0, z1)]
+    ob = lathe_obj(name, prof, seg=seg, axis=axis)
+    ob.data.transform(Matrix.Translation(Vector(center)))
+    recalc_normals(ob)
+    set_smooth(ob, sharp_angle=70)
+    return ob
+
+
+CREAM = dict(c='#fbead2', c2='#fff6e8', c3='#e6c9a8', edge=0.55)
+MINT = dict(c='#9edbc8', c2='#c2efdf', c3='#6fb8a8', edge=0.5, edge_c='#e8fff6')
+TEAL = dict(c='#4fbcab', c2='#7ed8c6', c3='#2f8f86', edge=0.45, edge_c='#c8fff0')
+PINK = dict(c='#f59ab8', c2='#ffc0d4', c3='#d8678e', edge=0.5, edge_c='#ffe6ee')
+GOLD = dict(BRASS, c='#f2bb44', c2='#ffe07a')
+CHROME = dict(c='#d6dae8', c2='#f4f6fc', c3='#9aa0ba', edge=0.6, edge_c='#ffffff', glint=1.0, glint_lo=0.86,
+              shadow=(0.6, 0.6, 0.85))
+INK = dict(c='#3a2a3a', c2='#5a4058', glint=0.6, glint_lo=0.9)
+WOOD = dict(c='#c0743e', c2='#dc9654', c3='#94502c', w3=0.5, stretch=9.0, edge=0.4, edge_c='#f4b878')
+
+
+def wood_dir(axis):
+    d = {'X': (1.0, 0.05, 0.05), 'Y': (0.05, 1.0, 0.05), 'Z': (0.05, 0.05, 1.0)}[axis]
+    return dict(WOOD, sdir=d, sdir2=d)
+
+
+def build_exam_table():
+    P_ = []
+    P_.append(Part(rbox('base', (2.5, 1.15, 0.98), 0.09, center=(0, 0, 0.6)), rec_paint, dict(CREAM), ao_dist=0.3))
+    P_.append(Part(rbox('kick', (2.3, 1.0, 0.12), 0.04, center=(0, 0, 0.06)), rec_paint,
+                   dict(c='#c9786a', c2='#e0968a', c3='#a85a54', edge=0.3), ao_dist=0.2))
+    for x in (-0.6, 0.6):
+        for z in (0.83, 0.4):
+            P_.append(Part(rbox('drawer', (1.0, 0.07, 0.34), 0.045, center=(x, -0.58, z)), rec_paint, dict(PINK),
+                           ao_dist=0.1))
+            P_.append(Part(ellipsoid('knob', (x, -0.64, z), (0.065, 0.05, 0.065), seg=12, rings=6), rec_paint,
+                           dict(GOLD), ao_dist=0.05))
+    # big pillowy cushion with tufting buttons
+    P_.append(Part(rbox('cushion', (3.1, 1.45, 0.34), 0.15, segs=4, center=(0, 0, 1.25)), rec_paint,
+                   dict(TEAL, sdir=(1.0, 0.1, 0.1)), ao_dist=0.25))
+    for i in range(5):
+        for y in (-0.45, 0.45):
+            P_.append(Part(ellipsoid('button', (-1.2 + i * 0.6, y, 1.418), (0.045, 0.045, 0.02), seg=8, rings=4),
+                           rec_paint, dict(c='#2a7a72', c2='#3a948a'), ao_dist=0.04))
+    # paper sheet + rolled pillow
+    P_.append(Part(rbox('paper', (2.25, 0.98, 0.025), 0.01, segs=1, center=(-0.28, 0.0, 1.43)), rec_paint,
+                   dict(c='#fffdf8', c2='#eef0fb', c3='#e4e0f4', w3=0.3, shadow=(0.7, 0.72, 0.92)), ao_dist=0.05))
+    pil = cyl('pillow', 0.14, -0.55, 0.55, seg=20, axis='Y', bevel=0.6, center=(1.12, 0.0, 1.5))
+    P_.append(Part(pil, rec_paint, dict(c='#fff8f2', c2='#ffffff', c3='#f2dce6', stripe=(1, 0.0, 0.16, '#f59ab8'),
+                                        shadow=(0.7, 0.68, 0.9)), ao_dist=0.1))
+    ob = bake_sets('exam_table', [('exam_table', P_, dict(res=512, ao_amt=0.7), dict(rough=0.75))])
+    set_origin(ob, (0, 0, 0))
+    return ob
+
+
+def jar(name, x, y, z0, r, h, rng):
+    body = lathe_obj(name, [(0.0, z0), (r * 0.92, z0), (r, z0 + 0.04), (r, z0 + h * 0.82), (r * 0.8, z0 + h * 0.92),
+                            (r * 0.78, z0 + h), (0.0, z0 + h)], seg=14, axis='Z')
+    body.data.transform(Matrix.Translation((x, y, 0)))
+    lid = cyl(name + '_lid', r * 0.86, z0 + h * 0.96, z0 + h * 1.12, seg=14, bevel=0.5, center=(x, y, 0))
+    return body, lid
+
+
+def build_cabinet():
+    """Low, wide glass-front medicine cabinet (fits the clinic bench box 4.6 x 1.5 x 1.6): three glass doors with
+    candy-coloured jars inside, three mint drawers below, gold knobs."""
+    rng = seed(26)
+    W, D = 4.6, 1.5
+    P_ = []
+    car = [rbox('plinth', (4.4, 1.36, 0.1), 0.03, center=(0, 0.02, 0.05)),
+           rbox('lower', (W, D, 0.68), 0.06, center=(0, 0, 0.43)),
+           rbox('back', (W - 0.1, 0.1, 0.74), 0.03, segs=2, center=(0, D / 2 - 0.06, 1.13)),
+           rbox('top', (W + 0.12, D + 0.08, 0.13), 0.05, center=(0, 0, 1.54))]
+    for x in (-W / 2 + 0.07, W / 2 - 0.07):
+        car.append(rbox('side', (0.14, D, 0.76), 0.04, center=(x, 0, 1.12)))
+    for x in (-0.76, 0.76):
+        car.append(rbox('divider', (0.08, D - 0.1, 0.74), 0.02, center=(x, 0.0, 1.12)))
+    P_ += [Part(o, rec_paint, dict(MINT, c='#bfe8da') if o.name.startswith('back') else dict(CREAM),
+                ao_dist=0.12 if o.name.startswith(('back', 'divider', 'side')) else 0.3) for o in car]
+    # shelves' contents: jars
+    cols = [('#ff7aa8', '#ffb3cc'), ('#ffd04a', '#ffe8a0'), ('#6ec6ff', '#b8e4ff'), ('#b48cff', '#dcc8ff'),
+            ('#7ee08a', '#c0f2c6'), ('#ff9a5a', '#ffc8a0')]
+    lidc = ['#f59ab8', '#4fbcab', '#f2bb44', '#ffffff']
+    ji = 0
+    for bx in (-1.52, 0.0, 1.52):
+        xs = [bx - 0.45, bx - 0.02, bx + 0.42]
+        for k, x in enumerate(xs):
+            r = rng.uniform(0.13, 0.19)
+            h = rng.uniform(0.32, 0.5)
+            body, lid = jar('jar', x + rng.uniform(-0.04, 0.04), rng.uniform(-0.45, -0.22), 0.77, r, h, rng)
+            c1, c2 = cols[ji % len(cols)]
+            ji += 1
+            P_.append(Part(body, rec_paint, dict(c=c1, c2=c2, c3=c1, edge=0.4, glint=1.0, glint_lo=0.86,
+                                                 stripe=(2, 0.77 + h * 0.45, h * 0.16, '#fff8ec')), ao_dist=0.15))
+            P_.append(Part(lid, rec_paint, dict(c=lidc[ji % 4], c2='#ffffff', w2=0.3, edge=0.5), ao_dist=0.05))
+    # door frames, knobs, drawers
+    for bx in (-1.52, 0.0, 1.52):
+        fr = [rbox('df', (1.44, 0.07, 0.08), 0.03, center=(bx, -D / 2 - 0.02, 1.45)),
+              rbox('df', (1.44, 0.07, 0.08), 0.03, center=(bx, -D / 2 - 0.02, 0.8)),
+              rbox('df', (0.08, 0.07, 0.73), 0.03, center=(bx - 0.68, -D / 2 - 0.02, 1.125)),
+              rbox('df', (0.08, 0.07, 0.73), 0.03, center=(bx + 0.68, -D / 2 - 0.02, 1.125))]
+        P_ += [Part(o, rec_paint, dict(MINT), ao_dist=0.1) for o in fr]
+        P_.append(Part(ellipsoid('knob', (bx + 0.55, -D / 2 - 0.08, 1.12), (0.05, 0.04, 0.05), seg=10, rings=6),
+                       rec_paint, dict(GOLD), ao_dist=0.05))
+        P_.append(Part(rbox('drawer', (1.36, 0.07, 0.5), 0.05, center=(bx, -D / 2 - 0.02, 0.43)), rec_paint,
+                       dict(MINT), ao_dist=0.1))
+        P_.append(Part(rbox('pull', (0.36, 0.06, 0.07), 0.03, center=(bx, -D / 2 - 0.08, 0.5)), rec_paint,
+                       dict(GOLD), ao_dist=0.05))
+        # tiny red cross label on each drawer
+        P_.append(Part(rbox('lbl', (0.26, 0.03, 0.15), 0.02, segs=2, center=(bx, -D / 2 - 0.065, 0.33)), rec_paint,
+                       dict(c='#fff8ec', c2='#ffffff'), ao_dist=0.03))
+    glass = [rbox('glass', (1.3, 0.025, 0.58), 0.01, segs=1, center=(bx, -D / 2 - 0.02, 1.125)) for bx in (-1.52, 0.0, 1.52)]
+    gparts = [Part(o, rec_glass, dict(axes=(0, 2), c0=(bx, 0.0, 1.125), size=0.6, alpha=0.08, rim0=2.0, rim1=3.0,
+                                      c='#e4f4ff', c2='#ffffff'),
+                   ao_dist=0.02) for o, bx in zip(glass, (-1.52, 0.0, 1.52))]
+    ob = bake_sets('cabinet', [('cabinet', P_, dict(res=768, ao_amt=0.6, jpeg_q=84), dict(rough=0.7)),
+                               ('cabinet_glass', gparts, dict(res=128, ao_amt=0.0, alpha=True, kuwahara=0),
+                                dict(alpha_mode='BLEND', rough=0.15))])
+    set_origin(ob, (0, 0, 0))
+    return ob
+
+
+def rec_glow(nb, P, p):
+    """Lightbox face: painted cool white, faint brush streaks; emits white."""
+    B = brush(nb, P, dict(p, dab=5.0))
+    col = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#eef6ff'), C('#ffffff'))
+    col = nb.mixc(nb.mul(nb.mrange(B['bristle'], 0.6, 0.9), 0.25), col, C('#dce9fb'))
+    em = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#e6f0ff'), C('#ffffff'))
+    return dict(color=col, emit=em)
+
+
+def build_lightbox():
+    W, H, D = 2.7, 1.85, 0.2
+    fr = [rbox('bar', (W, D, 0.15), 0.05, center=(0, 0, H / 2 - 0.075)),
+          rbox('bar', (W, D, 0.2), 0.05, center=(0, 0, -H / 2 + 0.1)),
+          rbox('bar', (0.15, D, H - 0.2), 0.05, center=(-W / 2 + 0.075, 0, 0.025)),
+          rbox('bar', (0.15, D, H - 0.2), 0.05, center=(W / 2 - 0.075, 0, 0.025)),
+          rbox('backplate', (W - 0.1, 0.1, H - 0.1), 0.03, center=(0, 0.05, 0))]
+    P_ = [Part(o, rec_paint, dict(c='#f6efe6', c2='#fffaf2', c3='#e0d2c4', edge=0.5), ao_dist=0.12) for o in fr]
+    P_.append(Part(cyl('switch', 0.06, -0.035, 0.0, seg=14, axis='Y', bevel=0.6, center=(W / 2 - 0.35, -D / 2 - 0.0, -H / 2 + 0.1)),
+                   rec_paint, dict(c='#ff5a6e', c2='#ff8a96', glint=1.0, glint_lo=0.86), ao_dist=0.03))
+    P_.append(Part(ellipsoid('led', (W / 2 - 0.55, -D / 2 - 0.005, -H / 2 + 0.1), (0.025, 0.012, 0.025), seg=8, rings=4),
+                   rec_paint, dict(c='#7ee08a', c2='#c0f2c6', emit='#3ac050'), ao_dist=0.02))
+    glow = rbox('glow', (W - 0.28, 0.03, H - 0.33), 0.01, segs=1, center=(0, -0.02, 0.025))
+    ob = bake_sets('lightbox', [('lightbox', P_, dict(res=256, ao_amt=0.6, emit=True), dict(rough=0.6)),
+                                ('lightbox_glow', [Part(glow, rec_glow, ao_dist=0.02)],
+                                 dict(res=64, ao_amt=0.0, emit=True, kuwahara=0),
+                                 dict(rough=0.4, emissive_strength=1.0))])
+    set_origin(ob, (0, 0, 0))
+    return ob
+
+
+def rec_cork(nb, P, p):
+    """Cork: warm tan with dabbed darker / lighter granules (painted speckle, not noise)."""
+    B = brush(nb, P, dict(p, dab=5.0))
+    col = nb.rgb(C('#cf9858'))
+    col = wash(nb, B, col, C('#e2b072'), 0.55, 0.35, 0.8)
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#b07840'), 0.45, 0.45, 0.85)
+    v1 = nb.voronoi(P, 22.0, 'F1')
+    d1 = nb.mul(nb.sstep(0.32, 0.2, v1.outputs['Distance']), nb.sstep(0.62, 0.66, nb.sep(v1.outputs['Color'])[0]))
+    col = nb.mixc(nb.mul(d1, 0.6), col, C('#8e5a2e'))
+    v2 = nb.voronoi(nb.vadd(P, (3, 1, 7)), 16.0, 'F1')
+    d2 = nb.mul(nb.sstep(0.3, 0.18, v2.outputs['Distance']), nb.sstep(0.7, 0.74, nb.sep(v2.outputs['Color'])[1]))
+    col = nb.mixc(nb.mul(d2, 0.55), col, C('#f2c98e'))
+    return finish(nb, P, dict(p, dab=5.0, contrast=0.4), col)
+
+
+def build_corkboard():
+    W, H = 5.0, 3.5
+    t = 0.24
+    P_ = [Part(rbox('cork', (W - 0.3, 0.1, H - 0.3), 0.02, segs=1, center=(0, 0.02, 0)), rec_cork, {}, ao_dist=0.2)]
+    bars = [(rbox('frame_t', (W, 0.2, t), 0.08, center=(0, 0, H / 2 - t / 2)), 'X'),
+            (rbox('frame_b', (W, 0.2, t), 0.08, center=(0, 0, -H / 2 + t / 2)), 'X'),
+            (rbox('frame_l', (t, 0.2, H - 2 * t + 0.02), 0.08, center=(-W / 2 + t / 2, 0, 0)), 'Z'),
+            (rbox('frame_r', (t, 0.2, H - 2 * t + 0.02), 0.08, center=(W / 2 - t / 2, 0, 0)), 'Z')]
+    P_ += [Part(o, rec_paint, wood_dir(ax), ao_dist=0.15) for o, ax in bars]
+    pins = [('#ff4a5e', (-2.2, 1.45)), ('#3cae4c', (2.2, 1.45)), ('#2e6fd8', (-2.2, -1.45)), ('#f7c52a', (2.2, -1.45))]
+    for c, (x, z) in pins:
+        x = x * 0.93
+        z = z * 0.88
+        P_.append(Part(ellipsoid('pin', (x, -0.075, z), (0.07, 0.05, 0.07), seg=12, rings=6), rec_paint,
+                       dict(c=c, c2='#ffffff', w2=0.2, glint=1.0, glint_lo=0.85), ao_dist=0.05))
+    ob = bake_sets('corkboard', [('corkboard', P_, dict(res=768, ao_amt=0.6, jpeg_q=84), dict(rough=0.85))])
+    set_origin(ob, (0, 0, 0))
+    return ob
+
+
+def build_petri_dish():
+    R = 0.6
+    prof = [(0.0, -0.025), (R - 0.05, -0.025), (R - 0.035, -0.04), (R - 0.03, -0.165), (R - 0.012, -0.18),
+            (R + 0.006, -0.17), (R + 0.01, -0.02), (R - 0.01, 0.0), (0.0, 0.0)]
+    dish = lathe_obj('petri_dish', prof, seg=40, axis='Y')
+    recalc_normals(dish)
+    set_smooth(dish)
+    grp = BakeGroup('petri_dish', [Part(dish, rec_glass, dict(axes=(0, 2), size=R, alpha=0.3, rim0=0.88, rim1=0.98,
+                                                              c='#d8efff', c2='#f4fbff'), ao_dist=0.05)],
+                    res=256, ao_amt=0.3, alpha=True, kuwahara=0).bake()
+    finalize(grp, alpha_mode='BLEND', rough=0.15)
+    return dish
+
+
+def build_lamp():
+    # dome exam-lamp head on a short jointed arm (hangs from the ceiling cord in the game)
+    shade = lathe_obj('shade', [(0.0, 0.42), (0.13, 0.42), (0.26, 0.36), (0.38, 0.22), (0.46, 0.05), (0.475, 0.0),
+                                (0.455, -0.015), (0.43, 0.0), (0.36, 0.17), (0.25, 0.3), (0.12, 0.35), (0.0, 0.35)],
+                      seg=36, axis='Z')
+    recalc_normals(shade)
+    co = get_co(shade)
+    oz = np.array([0.0, 0.05, 0.22, 0.36, 0.42])
+    orr = np.array([0.475, 0.46, 0.38, 0.26, 0.13])
+    rr = np.hypot(co[:, 0], co[:, 1])
+    m = np.zeros((len(co), 3))
+    m[:, 0] = ((rr < np.interp(co[:, 2], oz, orr) - 0.01) & (co[:, 2] < 0.4)).astype(float)
+    set_mask(shade, per_vertex=m)
+    bulb = ellipsoid('bulb', (0, 0, 0.12), (0.16, 0.16, 0.17), seg=16, rings=8)
+    collar = cyl('collar', 0.15, 0.4, 0.5, seg=18, bevel=0.4)
+    knuckle = ellipsoid('knuckle', (0, 0, 0.57), (0.075, 0.075, 0.075), seg=12, rings=6)
+    v, f, _, _ = sweep([Vector((0, 0, 0.57)), Vector((0.05, 0, 0.66)), Vector((0.12, 0, 0.72))], 0.04, 8,
+                       cap_start=True, cap_end=True, round_cap=0.9)
+    arm = mesh_obj('arm', v, f)
+    knuckle2 = ellipsoid('knuckle2', (0.12, 0, 0.72), (0.06, 0.06, 0.06), seg=12, rings=6)
+    P_ = [Part(shade, rec_lamp_shade, dict(PINK), ao_dist=0.15),
+          Part(bulb, rec_paint, dict(c='#fff3c0', c2='#ffffff', emit='#ffe6a0', contrast=0.2, shade=0.3), ao_dist=0.02),
+          Part(collar, rec_paint, dict(GOLD), ao_dist=0.05),
+          Part(knuckle, rec_paint, dict(GOLD), ao_dist=0.05),
+          Part(arm, rec_paint, dict(CHROME), ao_dist=0.05),
+          Part(knuckle2, rec_paint, dict(GOLD), ao_dist=0.05)]
+    ob = bake_sets('lamp', [('lamp', P_, dict(res=256, ao_amt=0.5, emit=True), dict(rough=0.6, emissive_strength=2.0))])
+    set_origin(ob, (0, 0, 0))
+    return ob
+
+
+def rec_lamp_shade(nb, P, p):
+    inner, _, _ = nb.mask_rgb()
+    out = rec_paint(nb, P, p)
+    B = brush(nb, P, p)
+    icol = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#fff0d0'), C('#fffbe8'))
+    em = nb.mixc(inner, (0, 0, 0), C('#c89a50'))
+    out['color'] = nb.mixc(inner, out['color'], icol)
+    out['emit'] = em
+    return out
+
+
+def build_stool():
+    seat = cyl('seat', 0.5, 0.86, 1.05, seg=32, bevel=0.5)
+    button = ellipsoid('tuft', (0, 0, 1.05), (0.06, 0.06, 0.025), seg=10, rings=4)
+    rim = lathe_obj('rim', [(0.0, 0.8), (0.42, 0.8), (0.44, 0.84), (0.42, 0.87), (0.0, 0.87)], seg=28, axis='Z')
+    post = cyl('post', 0.05, 0.2, 0.82, seg=12, bevel=0.2)
+    sleeve = cyl('sleeve', 0.075, 0.18, 0.5, seg=14, bevel=0.3)
+    hub = cyl('hub', 0.12, 0.14, 0.24, seg=16, bevel=0.5)
+    legs, wheels = [], []
+    for i in range(5):
+        a = TAU * i / 5 + 0.3
+        d = Vector((math.cos(a), math.sin(a), 0))
+        v, f, _, _ = sweep([Vector((0, 0, 0.19)), d * 0.25 + Vector((0, 0, 0.15)), d * 0.44 + Vector((0, 0, 0.1))],
+                           [0.045, 0.04, 0.035], 8, cap_start=True, cap_end=True, round_cap=0.8)
+        legs.append(mesh_obj('leg', v, f))
+        wheels.append(ellipsoid('wheel', d * 0.45 + Vector((0, 0, 0.055)), (0.06, 0.06, 0.055), seg=12, rings=6))
+    P_ = [Part(seat, rec_paint, dict(PINK, sdir=(1, 0.2, 0.1)), ao_dist=0.15),
+          Part(button, rec_paint, dict(c='#d8678e', c2='#f59ab8'), ao_dist=0.03),
+          Part(rim, rec_paint, dict(TEAL), ao_dist=0.08),
+          Part(post, rec_paint, dict(CHROME), ao_dist=0.08),
+          Part(sleeve, rec_paint, dict(c='#3a2a3a', c2='#5a4058', edge=0.4, edge_c='#8a7090'), ao_dist=0.08),
+          Part(hub, rec_paint, dict(CHROME), ao_dist=0.08)]
+    P_ += [Part(o, rec_paint, dict(CHROME), ao_dist=0.08) for o in legs]
+    P_ += [Part(o, rec_paint, dict(INK), ao_dist=0.05) for o in wheels]
+    ob = bake_sets('stool', [('stool', P_, dict(res=256, ao_amt=0.6), dict(rough=0.6))])
+    set_origin(ob, (0, 0, 0))
+    return ob
+
+
+def draw_eye_chart(path, W=600, H=840):
+    """Eye chart with goofy cell letters: blobby coloured letters with googly eyes and a nucleus freckle."""
+    from PIL import Image, ImageDraw, ImageFont
+    import random
+    rnd = random.Random(7)
+    img = Image.new('RGBA', (W, H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+
+    def font(sz):
+        for fp in ('/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+                   '/usr/share/fonts/truetype/freefont/FreeSansBold.ttf',
+                   '/usr/share/fonts/truetype/crosextra/Carlito-Bold.ttf',
+                   '/Library/Fonts/Arial Bold.ttf', 'C:/Windows/Fonts/arialbd.ttf'):
+            if os.path.exists(fp):
+                return ImageFont.truetype(fp, sz)
+        try:
+            return ImageFont.load_default(size=sz)
+        except TypeError:
+            return ImageFont.load_default()
+
+    # header band
+    d.rounded_rectangle((40, 28, W - 40, 112), 22, fill=(236, 74, 98, 255))
+    f = font(52)
+    txt = 'EYE TEST'
+    tw = d.textlength(txt, font=f)
+    d.text(((W - tw) / 2, 40), txt, font=f, fill=(255, 246, 236, 255))
+    rows = ['E', 'P O', 'T Z C', 'L E D O', 'P E C F D']
+    sizes = [210, 120, 86, 62, 46]
+    pal = [(150, 92, 214), (236, 92, 150), (64, 176, 160), (246, 150, 60), (90, 140, 230)]
+    y = 140
+    for row, sz in zip(rows, sizes):
+        f = font(sz)
+        letters = row.split(' ')
+        widths = [d.textlength(ch, font=f) for ch in letters]
+        gap = sz * 0.35
+        x = (W - (sum(widths) + gap * (len(letters) - 1))) / 2
+        for ch, w in zip(letters, widths):
+            col = pal[rnd.randrange(len(pal))]
+            L = Image.new('RGBA', (int(sz * 1.6), int(sz * 1.6)), (0, 0, 0, 0))
+            ld = ImageDraw.Draw(L)
+            ox, oy = sz * 0.3, sz * 0.1
+            # thick soft outline + body
+            ld.text((ox, oy), ch, font=f, fill=(58, 34, 64, 255), stroke_width=max(2, sz // 14),
+                    stroke_fill=(58, 34, 64, 255))
+            ld.text((ox, oy), ch, font=f, fill=col + (255,))
+            bb = ld.textbbox((ox, oy), ch, font=f)
+            cx, cy = (bb[0] + bb[2]) / 2, bb[1] + (bb[3] - bb[1]) * 0.33
+            er = max(3, sz * 0.085)
+            for s in (-1, 1):
+                ex = cx + s * er * 1.25
+                ld.ellipse((ex - er, cy - er, ex + er, cy + er), fill=(255, 255, 255, 255), outline=(58, 34, 64, 255),
+                           width=max(1, sz // 40))
+                pr = er * 0.5
+                px, py = ex + rnd.uniform(-0.3, 0.3) * er, cy + rnd.uniform(-0.1, 0.35) * er
+                ld.ellipse((px - pr, py - pr, px + pr, py + pr), fill=(30, 16, 34, 255))
+            nr = max(2, sz * 0.05)
+            nx, ny = cx + rnd.uniform(-0.2, 0.2) * (bb[2] - bb[0]), bb[1] + (bb[3] - bb[1]) * 0.72
+            ld.ellipse((nx - nr, ny - nr, nx + nr, ny + nr), fill=tuple(int(c * 0.7) for c in col) + (255,))
+            L = L.rotate(rnd.uniform(-9, 9), resample=Image.BICUBIC)
+            img.alpha_composite(L, (int(x - ox), int(y - oy)))
+            x += w + gap
+        y += sz * 1.08 + 6
+    # little red line + tiny print
+    d.line((70, H - 70, W - 70, H - 70), fill=(236, 74, 98, 255), width=5)
+    f = font(22)
+    txt = 'Dr. PHAGOO - cells only!'
+    d.text(((W - d.textlength(txt, font=f)) / 2, H - 58), txt, font=f, fill=(120, 90, 120, 255))
+    img.save(path)
+    return path
+
+
+def rec_chart(nb, P, p):
+    """Paper eye chart: the PIL-drawn letters decal on cream paper (front face only)."""
+    B = brush(nb, P, dict(p, dab=5.0))
+    x, y, z = nb.sep(P)
+    u = nb.add(nb.div(x, p['w']), 0.5)
+    v = nb.add(nb.div(nb.sub(z, p.get('z0', 0.0)), p['h']), 0.5)
+    im = nb.img(p['img'], nb.comb(u, v, 0.0))
+    front = nb.sstep(0.3, 0.6, nb.dot(nb.geom().outputs['Normal'], (0.0, -1.0, 0.0)))
+    a = nb.mul(im.outputs['Alpha'], front)
+    col = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#fbf3e2'), C('#fffaf0'))
+    col = wash(nb, dict(B, low=nb.inv(B['low'])), col, C('#eadcc4'), 0.35, 0.5, 0.85)
+    col = nb.mixc(a, col, im.outputs['Color'])
+    return finish(nb, P, dict(p, dab=5.0, contrast=0.35, jit=0.05), col)
+
+
+def build_chart():
+    W, H = 0.95, 1.33
+    path = draw_eye_chart(os.path.join(TMP, 'eye_chart.png'))
+    paper = rbox('paper', (W, 0.035, H), 0.03, segs=2, center=(0, 0, 0))
+    bm = bmesh.new()
+    bm.from_mesh(paper.data)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if f.normal.y > 0.9], context='FACES')
+    bm.to_mesh(paper.data)
+    bm.free()
+    bar = rbox('hanger', (W + 0.1, 0.07, 0.08), 0.03, center=(0, -0.01, H / 2 + 0.02))
+    bar2 = rbox('hanger_b', (W + 0.1, 0.07, 0.07), 0.03, center=(0, -0.01, -H / 2 - 0.015))
+    nail = ellipsoid('nail', (0, -0.02, H / 2 + 0.17), (0.035, 0.03, 0.035), seg=10, rings=5)
+    v, f, _, _ = sweep([Vector((-W / 2 + 0.06, -0.02, H / 2 + 0.05)), Vector((0, -0.03, H / 2 + 0.17)),
+                        Vector((W / 2 - 0.06, -0.02, H / 2 + 0.05))], 0.012, 5, cap_start=True, cap_end=True)
+    string = mesh_obj('string', v, f)
+    P_ = [Part(paper, rec_chart, dict(img=path, w=W - 0.04, h=H - 0.04), ao_dist=0.05),
+          Part(bar, rec_paint, wood_dir('X'), ao_dist=0.05),
+          Part(bar2, rec_paint, wood_dir('X'), ao_dist=0.05),
+          Part(nail, rec_paint, dict(GOLD), ao_dist=0.02),
+          Part(string, rec_paint, dict(c='#d8567a', c2='#f08aa6'), ao_dist=0.02)]
+    ob = bake_sets('chart', [('chart', P_, dict(res=768, ao_amt=0.5, kuwahara=0), dict(rough=0.85, double_sided=True))])
+    set_origin(ob, (0, 0, 0))
+    return ob
+
+
+def rec_floor(nb, P, p):
+    """Checker floor: mint / cream tiles (each its own painted value), soft grout, painted sheen streaks.
+    Periodic over the 6 x 6 slab (4 x 4 tiles) so slabs tile seamlessly; grout sits on the slab edges."""
+    B = brush(nb, P, dict(p, dab=2.5))
+    x, y, z = nb.sep(P)
+    t = p.get('tile', 1.5)
+    gx = nb.div(nb.add(x, 3.0), t)
+    gy = nb.div(nb.add(y, 3.0), t)
+    ix, iy = nb.math('FLOOR', gx), nb.math('FLOOR', gy)
+    chk = nb.math('FLOORED_MODULO', nb.add(ix, iy), 2.0)
+    tv = _hash(nb, nb.add(ix, nb.mul(iy, 7.0)), 1.7)
+    fx = nb.absf(nb.sub(nb.math('FRACT', gx), 0.5))
+    fy = nb.absf(nb.sub(nb.math('FRACT', gy), 0.5))
+    e = nb.math('MAXIMUM', fx, fy)
+    grout = nb.sstep(0.47, 0.49, nb.add(e, nb.mul(nb.sub(B['bristle'], 0.5), 0.01)))
+    c_a = nb.mixc(nb.mul(tv, 0.6), C('#a6dccb'), C('#8ccfba'))
+    c_b = nb.mixc(nb.mul(tv, 0.6), C('#fff1dc'), C('#f6e0c2'))
+    col = nb.mixc(chk, c_b, c_a)
+    col = wash(nb, B, col, (1.0, 1.0, 1.0), 0.18, 0.5, 0.85)
+    # painted sheen: a diagonal light streak on each tile
+    sh = nb.sstep(0.06, 0.0, nb.absf(nb.sub(nb.add(nb.math('FRACT', gx), nb.math('FRACT', gy)), 0.75)))
+    col = nb.mixc(nb.mul(nb.mul(sh, nb.sstep(0.42, 0.3, e)), 0.35), col, C('#ffffff'))
+    col = nb.mixc(nb.mul(nb.sstep(0.38, 0.47, e), 0.25), col, C('#fffaf0'))
+    col = nb.mixc(grout, col, C('#c9b6ae'))
+    return finish(nb, P, dict(p, dab=2.5, contrast=0.3, jit=0.06), col, aow=nb.sub(1.0, nb.mul(grout, 0.5)))
+
+
+def build_floor_tile():
+    S = 6.0
+    slab = rbox('floor_tile', (S, S, 0.16), 0.0, segs=0, center=(0, 0, -0.08))
+    grp = BakeGroup('floor_tile', [Part(slab, rec_floor, ao_dist=0.05)], res=512, ao_amt=0.0, uv_angle=30.0).bake()
+    finalize(grp, rough=0.6)
+    set_origin(slab, (0, 0, 0))
+    return slab
+
+
+def rec_wall(nb, P, p):
+    """Wall: soft peach wallpaper with lighter vertical stripes and a few painted cell doodles; mint beadboard
+    wainscot below.  Periodic across the 6-unit panel width so panels tile; doodles stay off the side edges."""
+    B = brush(nb, P, dict(p, dab=2.0))
+    x, y, z = nb.sep(P)
+    zw = p.get('wainscot', -1.38)
+    # wallpaper
+    st = nb.math('FRACT', nb.div(nb.add(x, 3.0), 0.5))
+    col = nb.mixc(nb.mrange(B['low'], 0.2, 0.8), C('#f7d2c6'), C('#fbdcd0'))
+    col = nb.mixc(nb.mul(dab_mask(nb, B, nb.sstep(0.2, 0.26, nb.absf(nb.sub(st, 0.5))), 0.1, 0.15), 0.55), col,
+                  C('#fde8df'))
+    # cell doodles (pre-placed, away from the panel side edges)
+    for (cx, cz, r, c) in p.get('doodles', []):
+        q = nb.vlen(nb.comb(nb.sub(x, cx), 0.0, nb.sub(z, cz)))
+        q = nb.add(q, nb.mul(nb.sub(B['r'], 0.5), 0.012))
+        ring = nb.mul(nb.sstep(r + 0.02, r, q), nb.sstep(r - 0.05, r - 0.03, q))
+        body = nb.sstep(r, r - 0.02, q)
+        nuc = nb.sstep(r * 0.35, r * 0.3, nb.vlen(nb.comb(nb.sub(x, cx + r * 0.2), 0.0, nb.sub(z, cz - r * 0.1))))
+        col = nb.mixc(nb.mul(body, 0.35), col, C(c))
+        col = nb.mixc(nb.mul(ring, 0.7), col, C(c, 0.8))
+        col = nb.mixc(nb.mul(nuc, 0.55), col, C(c, 0.75))
+    # beadboard wainscot
+    pl = nb.math('FRACT', nb.div(nb.add(x, 3.0), 0.3))
+    groove = nb.sstep(0.06, 0.02, nb.math('MINIMUM', pl, nb.sub(1.0, pl)))
+    wcol = nb.mixc(nb.mul(_hash(nb, nb.math('FLOOR', nb.div(nb.add(x, 3.0), 0.3)), 2.1), 0.5), C('#a4dcc8'), C('#8ccfb8'))
+    wcol = nb.mixc(nb.mul(groove, 0.7), wcol, C('#5e9e90'))
+    lw = nb.sstep(zw + 0.01, zw - 0.01, z)
+    col = nb.mixc(lw, col, wcol)
+    return finish(nb, P, dict(p, dab=2.0, contrast=0.35, jit=0.06, sdir=(0.05, 0.05, 1.0), sdir2=(0.1, 0.0, 1.0)),
+                  col, aow=nb.sub(1.0, nb.mul(groove, nb.mul(lw, 0.5))))
+
+
+def build_wall_panel():
+    W, H, D = 6.0, 4.0, 0.1
+    rng = seed(27)
+    wall = rbox('wall', (W, D, H), 0.0, segs=0, center=(0, 0, 0))
+    doodles = []
+    cs = ['#e89ab8', '#b8a0e8', '#f4b87a', '#9ed6c8']
+    for k in range(7):
+        for _ in range(30):
+            cx, cz, r = rng.uniform(-2.5, 2.5), rng.uniform(-0.9, 1.75), rng.uniform(0.1, 0.17)
+            if all((cx - a) ** 2 + (cz - b) ** 2 > (r + rr + 0.35) ** 2 for a, b, rr, _ in doodles):
+                doodles.append((cx, cz, r, cs[k % 4]))
+                break
+    zw = -1.38
+    rail = rbox('rail', (W, 0.16, 0.12), 0.04, segs=2, center=(0, -0.08, zw))
+    rail.data.transform(Matrix.Scale(1.0, 4))
+    base = rbox('baseboard', (W, 0.12, 0.24), 0.04, segs=2, center=(0, -0.06, -H / 2 + 0.12))
+    for o in (rail, base):
+        # flatten the x ends so neighbouring panels butt together cleanly
+        co = get_co(o)
+        co[:, 0] = np.clip(co[:, 0], -W / 2, W / 2)
+        set_co(o, co)
+    P_ = [Part(wall, rec_wall, dict(doodles=doodles, wainscot=zw), ao_dist=0.15),
+          Part(rail, rec_paint, dict(c='#fff6ee', c2='#ffffff', c3='#ecdccc', edge=0.4, sdir=(1, 0, 0.05),
+                                     sdir2=(1, 0.1, 0.0)), ao_dist=0.08),
+          Part(base, rec_paint, dict(c='#c9786a', c2='#de968a', c3='#a85a54', edge=0.4, sdir=(1, 0, 0.05),
+                                     sdir2=(1, 0.1, 0.0)), ao_dist=0.08)]
+    ob = bake_sets('wall_panel', [('wall_panel', P_, dict(res=768, ao_amt=0.5, uv_angle=30.0, jpeg_q=84),
+                                   dict(rough=0.85))])
+    set_origin(ob, (0, 0, 0))
+    return ob
+
+
+def build_clinic_room():
+    objs = []
+    for i, fn in enumerate((build_exam_table, build_cabinet, build_lightbox, build_corkboard, build_petri_dish,
+                            build_lamp, build_stool, build_chart, build_floor_tile, build_wall_panel)):
+        ob = fn()
+        # every prop is modelled at the origin: park finished ones far away so they don't occlude later AO bakes
+        ob.location.x += 60.0 * (i + 1)
+        objs.append(ob)
+    for i, ob in enumerate(objs):
+        ob.location.x -= 60.0 * (i + 1)
+    return objs
 
 
 # ===========================================================================
@@ -3689,7 +4531,7 @@ def register(name, fn, objects):
 
 
 def _registry():
-    register('wbc_body', build_wbc_body, ['body', 'nucleus'])
+    register('wbc_body', build_wbc_body, ['body', 'nucleus', 'granules'])
     register('hand', build_hand, ['hand'])
     register('heli_hat', build_heli_hat, ['cap', 'stem', 'propeller'])
     register('lollipop', build_lollipop, ['lollipop'])
@@ -3715,18 +4557,36 @@ def _registry():
              ['core', 'jaw_upper', 'jaw_lower'] + ['tentacle_%d' % i for i in range(1, 5)])
     register('biofilm', build_biofilm, ['biofilm'])
     register('membrane_barrier', build_membrane_barrier, ['barrier'])
+    register('magnifying_glass', build_magnifying_glass, ['frame', 'handle', 'lens'])
+    register('clinic_room', build_clinic_room, CLINIC_OBJECTS)
     for k, v in EXTRA_ASSETS:
         register(k, *v)
 
 
 EXTRA_ASSETS = []
+CLINIC_OBJECTS = ['exam_table', 'cabinet', 'lightbox', 'corkboard', 'petri_dish', 'lamp', 'stool', 'chart',
+                  'floor_tile', 'wall_panel']
 
 # preview tweaks: separate hidden / overlapping parts so every piece is visible
 PREVIEW_LAYOUT = {
-    'wbc_body': {'nucleus': (1.75, 0.0, 0.0)},
     'staph': {'coccus': (1.3, 0.0, 0.0)},
+    # a little staged corner of the clinic: floor + wall, lightbox and chart on the wall, table, stool, lamp
+    'clinic_room': {'floor_tile': (0.0, 0.0, 0.0), 'wall_panel': (0.0, 3.05, 2.0), 'lightbox': (-0.5, 2.88, 2.75),
+                    'chart': (1.85, 2.94, 2.45), 'exam_table': (-0.6, 1.5, 0.0), 'stool': (1.7, 0.4, 0.0),
+                    'lamp': (-0.9, 1.3, 2.55), 'petri_dish': (1.7, 0.33, 1.66), 'cabinet': None, 'corkboard': None},
 }
-PREVIEW_VIEW = {}
+PREVIEW_VIEW = {'clinic_room': {'res': 768, 'dir': (0.25, -1.0, 0.42)}}
+# extra preview renders: asset -> [(png name, layout offsets, view)]
+PREVIEW_EXTRA = {
+    'wbc_body': [('wbc_body_parts', {'body': (-1.15, 0.0, 0.0), 'nucleus': (1.05, 0.0, 0.0),
+                                     'granules': (1.05, 0.0, 0.0)}, {})],
+    # every clinic prop side by side (wall / floor left out)
+    'clinic_room': [('clinic_room_props', {
+        'corkboard': (-2.6, 2.0, 3.0), 'lightbox': (1.6, 2.0, 3.0), 'chart': (3.8, 2.0, 2.9),
+        'cabinet': (-2.6, -0.6, 0.0), 'exam_table': (1.6, -0.6, 0.0), 'stool': (3.9, -0.8, 0.0),
+        'lamp': (3.9, -0.6, 1.75), 'petri_dish': (5.2, -0.7, 0.62), 'floor_tile': None, 'wall_panel': None},
+        {'res': 1024, 'dir': (0.15, -1.0, 0.2), 'zoom': 0.8})],
+}
 
 
 def build(name):
@@ -3744,24 +4604,24 @@ def build(name):
 
 
 def setup_preview_scene(center, radius, view):
+    """Game-like look: warm hemisphere ambient, top-left key, reddish back rim, dark ink outlines (Freestyle)."""
     sc = bpy.context.scene
     sc.render.engine = 'CYCLES'
     sc.cycles.device = 'CPU'
-    sc.cycles.samples = 48
+    sc.cycles.samples = 40
     sc.cycles.use_denoising = True
     try:
         sc.cycles.denoiser = 'OPENIMAGEDENOISE'
     except Exception:
         pass
     sc.cycles.max_bounces = 6
-    sc.render.resolution_x = 512
-    sc.render.resolution_y = 512
+    sc.cycles.transparent_max_bounces = 16
+    sc.render.resolution_x = view.get('res', 512)
+    sc.render.resolution_y = view.get('res', 512)
     sc.render.resolution_percentage = 100
     sc.render.film_transparent = False
-    try:
-        sc.view_settings.view_transform = 'Khronos PBR Neutral'
-    except Exception:
-        sc.view_settings.view_transform = 'AgX'
+    sc.view_settings.view_transform = 'Standard'
+    sc.view_settings.look = 'None'
     w = sc.world or bpy.data.worlds.new('W')
     sc.world = w
     nt = w.node_tree
@@ -3771,63 +4631,89 @@ def setup_preview_scene(center, radius, view):
     bg.inputs['Strength'].default_value = 1.0
     tc = nb.node('ShaderNodeTexCoord')
     sep = nb.sep(tc.outputs['Window'])
-    grad = nb.ramp(sep[1], [(0.0, (0.012, 0.006, 0.01)), (1.0, (0.06, 0.03, 0.045))])
+    grad = nb.ramp(sep[1], [(0.0, (0.012, 0.004, 0.006)), (1.0, (0.04, 0.016, 0.024))])
     lp = nb.node('ShaderNodeLightPath')
-    # camera sees gradient; lighting gets a soft neutral ambient
-    mix = nb.mixc(lp.outputs['Is Camera Ray'], (0.09, 0.085, 0.095), grad)
+    gz = nb.sep(tc.outputs['Generated'])[2]
+    amb = nb.ramp(nb.mrange(gz, -1.0, 1.0), [(0.0, (0.07, 0.02, 0.03)), (0.55, (0.32, 0.24, 0.26)),
+                                             (1.0, (0.62, 0.5, 0.48))])
+    mix = nb.mixc(lp.outputs['Is Camera Ray'], amb, grad)
     nb.link(mix, bg.inputs['Color'])
     out = nb.node('ShaderNodeOutputWorld')
     nb.link(bg.outputs[0], out.inputs['Surface'])
 
-    d = Vector(view.get('dir', (0.55, -1.0, 0.42))).normalized()
+    d = Vector(view.get('dir', (0.3, -1.0, 0.28))).normalized()
     cam_data = bpy.data.cameras.new('cam')
     cam_data.lens = 50
     cam = link(bpy.data.objects.new('cam', cam_data))
     fov = 2 * math.atan(18.0 / cam_data.lens)
-    dist = radius / math.sin(fov / 2) * view.get('zoom', 1.08)
+    dist = radius / math.sin(fov / 2) * view.get('zoom', 1.02)
     cam.location = center + d * dist
     cam.rotation_euler = (-d).to_track_quat('-Z', 'Y').to_euler()
     cam_data.clip_end = dist * 10
     sc.camera = cam
 
-    def area(name, pos, energy, size, color):
-        ld = bpy.data.lights.new(name, 'AREA')
+    def sun(name, direction, energy, color, angle=8.0):
+        ld = bpy.data.lights.new(name, 'SUN')
         ld.energy = energy
-        ld.size = size
         ld.color = color
+        ld.angle = math.radians(angle)
         lo = link(bpy.data.objects.new(name, ld))
-        lo.location = center + Vector(pos) * radius
-        lo.rotation_euler = (center - lo.location).to_track_quat('-Z', 'Y').to_euler()
+        lo.rotation_euler = (-Vector(direction)).to_track_quat('-Z', 'Y').to_euler()
         return lo
-    e = radius * radius
     k = view.get('light', 1.0)
-    area('key', (-2.2, -3.0, 2.6), 420 * e * k, radius * 2.0, (1.0, 0.95, 0.9))
-    area('fill', (3.2, -2.0, 0.2), 150 * e * k, radius * 3.0, (0.85, 0.9, 1.0))
-    area('rim', (1.0, 3.2, 2.2), 800 * e * k, radius * 1.5, (1.0, 0.85, 0.9))
+    sun('key', LIGHT, 3.2 * k, (1.0, 0.95, 0.9), 12.0)
+    sun('rim', Vector((0.6, 0.75, -0.25)).normalized(), 1.6 * k, (1.0, 0.45, 0.5), 20.0)
+    # ink outlines
+    sc.render.use_freestyle = True
+    sc.render.line_thickness_mode = 'ABSOLUTE'
+    sc.render.line_thickness = 1.6
+    vl = sc.view_layers[0]
+    vl.use_freestyle = True
+    fs = vl.freestyle_settings
+    fs.crease_angle = math.radians(view.get('crease', 120))
+    ls = fs.linesets[0] if len(fs.linesets) else fs.linesets.new('ink')
+    ls.select_by_visibility = True
+    ls.select_silhouette = True
+    ls.select_border = True
+    ls.select_crease = view.get('crease_lines', False)
+    ls.select_external_contour = True
+    lst = ls.linestyle
+    lst.color = (0.025, 0.004, 0.01)
+    lst.thickness = 2.4
+    lst.alpha = 1.0
 
 
-def render_preview(name):
+def render_preview(name, out_name=None, layout=None, view=None):
     reset_scene()
     path = os.path.join(OUT_DIR, name + '.glb')
     bpy.ops.import_scene.gltf(filepath=path)
     objs = [o for o in bpy.context.scene.objects if o.type == 'MESH']
     names = sorted(o.name for o in bpy.context.scene.objects)
-    lay = PREVIEW_LAYOUT.get(name, {})
+    lay = PREVIEW_LAYOUT.get(name, {}) if layout is None else layout
+    hidden = []
     for o in bpy.context.scene.objects:
         if o.name in lay and o.parent is None:
+            if lay[o.name] is None:       # None = leave this part out of the render
+                hidden.append(o)
+                continue
             o.location = o.location + Vector(lay[o.name])
+    for o in hidden:
+        for c in [o] + list(o.children_recursive):
+            c.hide_render = True
     bpy.context.view_layer.update()
     pts = []
     for o in objs:
+        if o.hide_render:
+            continue
         for c in o.bound_box:
             pts.append(o.matrix_world @ Vector(c))
     mn = Vector((min(p.x for p in pts), min(p.y for p in pts), min(p.z for p in pts)))
     mx = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
     center = (mn + mx) / 2
     radius = max((p - center).length for p in pts)
-    setup_preview_scene(center, radius, PREVIEW_VIEW.get(name, {}))
+    setup_preview_scene(center, radius, PREVIEW_VIEW.get(name, {}) if view is None else view)
     os.makedirs(PREV_DIR, exist_ok=True)
-    out = os.path.join(PREV_DIR, name + '.png')
+    out = os.path.join(PREV_DIR, (out_name or name) + '.png')
     bpy.context.scene.render.filepath = out
     t0 = time.time()
     bpy.ops.render.render(write_still=True)
@@ -3865,6 +4751,8 @@ def main():
             summary.append(build(n))
         if '--no-preview' not in flags:
             render_preview(n)
+            for out_name, lay, view in PREVIEW_EXTRA.get(n, []):
+                render_preview(n, out_name, lay, view)
     total = sum(os.path.getsize(os.path.join(OUT_DIR, f)) for f in os.listdir(OUT_DIR) if f.endswith('.glb'))
     for s in summary:
         log('%-20s %8.1f KB  tris=%6d  %s' % (s['name'], s['size'] / 1024, sum(s['tris'].values()), s['tris']))

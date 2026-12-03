@@ -4,8 +4,9 @@ import { input } from './core/input.js';
 import { loadAssets } from './gfx/assets.js';
 import { buildIcons, ICONS, getIcon } from './ui/icons3d.js';
 import { UI } from './ui/menus.js';
+import { PaperLoader } from './ui/paperLoader.js';
 import { HUD } from './ui/hud.js';
-import { UpgradeScreen } from './ui/upgrade.js';
+import { ClinicScreen } from './ui/clinic.js';
 import { MapView } from './ui/mapview.js';
 import { Game } from './game/game.js';
 import { installAbilities } from './game/abilities.js';
@@ -19,7 +20,7 @@ engine.onLate(() => input.endFrame());
 engine.start(); window.__engine = engine;
 
 const ui = new UI(root);
-const upg = new UpgradeScreen(ui), map = new MapView(ui);
+const upg = new ClinicScreen(ui), map = new MapView(ui);
 ui.upgrade = () => upg.toggle(); ui.map = () => map.toggle();
 const qp = new URLSearchParams(location.search);
 
@@ -34,10 +35,12 @@ ui.onStart = async (cont) => {
 };
 
 (async () => {
-  const L = ui.loading(); try { audio.init?.(); } catch {}
+  const L = new PaperLoader(document.body); try { audio.init?.(); } catch {}
+  const unlockAudio = () => { try { audio.init(); } catch {} removeEventListener('pointerdown', unlockAudio); removeEventListener('keydown', unlockAudio); };
+  addEventListener('pointerdown', unlockAudio); addEventListener('keydown', unlockAudio);
   await loadAssets((p) => L.set(p * 0.6));
   await buildIcons((p) => L.set(0.6 + p * 0.4));
   window.__ready = true; window.__icons = { ICONS, getIcon };
-  if (qp.has('skip')) { try { audio.init(); } catch {} document.querySelector('.screen.loading')?.remove(); if (qp.get('room')) { ui.titleEl = document.createElement('div'); ui.menuScene = { dispose() {}, push: 0, dive: 0 }; await ui.onStart(qp.has('cont')); } else ui.mainMenu(); return; }
-  await L.done(); ui.mainMenu();
+  if (qp.has('skip')) { try { audio.init(); } catch {} L.dispose(); if (qp.get('room')) { ui.titleEl = document.createElement('div'); ui.menuScene = { dispose() {}, push: 0, dive: 0 }; await ui.onStart(qp.has('cont')); } else ui.mainMenu(); return; }
+  L.set(1); ui.mainMenu(); await L.done();
 })();

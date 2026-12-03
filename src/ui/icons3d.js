@@ -164,3 +164,8 @@ export async function buildIcons(onProgress) {
   pm.dispose(); R.dispose(); R.forceContextLoss?.(); R = null;
 }
 
+
+// Live 3D model for an icon (used by the diegetic HUD cells): { root, frame(u), view, group } or null.
+export function buildIconModel(name) { const d = DEF[name]; if (!d) return null; try { const r = d[1](); return { ...r, group: d[0] }; } catch (e) { console.warn('iconModel', name, e); return null; } }
+
+export { DEF };

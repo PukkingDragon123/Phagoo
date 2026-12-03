@@ -1,9 +1,10 @@
 // Character model: translucent white-blood-cell body + cartoon face + stretchy arms + accessories + cloth cape.
 import * as THREE from 'three';
-import { cellMaterial, fleshMaterial, upgradeMaterial } from '../gfx/materials.js';
+import { cellMaterial, fleshMaterial, upgradeMaterial, PAINT_GLSL } from '../gfx/materials.js';
 import { membraneTextures, canvasTex } from '../gfx/textures.js';
 import { Face, faceDecal } from '../gfx/face.js';
 import { makeFur } from '../gfx/fur.js';
+import { neutroGeo, paintedMembrane, makeNucleus, Granules } from '../gfx/neutrophil.js';
 let _plushGeo = null; const plushGeo = () => _plushGeo || (_plushGeo = new THREE.SphereGeometry(1, 56, 40));
 const _q = new THREE.Quaternion(), _w = new THREE.Vector3();
 import { part, partInPlace, firstMesh, has } from '../gfx/assets.js';
@@ -14,7 +15,7 @@ const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _s = new THREE.Matrix4
 
 function armMaterial(color = 0xf4f0ff, sheen = 0xc9b8ff) {
   const M = membraneTextures();
-  const m = new THREE.MeshPhysicalMaterial({ color, map: M.map, normalMap: M.normalMap, normalScale: new THREE.Vector2(0.5, 0.5), roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.15, sheen: 1, sheenColor: new THREE.Color(sheen), transparent: true, opacity: 0.96 });
+  const m = new THREE.MeshPhysicalMaterial({ color, map: paintedMembrane(), normalMap: M.normalMap, normalScale: new THREE.Vector2(0.3, 0.3), roughness: 0.72, clearcoat: 0.1, clearcoatRoughness: 0.6, sheen: 0.8, sheenColor: new THREE.Color(sheen), sheenRoughness: 0.6, envMapIntensity: 0.4, transparent: true, opacity: 0.97 });
   const u = { uP0: { value: new THREE.Vector3() }, uP1: { value: new THREE.Vector3() }, uP2: { value: new THREE.Vector3(1, 0, 0) }, uR0: { value: 0.2 }, uR1: { value: 0.15 }, uThin: { value: 0 }, uFlash: { value: 0 } };
   m.userData.u = u;
   m.onBeforeCompile = (s) => {
@@ -27,7 +28,7 @@ function armMaterial(color = 0xf4f0ff, sheen = 0xc9b8ff) {
         vec3 armN = N*position.y + B*position.z; armPos = A + armN*rad;
         vec3 objectNormal = armN;`)
       .replace('#include <begin_vertex>', 'vec3 transformed = armPos;');
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFlash;').replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.rgb += uFlash;');
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFlash;').replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + PAINT_GLSL).replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.rgb += uFlash;');
   };
   m.customProgramCacheKey = () => 'armmat';
   return m;
@@ -37,7 +38,7 @@ function getArmGeo() {
   if (armGeo) return armGeo;
   const seg = 16, rad = 10, pos = [], uv = [], idx = [];
   for (let i = 0; i <= seg; i++) for (let j = 0; j <= rad; j++) { const t = i / seg, a = (j / rad) * Math.PI * 2; pos.push(t, Math.cos(a), Math.sin(a)); uv.push(t * 2, j / rad); }
-  for (let i = 0; i < seg; i++) for (let j = 0; j < rad; j++) { const a = i * (rad + 1) + j, b = a + rad + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
+  for (let i = 0; i < seg; i++) for (let j = 0; j < rad; j++) { const a = i * (rad + 1) + j, b = a + rad + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
   armGeo = new THREE.BufferGeometry(); armGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); armGeo.setAttribute('normal', new THREE.Float32BufferAttribute(pos, 3)); armGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); armGeo.setIndex(idx);
   return armGeo;
 }
@@ -114,8 +115,8 @@ export class Cape {
 }
 
 export class CellModel {
-  constructor({ R = 0.55, face = {}, color = 0xf7f3ff, sheen = 0xc9b8ff, opacity = 0.9, core = 0.5, arms = true, armR = 0.17, bodyFile = 'wbc_body', bodyName = 'body', nucleus = true, faceR = 1.06, faceSpan = 1.3, wobble = 0.03, handScale = 1, scene, fur } = {}) {
-    const furry = fur ?? (bodyFile === 'wbc_body');
+  constructor({ R = 0.55, face = {}, color = 0xf7f3ff, sheen = 0xc9b8ff, opacity = 0.9, core = 0.5, arms = true, armR = 0.17, bodyFile = 'wbc_body', bodyName = 'body', nucleus = true, faceR = 1.06, faceSpan = 1.55, wobble = 0.03, handScale = 1, scene, fur } = {}) {
+    const furry = fur?.force === true, neutro = !furry && bodyFile === 'wbc_body';
     this.R = R; this.root = new THREE.Group(); this.deform = new THREE.Group(); this.deform.matrixAutoUpdate = false;
     this.look = new THREE.Group(); this.spin = new THREE.Group();
     this.root.add(this.deform); this.deform.add(this.spin); this.spin.add(this.look);
@@ -124,11 +125,13 @@ export class CellModel {
     const sm = firstMesh(src) || src;
     this.mat = furry ? cellMaterial({ color, sheen, opacity: Math.min(1, opacity + 0.04), core: Math.min(1, core + 0.2), wobble, rough: 0.5 }) : cellMaterial({ color, sheen, opacity, core, wobble, map: sm.material?.map ?? undefined, normalMap: sm.material?.normalMap ?? undefined });
     if (furry) { this.mat.map = null; this.mat.normalScale.set(0.25, 0.25); }
+    if (neutro) { this.mat = cellMaterial({ color: 0xfbf7ff, sheen, opacity: Math.min(0.94, opacity), core: Math.max(0.42, core * 0.9), wobble: wobble * 1.3, map: paintedMembrane(), rough: 0.75 }); this.mat.normalScale.set(0.35, 0.35); }
     this.u = this.mat.userData.u;
-    this.body = new THREE.Mesh(furry ? plushGeo() : sm.geometry, this.mat); this.body.castShadow = true; this.body.receiveShadow = true; this.body.renderOrder = 3;
+    this.body = new THREE.Mesh(furry ? plushGeo() : neutro ? neutroGeo() : sm.geometry, this.mat); this.body.castShadow = true; this.body.receiveShadow = true; this.body.renderOrder = 3;
     this.bodyScale.add(this.body);
     if (furry) { const fo = typeof fur === 'object' ? fur : {}; this.fur = makeFur(plushGeo(), this.u, { root: 0xcbbdf0, ...fo }); this.bodyScale.add(this.fur); this.furU = this.fur.material.userData.u; }
-    if (nucleus) {
+    if (nucleus && neutro) { this.nucleus = makeNucleus(); this.nucleus.position.set(0, 0.05, -0.1); this.bodyScale.add(this.nucleus); this.gran = new Granules(64, 0.78); this.bodyScale.add(this.gran.mesh); }
+    else if (nucleus) {
       const n = part(bodyFile, 'nucleus', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 3)));
       n.traverse((o) => { if (o.isMesh) { o.material = cellMaterial({ color: 0xb59cdc, sheen: 0x8a60c0, opacity: 0.85, core: 0.8, wobble: 0.05, map: o.material?.map }); o.renderOrder = 1; o.material.depthWrite = false; } });
       this.nucleus = n; this.bodyScale.add(n);
@@ -173,7 +176,8 @@ export class CellModel {
   // per-frame. state: {vx, vy, aimX, aimY, speed}
   update(dt, st = {}) {
     this.time += dt; this.face.update(dt); this.u.uTime.value += dt;
-    if (this.nucleus) this.nucleus.rotation.y += dt * 0.3;
+    if (this.gran) { this.gran.update(dt, clamp(Math.hypot(st.vx || 0, st.vy || 0) * 0.03, 0, 0.5)); this.nucleus.rotation.set(Math.sin(this.time * 0.7) * 0.15, Math.sin(this.time * 0.5) * 0.25, Math.sin(this.time * 0.9) * 0.1); }
+    else if (this.nucleus) this.nucleus.rotation.y += dt * 0.3;
     // squash & stretch spring
     const sp = Math.hypot(st.vx || 0, st.vy || 0);
     const stretchTarget = 1 + clamp(sp / 18, 0, 0.22);
@@ -229,5 +233,5 @@ export class CellModel {
     });
   }
   setVisible(v) { this.root.visible = v; if (this.cape) this.cape.mesh.visible = v; }
-  dispose() { this.root.parent?.remove(this.root); this.cape?.dispose(); this.fur?.material.dispose(); }
+  dispose() { this.root.parent?.remove(this.root); this.cape?.dispose(); this.fur?.material.dispose(); this.mat.dispose(); this.nucleus?.userData.mat?.dispose(); this.gran?.mesh.material.dispose(); }
 }
