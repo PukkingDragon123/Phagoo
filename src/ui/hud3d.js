@@ -77,7 +77,7 @@ class Bubble {
     this.name = null; this.model = null; this.base = [0, 0]; this.sq = 1; this.sqv = 0; this.t = Math.random() * 10; this.fT = Math.random(); this.r = 1; this.ph = Math.random() * 6;
   }
   setModel(name) {
-    if (name === this.name) return; this.name = name; this.inner.clear(); this.model = null; if (!name) return;
+    if (name === this.name) return; this.name = name; this.inner.clear(); this.model = null; this.wrap = null; if (!name) return;
     const m = buildIconModel(name); if (!m) return; m.frame?.(0); m.root.updateMatrixWorld(true);
     const box = new THREE.Box3(), tb = new THREE.Box3(); m.root.traverse((o) => { if (!o.isMesh || o.isSprite || o.material?.blending === THREE.AdditiveBlending || o.material?.side === THREE.BackSide) return; o.geometry.computeBoundingBox?.(); if (!o.geometry.boundingBox) return; tb.copy(o.geometry.boundingBox).applyMatrix4(o.matrixWorld); box.union(tb); });
     const sph = (box.isEmpty() ? new THREE.Box3().setFromObject(m.root) : box).getBoundingSphere(new THREE.Sphere()); const k = 0.8 / Math.max(0.01, sph.radius);
@@ -94,7 +94,7 @@ class Bubble {
     this.mat.userData.u.uTime.value += dt; this.mu.uTime.value += dt; this.mu.uLevel.value = damp(this.mu.uLevel.value, level, 14, dt);
     const u = this.mat.userData.u; u.uGlow.value = damp(u.uGlow.value, active ? 0.8 : 0, 10, dt); u.uGlowC.value.set(0xfff0a0); u.uTintA.value = damp(u.uTintA.value, dim ? 0.8 : tint, 6, dt); u.uTintC.value.setRGB(0.3, 0.2, 0.32);
     this.num.set(num);
-    if (this.wrap) { this.wrap.rotation.y = -0.25 + Math.sin(this.t * 0.7 + this.ph) * 0.35; this.fT += dt; if (this.fT > (active ? 1 / 12 : 1 / 5)) { this.fT = 0; this.model.frame?.((this.t * 0.35) % 1); } }
+    if (this.wrap) { this.wrap.rotation.y = -0.25 + Math.sin(this.t * 0.7 + this.ph) * 0.35; this.fT += dt; if (this.fT > (active ? 1 / 12 : 1 / 5)) { this.fT = 0; this.model?.frame?.((this.t * 0.35) % 1); } }
   }
 }
 

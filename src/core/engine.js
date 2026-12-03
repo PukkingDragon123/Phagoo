@@ -112,7 +112,7 @@ class Engine {
     pm.dispose();
   }
   setupPost() {
-    const c = (this.composer = new EffectComposer(this.renderer, { multisampling: 0, frameBufferType: THREE.HalfFloatType }));
+    const c = (this.composer = new EffectComposer(this.renderer, { multisampling: 2, frameBufferType: THREE.HalfFloatType }));
     this.renderPass = new RenderPass(this.scene, this.camera);
     c.addPass(this.renderPass);
     this.dof = new DepthOfFieldEffect(this.camera, { worldFocusDistance: 18, worldFocusRange: 7, bokehScale: 1.4, resolutionScale: 0.5 });

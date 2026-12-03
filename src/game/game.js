@@ -78,7 +78,7 @@ export class Game {
     this.populate(room);
     engine.rig.follow = this.player; engine.rig.bounds = def.noBounds ? null : room.bounds; engine.rig.tz = def.camZ ?? 17; engine.rig.lookX = 0; engine.rig.lookY = 0; engine.rig.override = null; engine.snapCamera();
     if (def.music !== undefined && !o.keepMusic) this.music(def.music); if (def.amb !== undefined) this.amb(def.amb);
-    this.hud?.areaTitle(def); if (def.regionName) this.hud?.areaEl?.querySelector('small') && (this.hud.areaEl.querySelector('small').textContent = def.regionName);
+    this.hud?.areaTitle(def);
     const first = !S.flags['seen_' + id]; S.flags['seen_' + id] = true;
     if (!o.instant) this.hud?.transition(false, o.wipe);
     this.triggers = (def.triggers || []).map((t) => ({ ...t, fired: false }));

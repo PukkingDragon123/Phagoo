@@ -15,6 +15,8 @@ const KEYS = ['WASD', 'SHIFT', 'SPACE', 'TAB', 'ESC', 'LEFT CLICK', 'RIGHT CLICK
 export function keyify(t) { return t.replace(/\b(WASD|SHIFT|SPACE|TAB|ESC|LEFT CLICK|RIGHT CLICK|E|R|Q|M)\b/g, '<kbd>$1</kbd>'); }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MEMORIES = {
+  mom_lullaby: { title: 'Mom\'s Lullaby', text: 'Mom hummed to the whole marrow every night. Even the platelets fell asleep.' },
+  dad_soup: { title: 'Dad\'s Glucose Soup', text: 'Dad\'s soup was 90% sugar and 10% love. You always asked for seconds.' },
   mom_hug: { title: 'Mama\'s Hug', text: 'You remember Mama wrapping her whole membrane around you during your first thunderstorm heartbeat. "As long as you can hear the heart," she whispered, "you\'re home."' },
   dad_fish: { title: 'Papa\'s Fishing Trip', text: 'Papa once tried to "fish" a glucose crystal out of a capillary with his mustache. He got stuck for six hours. He called it "a strategic rest."' },
 };
@@ -157,7 +159,7 @@ export class HUD {
   caption(text, dur = 3) { const e = this.capEl; e.textContent = text; e.classList.add('on'); clearTimeout(this._capT); this._capT = setTimeout(() => e.classList.remove('on'), dur * 1000); }
   areaTitle(def) {
     if (!def?.name || def.noTitle) return; const big = !S.flags['seen_' + def.id] || def.id !== this._lastArea; if (def.id === this._lastArea) return; this._lastArea = def.id;
-    const e = this.areaEl; e.className = 'area'; e.innerHTML = `<i class="orn l"></i><div><small>${def.region === 'bloodstream' ? 'THE BLOODSTREAM' : 'CHAPTER I'}</small><b>${def.name}</b></div><i class="orn r"></i>`;
+    const e = this.areaEl; e.className = 'area'; e.innerHTML = `<i class="orn l"></i><div><small>${def.regionName || (def.region === 'bloodstream' ? 'THE BLOODSTREAM' : 'CHAPTER I')}</small><b>${def.name}</b></div><i class="orn r"></i>`;
     clearTimeout(this._areaT); setTimeout(() => { e.classList.add('on'); if (big) this.game.sfx?.('area_title'); }, 700); this._areaT = setTimeout(() => e.classList.remove('on'), 4200);
   }
   chapterCard(title, sub) { const c = this.center; c.className = 'centercard chapter'; c.innerHTML = `<div class="ornline"></div><b>${title}</b><small>${sub || ''}</small><div class="ornline"></div>`; void c.offsetWidth; c.classList.add('on'); this.game.sfx?.('chapter'); clearTimeout(this._cT); this._cT = setTimeout(() => c.classList.remove('on'), 4600); }
