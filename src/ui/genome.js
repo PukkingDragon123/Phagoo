@@ -302,6 +302,7 @@ export class GenomeScreen {
   close() {
     if (!this.phase) return;
     if (this.phase === 'dive') { sfx('ui_close'); return this.finish(); }
+    if (this.phase === 'out') return; // already fading; tick() finishes it
     if (this.phase === 'tree') { this.phase = 'out'; this.pt = 0; this.f0 = this.fader.v; sfx('ui_close'); this.endDrag(true); this.dom.classList.remove('in'); this.dom.classList.add('out'); this.hideTip(); return; }
     this.finish();
   }
@@ -433,7 +434,7 @@ export class GenomeScreen {
       hub.mat = toon(0xffffff, { map: bandTex(part.col), emissive: lin(part.col), ei: 0.1 }); hub.arms = [];
       for (const a of [0.4, -0.4, Math.PI - 0.4, Math.PI + 0.4]) { const m = new THREE.Mesh(G.arm, hub.mat); m.rotation.z = a; hub.pop.add(m); hub.arms.push(m); }
       hub.cenMat = toon('#ffffff', { emissive: lin(part.col), ei: 0.5 }); hub.cen = new THREE.Mesh(G.cen, hub.cenMat); hub.cen.position.z = 0.12; hub.pop.add(hub.cen);
-      hub.pop.rotation.z = -0.25 + (part.i % 2) * 0.5; hub.size = 1.45; hub.hs = 1; hub.kick = 0; hub.lab = new PixLabel(this.lscene); hub.delay = 0.16 + part.i * 0.025; part.hubObj = hub; this.hubs.push(hub);
+      hub.pop.rotation.z = -0.25 + (part.i % 2) * 0.5; hub.size = 1.2; hub.hs = 1; hub.kick = 0; hub.lab = new PixLabel(this.lscene); hub.delay = 0.16 + part.i * 0.025; part.hubObj = hub; this.hubs.push(hub);
       // genes
       for (const nd of part.nodes) {
         const reqs = (nd.n.req || []).map((id) => this.nodes.get(id)).filter(Boolean);
@@ -612,7 +613,7 @@ export class GenomeScreen {
   cardHub(part) {
     if (!part) return this.cardOverview(); const n = part.nodes.length, k = part.nodes.filter((x) => S.nodes?.[x.id]).length;
     const list = part.nodes.slice().sort((a, b) => a.tier - b.tier).map((nd) => { const st = this.nodeState(nd); const tag = st.own ? `<b class="gn-st own" style="--c:${nd.col}">ON</b>` : st.avail ? `<b class="gn-st avail">${st.afford ? 'READY' : 'OPEN'}</b>` : `<b class="gn-st lock"><img src="${sprite('lock', '#fff')}" alt=""></b>`; return `<li><button class="gn-grow${st.own ? ' own' : st.avail ? ' avail' : ' lock'}" data-act="node" data-id="${nd.id}" style="--c:${nd.col}"><img src="${iconURL(nd.icon, 40)}" alt=""><span><b>${esc(nd.n.name)}</b><small>TIER ${ROMAN[nd.tier]} · ${esc(nd.n.desc)}</small></span>${tag}</button></li>`; }).join('');
-    return `${this.head(part.P.icon, part.col, `CHROMOSOME ${part.i + 1} · ${k}/${n} EXPRESSED`, part.P.name)}
+    return `${this.head(part.P.icon, part.col, `CHROMOSOME ${part.i + 1}`, part.P.name)}
       <div class="gn-big"><div class="gn-bar" style="--c:${part.col}"><i style="width:${n ? (k / n) * 100 : 0}%"></i></div><span>${k}/${n}</span></div>
       <p class="gn-desc">${esc(part.P.desc)}</p><h5>GENES</h5><ul class="gn-genes">${list}</ul>`;
   }
@@ -698,7 +699,7 @@ export class GenomeScreen {
   onDockDown(e) {
     if (e.button !== 0 || this.phase !== 'tree') return; const chip = e.target.closest('.gn-chip'), slot = e.target.closest('.gn-slot[data-slot]'); let id = null, from = null;
     if (chip) id = chip.dataset.mut; else if (slot && !slot.classList.contains('locked')) { id = S.equipped?.[slot.dataset.slot]?.[+slot.dataset.i] || null; from = { kind: slot.dataset.slot, i: +slot.dataset.i }; }
-    if (!slot && !chip) return; e.preventDefault();
+    if (!slot && !chip) return; // no preventDefault: it would swallow the mousemoves that drive the game's pixel cursor
     const dd = (this.dd = { id, from, x: e.clientX, y: e.clientY, moved: false, el: chip || slot });
     const mv = (ev) => { if (this.dd !== dd) return; const dx = ev.clientX - dd.x, dy = ev.clientY - dd.y; if (!dd.moved && id && Math.hypot(dx, dy) > 6) { dd.moved = true; this.startDrag(dd); } if (dd.moved) { this.ghost.style.transform = `translate(${ev.clientX - 24}px,${ev.clientY - 24}px)`; const over = document.elementFromPoint(ev.clientX, ev.clientY)?.closest('.gn-slot[data-slot]'); this.dock.querySelectorAll('.gn-slot.hot').forEach((s) => s !== over && s.classList.remove('hot')); if (over?.classList.contains('ok')) over.classList.add('hot'); } };
     const upf = (ev) => { removeEventListener('pointermove', mv); removeEventListener('pointerup', upf); removeEventListener('pointercancel', upf); if (this.dd !== dd) return; this.dd = null;
@@ -886,7 +887,7 @@ export class GenomeScreen {
       const n = h.n ?? h.part.nodes.length, k = h.k ?? 0, done = n && k >= n, nm = shortName(h.part.P.name).toUpperCase();
       h.lab.set(`${nm}|${k}/${n}`, () => pixLabel([{ t: nm, s: fs, c: '#ffffff' }, { t: done ? 'COMPLETE' : `${k}/${n}`, s: fs, c: done ? '#ffe14a' : h.part.col }]));
       const th = h.part.th, c = Math.cos(th), sn = Math.sin(th), a = this.toBuf(V3(c * this.Rdial, sn * this.Rdial, 0)), w = h.lab.w, hh = h.lab.h; mw = Math.max(mw, w); mh = Math.max(mh, hh);
-      boxes.push({ lab: h.lab, x: a.x - w / 2 + c * (w / 2), y: a.y - hh / 2 + sn * (hh / 2), w, h: hh, op: clamp((it - 0.75 - h.part.i * 0.03) / 0.2) * (this.hover?.kind === 'hub' && this.hover.pk === h.part.pk ? 0 : 1) });
+      boxes.push({ lab: h.lab, x: a.x - w / 2 + c * (w / 2), y: a.y - hh / 2 + sn * (hh / 2), w, h: hh, op: clamp((it - 0.75 - h.part.i * 0.03) / 0.2) });
     }
     for (let pass = 0; pass < 4; pass++) for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j], ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) + 2, oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) + 1; if (ox <= 0 || oy <= 0) continue;
@@ -897,16 +898,20 @@ export class GenomeScreen {
     if (Math.abs(mw - (this.labMax?.w || 0)) > 1 || Math.abs(mh - (this.labMax?.h || 0)) > 1) { this.labMax = { w: mw, h: mh }; this.measure(); }
     // core label
     this.coreLab.set(`PH|${S.level}`, () => pixLabel([{ t: 'PHAGOO', s: fs, c: '#ffffff' }, { t: `LV ${S.level || 1}`, s: fs, c: '#ffe14a' }]));
-    const cs = this.toBuf(V3(0, -1.5, 0.4)); this.coreLab.at(cs.x - this.coreLab.w / 2, cs.y - this.coreLab.h, clamp((it - 0.2) / 0.2));
+    const cs = this.toBuf(V3(0, -1.5, 0.4)), near = this.pxR(V3(), 1) / (this.pix || 2) > 26; if (near && this.hover?.kind !== 'core') this.coreLab.at(cs.x - this.coreLab.w / 2, cs.y - this.coreLab.h, clamp((it - 0.2) / 0.2)); else this.coreLab.hide();
     // hover label: name + state above the thing
     const h = this.hover;
-    if (h && h.kind !== 'core') {
-      let name, sub, col, pos, r;
+    if (h) {
+      let name, sub, col, pos, r, out = null;
       if (h.kind === 'node') { const nd = h.nd, st = this.nodeState(nd); name = nd.n.name; sub = st.own ? 'EXPRESSED' : st.avail ? (st.afford ? 'READY - CLICK' : 'NEED RESOURCES') : 'LOCKED'; col = st.own ? nd.col : st.avail ? (st.afford ? '#ffe14a' : '#ffffff') : '#9a94a8'; pos = nd.pos; r = NODE_R * nd.pop.scale.x + 0.12; }
-      else if (h.kind === 'hub') { const p = h.h.part; name = p.P.name; sub = `CHROMOSOME ${p.i + 1} - ${h.h.k ?? 0}/${h.h.n ?? p.nodes.length}`; col = p.col; pos = h.h.pos; r = 1.45; }
+      else if (h.kind === 'hub') { const p = h.h.part; name = p.P.name; sub = `${h.h.k ?? 0}/${h.h.n ?? p.nodes.length} GENES`; col = p.col; pos = h.h.pos; r = 1.35; out = p.th; }
+      else if (h.kind === 'core') { let tot = 0, got = 0; for (const nd of this.nodes.values()) { tot++; if (S.nodes?.[nd.id]) got++; } name = 'PHAGOO'; sub = `LV ${S.level || 1} - ${got}/${tot} GENES`; col = '#ffe14a'; pos = V3(); r = 1.45; }
       else { const d = MUTATIONS[h.id]; name = d.name; sub = `${d.type.toUpperCase()} - LV ${lvOf(h.id)}${h.p.eq ? ' - ON' : ''}`; col = h.p.col; pos = h.p.g.position; r = 0.45; }
       this.hovLab.set(`${name}|${sub}|${col}`, () => pixLabel([{ t: name.toUpperCase(), s: fs, c: '#ffffff' }, { t: sub, s: fs, c: col }]));
-      const s = this.toBuf(V3(pos.x, pos.y + r, pos.z + 0.4)); let x = s.x - this.hovLab.w / 2, y = s.y + 2; x = clamp(x, 2, this.bw - this.hovLab.w - 2); y = Math.min(y, this.bh - this.hovLab.h - 2); this.hovLab.at(x, y, 1); this.hovBox = { x, y, w: this.hovLab.w, h: this.hovLab.h };
+      const W = this.hovLab.w, Hh = this.hovLab.h; let x, y;
+      if (out != null) { const c = Math.cos(out), sn = Math.sin(out), a = this.toBuf(V3(pos.x + c * r, pos.y + sn * r, pos.z + 0.4)); x = a.x - W / 2 + (c * W) / 2; y = a.y - Hh / 2 + (sn * Hh) / 2; } // hubs: push the label outward, away from the core
+      else { const a = this.toBuf(V3(pos.x, pos.y + r, pos.z + 0.4)); x = a.x - W / 2; y = a.y + 2; }
+      x = clamp(x, 2, this.bw - W - 2); y = clamp(y, 2, this.bh - Hh - 2); this.hovLab.at(x, y, 1); this.hovBox = { x, y, w: this.hovLab.w, h: this.hovLab.h };
     } else { this.hovLab.hide(); this.hovBox = null; }
   }
   tickDom(dt) {

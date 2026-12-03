@@ -263,3 +263,7 @@
   .gn-dock { padding: 16px 12px; }
 }
 @media (max-height: 640px) { .genome { --dh: 112px; } .gn-title h1 { font-size: 32px; } }
+
+/* the game's pixel cursor: hard yellow edge over anything clickable, nudged while grabbing */
+.cursor.gn-hot svg { filter: drop-shadow(2px 0 0 #ffe14a) drop-shadow(0 2px 0 #ffe14a); }
+.cursor.gn-grab svg { transform: translate(2px, 2px); filter: drop-shadow(2px 0 0 #ffe14a) drop-shadow(0 2px 0 #ffe14a); }
