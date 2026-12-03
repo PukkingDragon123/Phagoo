@@ -49,7 +49,7 @@ function nucleusTex() {
 
 // purple horseshoe nucleus: three lumpy lobes joined by thin chromatin bridges
 export function makeNucleus() {
-  const grp = new THREE.Group(), mat = cellMaterial({ color: 0xc8a8ee, sheen: 0xb48ae6, opacity: 0.95, core: 0.85, wobble: 0.04, map: nucleusTex(), rough: 0.8 });
+  const grp = new THREE.Group(), mat = cellMaterial({ color: 0xc8a8ee, sheen: 0xb48ae6, opacity: 0.7, core: 0.6, wobble: 0.04, map: nucleusTex(), rough: 0.8 });
   mat.depthWrite = false; mat.normalScale.set(0.3, 0.3);
   const lobeGeo = (() => { const g = new THREE.IcosahedronGeometry(1, 4), p = g.attributes.position, v = new THREE.Vector3(); for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); v.multiplyScalar(1 + noise3(v.x * 2.2, v.y * 2.2, v.z * 2.2) * 0.12); p.setXYZ(i, v.x, v.y, v.z); } g.computeVertexNormals(); return g; })();
   const pts = [[-0.34, -0.16, 0.24], [0, 0.22, 0.28], [0.34, -0.14, 0.22]];
@@ -59,13 +59,13 @@ export function makeNucleus() {
 }
 
 // cytoplasmic granules: instanced specks that drift in slow curls
-const GRAN_COLS = [0x9a62d8, 0xb07ae6, 0xf07fb8, 0xff9cc8, 0xc6d860, 0xe6d070];
+const GRAN_COLS = [0x9a62d8, 0xb07ae6, 0xc890d8, 0xe0a0c8];
 export class Granules {
   constructor(n = 70, radius = 0.8) {
-    const geo = new THREE.IcosahedronGeometry(0.03, 1), mat = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0, emissive: 0x2a1030, emissiveIntensity: 0.4 });
+    const geo = new THREE.IcosahedronGeometry(0.03, 1), mat = new THREE.MeshStandardMaterial({ roughness: 0.75, metalness: 0, emissive: 0x2a1030, emissiveIntensity: 0.15 });
     this.mesh = new THREE.InstancedMesh(geo, mat, n); this.mesh.renderOrder = 1; this.mesh.frustumCulled = false; this.r = radius;
     const c = new THREE.Color(); this.g = [];
-    for (let i = 0; i < n; i++) { const d = new THREE.Vector3(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1); if (d.lengthSq() > 1) d.normalize(); d.multiplyScalar(radius * Math.cbrt(Math.random())); if (d.z > 0.22) d.z = -d.z * 0.8; this.g.push({ p: d, s: 0.6 + Math.random() * 0.9, ph: Math.random() * 10 }); this.mesh.setColorAt(i, c.set(GRAN_COLS[i % GRAN_COLS.length])); }
+    for (let i = 0; i < n; i++) { const d = new THREE.Vector3(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random() * 2 - 1); if (d.lengthSq() > 1) d.normalize(); d.multiplyScalar(radius * Math.cbrt(Math.random())); if (d.z > -0.05) d.z = -Math.abs(d.z) - 0.05; this.g.push({ p: d, s: 0.6 + Math.random() * 0.9, ph: Math.random() * 10 }); this.mesh.setColorAt(i, c.set(GRAN_COLS[i % GRAN_COLS.length])); }
     this.t = 0; this.d = new THREE.Object3D(); this.update(0);
   }
   update(dt, stir = 0) {
@@ -73,8 +73,9 @@ export class Granules {
     for (let i = 0; i < this.g.length; i++) {
       const q = this.g[i], p = q.p, k = 0.18 + stir;
       p.x += noise3(p.y * 2 + t * 0.3, p.z * 2, q.ph) * dt * k; p.y += noise3(p.z * 2, p.x * 2 + t * 0.3, q.ph + 5) * dt * k; p.z += noise3(p.x * 2, p.y * 2, q.ph + t * 0.3 + 9) * dt * k;
-      const l = p.length(); if (l > R) p.multiplyScalar(R / l); if (p.z > 0.22) p.z = 0.22;
-      D.position.copy(p); D.scale.setScalar(q.s * (1 + Math.sin(t * 2 + q.ph) * 0.1)); D.rotation.set(q.ph + t, q.ph, 0); D.updateMatrix(); this.mesh.setMatrixAt(i, D.matrix);
+      const l = p.length(); if (l > R) p.multiplyScalar(R / l); if (p.z > -0.05) p.z = -0.05;
+      const fy = p.y - 0.05, fr = Math.hypot(p.x, fy); if (fr < 0.5) { const k2 = 0.5 / (fr || 1e-3); p.x *= k2; p.y = 0.05 + fy * k2; } // keep clear of the face
+      D.position.copy(p); D.scale.setScalar(q.s * 0.8 * (1 + Math.sin(t * 2 + q.ph) * 0.1)); D.rotation.set(q.ph + t, q.ph, 0); D.updateMatrix(); this.mesh.setMatrixAt(i, D.matrix);
     }
     this.mesh.instanceMatrix.needsUpdate = true;
   }

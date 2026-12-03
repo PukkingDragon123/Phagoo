@@ -60,7 +60,7 @@ export class UI {
     const logo = h('div', 'logo'); logo.appendChild(h('h1', '', [...'PHAGOO'].map((c, i) => `<span style="--i:${i}">${c}</span>`).join(''))); logo.appendChild(h('small', '', 'A tiny immune odyssey')); logo.appendChild(h('i', 'crest')); el.appendChild(logo);
     const list = h('nav', 'tmenu'); el.appendChild(list); const items = [];
     const add = (label, fn, sub) => { const b = h('button', 'titem', `<i class="fl l"></i><span>${label}</span><i class="fl r"></i>${sub ? `<small>${sub}</small>` : ''}`); b.onmouseenter = () => sel(items.indexOf(b)); b.onclick = () => { sfx('ui_click'); fn(); }; list.appendChild(b); items.push(b); };
-    if (hasSave()) { const d = JSON.parse(localStorage.getItem('phagoo_save_v1')); add('Continue', () => this.startGame(true), `${ROOMS[d.room]?.name || 'Bloodstream'} · Lv ${d.level}`); }
+    if (hasSave()) { let d = {}; try { d = JSON.parse(localStorage.getItem('phagoo_save_v1')) || {}; } catch {} add('Continue', () => this.startGame(true), `${ROOMS[d.room]?.name || 'Bloodstream'} · Lv ${d.level}`); }
     add(hasSave() ? 'New Game' : 'Start Game', () => (hasSave() ? this.confirm('Start a new game? Your current save will be overwritten.', () => this.startGame(false)) : this.startGame(false)));
     add('Settings', () => this.settings()); add('Trophies', () => this.trophies()); add('Credits', () => this.credits());
     el.appendChild(h('footer', '', '<span>Best with headphones</span><span>v1.0 · Chapter I</span>'));

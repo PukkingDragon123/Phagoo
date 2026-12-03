@@ -4,7 +4,7 @@ import { input } from './core/input.js';
 import { loadAssets } from './gfx/assets.js';
 import { buildIcons, ICONS, getIcon } from './ui/icons3d.js';
 import { UI } from './ui/menus.js';
-import { PaperLoader } from './ui/paperLoader.js';
+import { LoadScene } from './ui/loadScene.js';
 import { HUD } from './ui/hud.js';
 import { ClinicScreen } from './ui/clinic.js';
 import { MapView } from './ui/mapview.js';
@@ -35,12 +35,12 @@ ui.onStart = async (cont) => {
 };
 
 (async () => {
-  const L = new PaperLoader(document.body); try { audio.init?.(); } catch {}
+  const L = new LoadScene(); try { audio.init?.(); } catch {}
   const unlockAudio = () => { try { audio.init(); } catch {} removeEventListener('pointerdown', unlockAudio); removeEventListener('keydown', unlockAudio); };
   addEventListener('pointerdown', unlockAudio); addEventListener('keydown', unlockAudio);
   await loadAssets((p) => L.set(p * 0.6));
   await buildIcons((p) => L.set(0.6 + p * 0.4));
   window.__ready = true; window.__icons = { ICONS, getIcon };
-  if (qp.has('skip')) { try { audio.init(); } catch {} L.dispose(); if (qp.get('room')) { ui.titleEl = document.createElement('div'); ui.menuScene = { dispose() {}, push: 0, dive: 0 }; await ui.onStart(qp.has('cont')); } else ui.mainMenu(); return; }
-  L.set(1); ui.mainMenu(); await L.done();
+  if (qp.has('skip')) { try { audio.init(); } catch {} L.kill(); if (qp.get('room')) { ui.titleEl = document.createElement('div'); ui.menuScene = { dispose() {}, push: 0, dive: 0 }; await ui.onStart(qp.has('cont')); } else ui.mainMenu(); return; }
+  L.set(1); await L.done(); ui.mainMenu(); L.reveal();
 })();

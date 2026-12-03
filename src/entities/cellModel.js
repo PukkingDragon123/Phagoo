@@ -15,7 +15,7 @@ const _m = new THREE.Matrix4(), _r = new THREE.Matrix4(), _s = new THREE.Matrix4
 
 function armMaterial(color = 0xf4f0ff, sheen = 0xc9b8ff) {
   const M = membraneTextures();
-  const m = new THREE.MeshPhysicalMaterial({ color, map: paintedMembrane(), normalMap: M.normalMap, normalScale: new THREE.Vector2(0.3, 0.3), roughness: 0.72, clearcoat: 0.1, clearcoatRoughness: 0.6, sheen: 0.8, sheenColor: new THREE.Color(sheen), sheenRoughness: 0.6, envMapIntensity: 0.4, transparent: true, opacity: 0.97 });
+  const m = new THREE.MeshPhysicalMaterial({ color, map: paintedMembrane(), normalMap: M.normalMap, normalScale: new THREE.Vector2(0.2, 0.2), roughness: 0.78, clearcoat: 0.05, clearcoatRoughness: 0.7, sheen: 0.7, sheenColor: new THREE.Color(sheen), sheenRoughness: 0.6, envMapIntensity: 0.35 });
   const u = { uP0: { value: new THREE.Vector3() }, uP1: { value: new THREE.Vector3() }, uP2: { value: new THREE.Vector3(1, 0, 0) }, uR0: { value: 0.2 }, uR1: { value: 0.15 }, uThin: { value: 0 }, uFlash: { value: 0 } };
   m.userData.u = u;
   m.onBeforeCompile = (s) => {
@@ -24,7 +24,7 @@ function armMaterial(color = 0xf4f0ff, sheen = 0xc9b8ff) {
       .replace('#include <beginnormal_vertex>', `float t = position.x; vec3 A = mix(mix(uP0,uP1,t), mix(uP1,uP2,t), t);
         vec3 T = 2.0*(1.0-t)*(uP1-uP0) + 2.0*t*(uP2-uP1); T = length(T) < 1e-4 ? vec3(1.0,0.0,0.0) : normalize(T);
         vec3 N = normalize(vec3(-T.y, T.x, 0.0) + vec3(0.0,0.0,1e-4)); vec3 B = normalize(cross(T, N));
-        float rad = mix(uR0,uR1,t) * (1.0 - uThin*sin(3.14159*t)) * (1.0 + 0.06*sin(t*30.0));
+        float rad = mix(uR0, uR1, smoothstep(0.0, 0.85, t)) * (1.0 - uThin*0.5*sin(3.14159*t));
         vec3 armN = N*position.y + B*position.z; armPos = A + armN*rad;
         vec3 objectNormal = armN;`)
       .replace('#include <begin_vertex>', 'vec3 transformed = armPos;');
@@ -33,7 +33,8 @@ function armMaterial(color = 0xf4f0ff, sheen = 0xc9b8ff) {
   m.customProgramCacheKey = () => 'armmat';
   return m;
 }
-let armGeo = null;
+let armGeo = null, _nub = null;
+const nubGeo = () => _nub || (_nub = new THREE.SphereGeometry(1, 24, 18));
 function getArmGeo() {
   if (armGeo) return armGeo;
   const seg = 16, rad = 10, pos = [], uv = [], idx = [];
@@ -48,10 +49,10 @@ export class StretchArm {
     this.mat = armMaterial(color, sheen); this.u = this.mat.userData.u;
     this.mesh = new THREE.Mesh(getArmGeo(), this.mat); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.renderOrder = 4;
     this.u.uR0.value = r0; this.u.uR1.value = r1; this.side = side;
-    this.hand = part('hand', 'hand', () => new THREE.Mesh(new THREE.SphereGeometry(0.2, 12, 10), new THREE.MeshStandardMaterial({ color: 0xffffff })));
-    this.hand.traverse((o) => { if (o.isMesh) { o.material = upgradeMaterial(o.material, { color: color ?? 0xffffff, rough: 0.3, sheen: sheen ?? 0xc9b8ff }); o.castShadow = true; o.renderOrder = 5; } });
+    // simple rounded nub hand (pseudopod tip) in the same painted membrane as the arm
+    this.hand = new THREE.Mesh(nubGeo(), fleshMaterial({ color: color ?? 0xfbf7ff, sheen: sheen ?? 0xc9b8ff, map: paintedMembrane(), rough: 0.78, wobble: 0.012 })); this.hand.scale.set(0.12, 0.1, 0.1); this.hand.castShadow = true; this.hand.renderOrder = 5;
     this.handScale = handScale; this.handPivot = new THREE.Group(); this.handPivot.add(this.hand);
-    this.hold = new THREE.Group(); this.handPivot.add(this.hold); this.hold.position.set(0.2, 0.05, 0.1);
+    this.hold = new THREE.Group(); this.handPivot.add(this.hold); this.hold.position.set(0.14, 0.04, 0.08);
     parent.add(this.mesh, this.handPivot);
     this.p0 = new THREE.Vector3(); this.p1 = new THREE.Vector3(); this.p2 = new THREE.Vector3(); this.vis = true; this.grow = 1;
   }
@@ -130,7 +131,7 @@ export class CellModel {
     this.body = new THREE.Mesh(furry ? plushGeo() : neutro ? neutroGeo() : sm.geometry, this.mat); this.body.castShadow = true; this.body.receiveShadow = true; this.body.renderOrder = 3;
     this.bodyScale.add(this.body);
     if (furry) { const fo = typeof fur === 'object' ? fur : {}; this.fur = makeFur(plushGeo(), this.u, { root: 0xcbbdf0, ...fo }); this.bodyScale.add(this.fur); this.furU = this.fur.material.userData.u; }
-    if (nucleus && neutro) { this.nucleus = makeNucleus(); this.nucleus.position.set(0.04, -0.3, -0.3); this.nucleus.scale.setScalar(0.85); this.bodyScale.add(this.nucleus); this.gran = new Granules(64, 0.78); this.bodyScale.add(this.gran.mesh); }
+    if (nucleus && neutro) { this.nucleus = makeNucleus(); this.nucleus.position.set(0.02, -0.56, -0.34); this.nucleus.scale.setScalar(0.62); this.bodyScale.add(this.nucleus); this.gran = new Granules(30, 0.78); this.bodyScale.add(this.gran.mesh); }
     else if (nucleus) {
       const n = part(bodyFile, 'nucleus', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 3)));
       n.traverse((o) => { if (o.isMesh) { o.material = cellMaterial({ color: 0xb59cdc, sheen: 0x8a60c0, opacity: 0.85, core: 0.8, wobble: 0.05, map: o.material?.map }); o.renderOrder = 1; o.material.depthWrite = false; } });
@@ -140,7 +141,7 @@ export class CellModel {
     this.face = new Face(face);
     this.faceMesh = faceDecal(this.face, faceR, faceSpan); this.bodyScale.add(this.faceMesh);
     this.arms = [];
-    if (arms) for (const s of [-1, 1]) this.arms.push(new StretchArm(this.root, { color, sheen, r0: armR * R / 0.55, r1: armR * 0.75 * R / 0.55, handScale: handScale * R / 0.55, side: s }));
+    if (arms) for (const s of [-1, 1]) this.arms.push(new StretchArm(this.root, { color, sheen, r0: armR * 0.42 * R / 0.55, r1: armR * 0.36 * R / 0.55, handScale: handScale * R / 0.55, side: s }));
     // animation state
     this.sq = 1; this.sqv = 0; this.sqAng = 0; this.yaw = 0; this.pitch = 0; this.bob = Math.random() * 10; this.spinA = 0;
     this.armState = [0, 0].map(() => ({ ext: 0, ang: 0, target: null, thin: 0, wave: 0 }));
@@ -214,12 +215,12 @@ export class CellModel {
     const R = this.R, t = this.time;
     this.arms.forEach((arm, i) => {
       const s = i === 0 ? -1 : 1, A = this.armState[i], ctl = st.arms?.[i];
-      const sh = new THREE.Vector3(s * R * 0.7, -R * 0.05, R * 0.15);
+      const sh = new THREE.Vector3(s * R * 0.8, -R * 0.12, R * 0.05);
       let tx, ty, tz = R * 0.35;
       if (ctl) { tx = ctl.x; ty = ctl.y; tz = ctl.z ?? tz; A.thin = damp(A.thin, ctl.thin ?? 0, 20, dt); }
       else {
         const wave = A.wave > 0 ? Math.sin(t * 14) * 0.35 * R : 0; A.wave = Math.max(0, A.wave - dt);
-        tx = s * R * (1.25 + Math.sin(t * 2.1 + i) * 0.08) + (st.vx || 0) * -0.03; ty = -R * 0.35 + Math.sin(t * 2.4 + i * 1.7) * 0.12 * R + (A.wave > 0 ? R * 0.9 + wave : 0) - (st.vy || 0) * 0.02;
+        tx = s * R * (1.68 + Math.sin(t * 2.1 + i) * 0.06) + (st.vx || 0) * -0.03; ty = -R * 0.55 + Math.sin(t * 2.4 + i * 1.7) * 0.1 * R + (A.wave > 0 ? R * 0.9 + wave : 0) - (st.vy || 0) * 0.02;
         A.thin = damp(A.thin, 0, 10, dt);
       }
       if (!A.p) A.p = new THREE.Vector3(tx, ty, tz), A.v = new THREE.Vector3();
@@ -228,7 +229,7 @@ export class CellModel {
       const k = ctl?.stiff ?? 220, d = ctl?.damp ?? 16;
       A.v.x += ((tx - A.p.x) * k - A.v.x * d) * dt; A.v.y += ((ty - A.p.y) * k - A.v.y * d) * dt; A.v.z += ((tz - A.p.z) * k - A.v.z * d) * dt;
       A.p.addScaledVector(A.v, dt);
-      const mid = sh.clone().lerp(A.p, 0.5); mid.y -= 0.12 * R * (1 - A.thin); mid.x += -A.v.y * 0.004; mid.y += A.v.x * 0.004;
+      const mid = sh.clone().lerp(A.p, 0.5); mid.y -= 0.2 * R * (1 - A.thin); mid.x += -A.v.y * 0.004; mid.y += A.v.x * 0.004;
       arm.set(sh, mid, A.p, A.thin);
     });
   }

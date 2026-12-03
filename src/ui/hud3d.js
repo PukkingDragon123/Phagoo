@@ -34,8 +34,8 @@ class Label {
   set(text, force) {
     if (text === this.text && !force) return; this.text = text; const g = this.g, W = this.c.width, H = this.c.height, o = this.o; g.clearRect(0, 0, W, H); if (text === '' || text == null) { this.tex.needsUpdate = true; return; }
     g.font = `${o.size}px Chewy, 'Comic Sans MS', cursive`; g.textAlign = 'center'; g.textBaseline = 'middle'; const tw = g.measureText(text).width;
-    if (o.tag) { const pw = Math.min(W - 16, tw + o.size * 0.8), ph = Math.min(H - 16, o.size * 1.25), x = (W - pw) / 2, y = (H - ph) / 2; g.fillStyle = 'rgba(40,0,14,0.3)'; rr(g, x + 5, y + 7, pw, ph, 14); g.fill(); g.fillStyle = '#fffaf0'; rr(g, x - 5, y - 5, pw + 10, ph + 10, 18); g.fill(); g.fillStyle = o.tagCol; rr(g, x, y, pw, ph, 13); g.fill(); g.lineWidth = 4; g.strokeStyle = INK; g.stroke(); g.fillStyle = o.txtCol; g.fillText(text, W / 2, H / 2 + 3); }
-    else { g.lineJoin = 'round'; g.lineWidth = o.size * 0.22; g.strokeStyle = INK; g.strokeText(text, W / 2, H / 2 + 3); g.fillStyle = o.col; g.fillText(text, W / 2, H / 2 + 3); }
+    if (o.tag) { const pw = Math.min(W - 16, tw + o.size * 0.8), ph = Math.min(H - 16, o.size * 1.25), x = (W - pw) / 2, y = (H - ph) / 2; g.fillStyle = '#fff'; rr(g, x, y, pw, ph, 13); g.fill(); g.lineWidth = 5; g.strokeStyle = '#000'; g.stroke(); g.fillStyle = '#111'; g.fillText(text, W / 2, H / 2 + 3); }
+    else { g.lineJoin = 'round'; g.lineWidth = o.size * 0.2; g.strokeStyle = '#000'; g.strokeText(text, W / 2, H / 2 + 3); g.fillStyle = '#fff'; g.fillText(text, W / 2, H / 2 + 3); }
     this.tex.needsUpdate = true;
   }
   size(h) { this.sprite.scale.set(h * this.aspect, h, 1); }
@@ -105,7 +105,7 @@ export class Hud3D {
     this.beads = []; const bg = new THREE.SphereGeometry(0.085, 14, 10); const BC = [0x9a62d8, 0xf07fb8, 0xc6d860, 0xe6c050, 0x6ec3ff];
     for (let i = 0; i < 10; i++) { const b = new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ color: BC[i % 5], roughness: 0.6, emissive: BC[i % 5], emissiveIntensity: 0 })); addOutline(b, 0.03); m.root.add(b); this.beads.push(b); }
     const cube = part('glucose_block', 'glucose_block', () => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xfff6e0 }))); cube.scale.setScalar(0.2); this.cube = new THREE.Group(); this.cube.add(cube); { const ms = []; cube.traverse((o) => o.isMesh && ms.push(o)); ms.forEach((o) => addOutline(o, 0.06)); } m.arms[1]?.hold.add(this.cube); this.cube.position.set(0.05, 0.15, 0.1);
-    this.lv = new Label({ w: 256, h: 128, size: 58, tagCol: '#ffd84a' }); sc.add(this.lv.sprite);
+    this.lv = new Label({ w: 256, h: 128, size: 58 }); sc.add(this.lv.sprite);
     this.glu = new Label({ w: 320, h: 128, size: 76, tag: false, col: '#fffaf0' }); sc.add(this.glu.sprite);
     this.stom = []; this.gluShown = S.glucose; this.lastHp = 1; this.hit = 0; this.toss = 0; this.wave = 0; this.dark = 0;
     // ability + base cells
