@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 export const MODEL_FILES = ['wbc_body', 'hand', 'heli_hat', 'lollipop', 'rbc', 'staph', 'rod', 'spirochete', 'crab', 'cancer', 'muscle', 'fire_helmet', 'nurse',
-  'boss_plaque', 'glucose_block', 'fat_deposit', 'platelet', 'membrane_barrier', 'hammer', 'needle', 'punching_bag', 'dumbbell', 'biofilm', 'puff', 'magnifying_glass', 'clinic_room'];
+  'boss_plaque', 'glucose_block', 'fat_deposit', 'platelet', 'membrane_barrier', 'hammer', 'needle', 'punching_bag', 'dumbbell', 'biofilm', 'puff'];
 const store = {};
 const base = (import.meta.env?.BASE_URL ?? './') + 'models/';
 

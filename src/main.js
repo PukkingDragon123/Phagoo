@@ -6,7 +6,7 @@ import { buildIcons, ICONS, getIcon } from './ui/icons3d.js';
 import { UI } from './ui/menus.js';
 import { LoadScene } from './ui/loadScene.js';
 import { HUD } from './ui/hud.js';
-import { ClinicScreen } from './ui/clinic.js';
+import { GenomeScreen } from './ui/genome.js';
 import { MapView } from './ui/mapview.js';
 import { Game } from './game/game.js';
 import { installAbilities } from './game/abilities.js';
@@ -20,7 +20,7 @@ engine.onLate(() => input.endFrame());
 engine.start(); window.__engine = engine;
 
 const ui = new UI(root);
-const upg = new ClinicScreen(ui), map = new MapView(ui);
+const upg = new GenomeScreen(ui), map = new MapView(ui);
 ui.upgrade = () => upg.toggle(); ui.map = () => map.toggle();
 const qp = new URLSearchParams(location.search);
 

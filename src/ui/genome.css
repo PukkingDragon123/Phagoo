@@ -46,7 +46,7 @@
 .gn-tag kbd { margin: 0 !important; height: 28px; display: inline-grid; place-items: center; }
 
 /* ---------------------------------------------------------------- info card */
-.gn-card { position: absolute; right: var(--g); top: var(--ct); width: var(--cw); max-height: calc(100% - var(--ct) - var(--dh) - var(--g) - 36px); display: flex; flex-direction: column; }
+.gn-card { position: absolute; right: var(--g); top: var(--ct); width: var(--cw); max-height: calc(100% - var(--ct) - var(--dh) - var(--g) - 48px); display: flex; flex-direction: column; }
 .gn-cbody { overflow-y: auto; overflow-x: hidden; padding: 20px 20px 20px; scrollbar-width: thin; scrollbar-color: #111 #ece8f2; overscroll-behavior: contain; }
 .gn-cbody::-webkit-scrollbar { width: 12px; } .gn-cbody::-webkit-scrollbar-track { background: #ece8f2; } .gn-cbody::-webkit-scrollbar-thumb { background: #111; border: 4px solid #ece8f2; }
 .gn-card.pop { animation: gn-pop .2s steps(3) both; }
