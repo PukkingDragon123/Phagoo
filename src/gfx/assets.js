@@ -9,7 +9,10 @@ const base = (import.meta.env?.BASE_URL ?? './') + 'models/';
 
 export async function loadAssets(onProgress) {
   const loader = new GLTFLoader(); let done = 0;
-  await Promise.all(MODEL_FILES.map((f) => loader.loadAsync(base + f + '.glb').then((g) => { store[f] = g.scene; }).catch(() => { store[f] = null; }).finally(() => onProgress?.(++done / MODEL_FILES.length))));
+  // VITE_MODEL_EXT=.txt builds ship each .glb as base64 text (for hosts that only serve web types)
+  const ext = import.meta.env?.VITE_MODEL_EXT || '.glb';
+  const get = (f) => ext === '.glb' ? loader.loadAsync(base + f + '.glb') : fetch(base + f + ext).then((r) => { if (!r.ok) throw new Error(r.status); return r.text(); }).then((t) => { const b = atob(t.trim()), u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return loader.parseAsync(u.buffer, base); });
+  await Promise.all(MODEL_FILES.map((f) => get(f).then((g) => { store[f] = g.scene; }).catch(() => { store[f] = null; }).finally(() => onProgress?.(++done / MODEL_FILES.length))));
   for (const k in store) if (store[k]) store[k].traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; const m = o.material; if (m?.map) { m.map.anisotropy = 4; } } });
 }
 // Get a clone of a named object (mesh or group) from a file. Fallback: procedural stand-in.
