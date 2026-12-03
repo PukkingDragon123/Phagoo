@@ -8,6 +8,8 @@ import { Face, faceDecal } from '../gfx/face.js';
 import { particles } from '../gfx/particles.js';
 import { engine } from '../core/engine.js';
 import { clamp, damp, rand, TAU, angDiff, pick } from '../core/math.js';
+import { shockwave } from '../gfx/fx.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 const TINT = { glow: 0xfff2a0, rotten: 0x3a2a30 };
 function prep(o, opts = {}) {
@@ -16,6 +18,31 @@ function prep(o, opts = {}) {
   return us;
 }
 function addFace(group, R, opt, z = 1.0) { const f = new Face({ size: 128, ...opt }); const m = faceDecal(f, R * z, 1.2); group.add(m); return f; }
+const std = (color) => new THREE.MeshStandardMaterial({ color });
+// procedural chapter II germs (no GLB): spiky pollen spore, spider-legged phage, helical pylori, dust mite
+function sporeGeo() { const parts = [new THREE.IcosahedronGeometry(0.46, 1)]; const n = 34, cone = new THREE.ConeGeometry(0.075, 0.3, 6).toNonIndexed(); for (let i = 0; i < n; i++) { const y = 1 - (i / (n - 1)) * 2, r = Math.sqrt(1 - y * y), a = i * 2.39996, d = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r); const c = cone.clone(); c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d)); c.translate(d.x * 0.5, d.y * 0.5, d.z * 0.5); parts.push(c); } const g = mergeGeometries(parts.map((p) => { p.deleteAttribute('uv'); return p; })); g.computeVertexNormals(); return g; }
+function phageModel() {
+  const g = new THREE.Group(), head = new THREE.Mesh(new THREE.IcosahedronGeometry(0.42, 0), std(0xcdbbe8)); head.position.y = 0.32; g.add(head);
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.12, 0.08, 8), std(0xe8dcf8)); collar.position.y = 0.0; g.add(collar);
+  const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.42, 8), std(0xb8a8dc)); tail.position.y = -0.24; g.add(tail);
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.05, 6), std(0xe8dcf8)); plate.position.y = -0.46; g.add(plate);
+  const legs = []; for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU + 0.3, piv = new THREE.Group(); piv.position.set(Math.cos(a) * 0.14, -0.46, Math.sin(a) * 0.14); piv.rotation.y = -a; const up = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.42, 5), std(0xd8ccf0)); up.position.set(0.18, 0.06, 0); up.rotation.z = -1.0; piv.add(up); const lo = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.012, 0.4, 5), std(0xd8ccf0)); lo.position.set(0.4, -0.08, 0); lo.rotation.z = 0.5; piv.add(lo); g.add(piv); legs.push(piv); }
+  return { g, head, legs };
+}
+function pyloriModel() {
+  const g = new THREE.Group(), pts = []; for (let i = 0; i <= 40; i++) { const t = i / 40, a = t * TAU * 1.4; pts.push(new THREE.Vector3((t - 0.5) * 1.4, Math.cos(a) * 0.15, Math.sin(a) * 0.15)); }
+  const body = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 60, 0.21, 12), std(0xbcc47a)); g.add(body);
+  for (const p of [pts[0], pts[40]]) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.21, 10, 7), std(0xbcc47a)); c.position.copy(p); g.add(c); }
+  return { g, body, tail: pts[0] };
+}
+function miteModel() {
+  const g = new THREE.Group(), body = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 7), std(0xd6c4a2)); body.scale.set(1.2, 0.82, 0.9); g.add(body);
+  for (let i = 0; i < 3; i++) { const pl = new THREE.Mesh(new THREE.SphereGeometry(0.62, 10, 7), std(0xbba27c)); pl.scale.set(0.55, 0.28, 0.85); pl.position.set(-0.45 + i * 0.42, 0.62 - Math.abs(i - 1) * 0.06, 0); pl.rotation.z = 0.25 - i * 0.25; g.add(pl); }
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.4, 10, 7), std(0xc8b08c)); head.position.set(1.0, -0.05, 0); g.add(head);
+  for (const s of [-1, 1]) { const m = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.36, 6), std(0x8a6a48)); m.position.set(1.36, -0.15, s * 0.14); m.rotation.z = -1.9; g.add(m); }
+  const legs = []; for (let i = 0; i < 8; i++) { const side = i < 4 ? 1 : -1, k = i % 4, piv = new THREE.Group(); piv.position.set(-0.6 + k * 0.42, -0.45, side * 0.4); const up = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.05, 0.55, 6), std(0xc0a884)); up.position.set(0, -0.2, side * 0.12); up.rotation.x = side * 0.5; piv.add(up); const lo = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.025, 0.5, 6), std(0xa88e6a)); lo.position.set((k - 1.5) * 0.08, -0.6, side * 0.26); piv.add(lo); g.add(piv); legs.push(piv); }
+  return { g, body, legs };
+}
 
 export class Enemy extends Entity {
   constructor(game, type, x, y, o = {}) {
@@ -33,14 +60,14 @@ export class Enemy extends Entity {
   build() {
     const T = this.type, R = this.r;
     if (T === 'staph' || T === 'dummy') {
-      const m = part('staph', 'staph', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 2))); m.scale.setScalar(R / 0.62); this.us = prep(m, { color: T === 'dummy' ? 0xffe8c8 : undefined }); this.model.add(m); this.body = m;
+      const m = part('staph', 'staph', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 1))); m.scale.setScalar(R / 0.62); this.us = prep(m, { color: T === 'dummy' ? 0xffe8c8 : undefined }); this.model.add(m); this.body = m;
       this.face = addFace(this.model, R, { eyeSize: 0.9, ink: '#2a1206' }, 1.02); this.face.set(T === 'dummy' ? 'sleepy' : 'angry');
     } else if (T === 'strep') {
       this.segs = []; const n = 6;
-      for (let i = 0; i < n; i++) { const m = part('staph', 'coccus', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 2))); const s = (i === 0 ? 1.25 : 1 - i * 0.07) * R / 0.35; m.scale.setScalar(s); this.us.push(...prep(m, { color: 0xc8f0a0 })); this.segs.push({ m, x: this.x - i * R * 1.5, y: this.y }); (i === 0 ? this.model : this.game.scene).add(m); }
+      for (let i = 0; i < n; i++) { const m = part('staph', 'coccus', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.35, 1))); const s = (i === 0 ? 1.25 : 1 - i * 0.07) * R / 0.35; m.scale.setScalar(s); this.us.push(...prep(m, { color: 0xc8f0a0 })); this.segs.push({ m, x: this.x - i * R * 1.5, y: this.y }); (i === 0 ? this.model : this.game.scene).add(m); }
       this.face = addFace(this.segs[0].m, 0.36, { eyeSize: 0.8, ink: '#102a06' }, 1.0); this.face.set('evil'); this.trail = [];
     } else if (T === 'ecoli' || T === 'toxin') {
-      const m = part('rod', 'rod', () => new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.2, 6, 12).rotateZ(Math.PI / 2))); const s = R / 0.6; m.scale.setScalar(s);
+      const m = part('rod', 'rod', () => new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 1.2, 2, 6).rotateZ(Math.PI / 2))); const s = R / 0.6; m.scale.setScalar(s);
       this.us = prep(m, { color: T === 'toxin' ? 0x8fe36b : 0xe8c890, emissive: T === 'toxin' ? 0x3aff40 : undefined, ei: 0.4 }); this.model.add(m); this.body = m;
       this.face = addFace(this.model, 0.46 * s, { eyeSize: 0.8, ink: T === 'toxin' ? '#0a2a06' : '#2a1606' }, 1.05); this.face.set(T === 'toxin' ? 'smug' : 'evil');
       this.flag = []; for (let i = 0; i < 9; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.07 * s * (1 - i * 0.07), 6, 5), fleshMaterial({ color: 0xffe6b0 })); this.model.add(b); this.flag.push(b); }
@@ -50,15 +77,28 @@ export class Enemy extends Entity {
     } else if (T === 'crab') {
       const g = new THREE.Group(); this.parts = {};
       for (const n of ['carapace', 'claw_L', 'claw_R', 'pincer_L', 'pincer_R', 'leg_L1', 'leg_L2', 'leg_L3', 'leg_R1', 'leg_R2', 'leg_R3', 'eyestalk_L', 'eyestalk_R']) { const p = partInPlace('crab', n); if (p) { this.parts[n] = p; g.add(p); } }
-      if (!this.parts.carapace) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.9, 16, 10), new THREE.MeshStandardMaterial({ color: 0x402040 })); c.scale.y = 0.6; g.add(c); this.parts.carapace = c; }
+      if (!this.parts.carapace) { const c = new THREE.Mesh(new THREE.SphereGeometry(0.9, 10, 7), new THREE.MeshStandardMaterial({ color: 0x402040 })); c.scale.y = 0.6; g.add(c); this.parts.carapace = c; }
       // pincers are children of claws in the source? re-parent if separate
       for (const s of ['L', 'R']) { const pc = this.parts['pincer_' + s], cl = this.parts['claw_' + s]; if (pc && cl && pc.parent !== cl) cl.attach(pc); }
       g.scale.setScalar(R / 0.95 * 0.95); this.us = prep(g, { emissive: 0xff2aa0, ei: 1.6, sheen: 0xff80d0 }); this.model.add(g); this.body = g; this.guard = true;
     } else if (T === 'biofilm') {
-      const m = part('biofilm', 'biofilm', () => new THREE.Mesh(new THREE.SphereGeometry(1.2, 16, 10, 0, TAU, 0, Math.PI / 2))); m.scale.setScalar(R / 1.25); this.us = prep(m, { wobble: 0.05 }); this.model.add(m); this.body = m; this.flowK = 0; this.mass = 999; this.spawned = [];
+      const m = part('biofilm', 'biofilm', () => new THREE.Mesh(new THREE.SphereGeometry(1.2, 10, 7, 0, TAU, 0, Math.PI / 2))); m.scale.setScalar(R / 1.25); this.us = prep(m, { wobble: 0.05 }); this.model.add(m); this.body = m; this.flowK = 0; this.mass = 999; this.spawned = [];
       this.face = addFace(this.model, R * 0.7, { eyeSize: 1.2, ink: '#0a2a10' }, 1.0); this.face.set('evil'); this.model.children[this.model.children.length - 1].position.y = R * 0.35;
+    } else if (T === 'spore') {
+      const m = new THREE.Mesh(sporeGeo(), std(0xe6cf92)); m.scale.setScalar(R / 0.55); this.us = prep(m, { wobble: 0.03, sheen: 0xfff0c8 }); this.model.add(m); this.body = m; this.flowK = 1.1; this.drag = 2;
+      this.face = addFace(this.model, R * 0.86, { eyeSize: 0.8, ink: '#2a1a06' }, 1.0); this.face.set('sleepy');
+    } else if (T === 'virus') {
+      const v = phageModel(); v.g.scale.setScalar(R / 0.5); this.us = prep(v.g, { wobble: 0.01, sheen: 0xe8d8ff }); this.model.add(v.g); this.body = v.g; this.legs = v.legs;
+      this.face = addFace(v.head, 0.42, { eyeSize: 0.75, ink: '#1a0a2a' }, 1.0); this.face.set('evil');
+    } else if (T === 'pylori') {
+      const p = pyloriModel(); const s = R / 0.55; p.g.scale.setScalar(s); this.us = prep(p.g, { wobble: 0.02, sheen: 0xf0ffc0 }); this.model.add(p.g); this.body = p.g;
+      this.face = addFace(this.model, 0.36 * s, { eyeSize: 0.75, ink: '#1a2206' }, 1.05); this.face.set('smug');
+      this.flag = []; for (let j = 0; j < 3; j++) for (let i = 0; i < 7; i++) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.06 * s * (1 - i * 0.08), 6, 5), fleshMaterial({ color: 0xf0f0c0 })); b.userData.j = j; b.userData.i = i; this.model.add(b); this.flag.push(b); }
+    } else if (T === 'mite') {
+      const mm = miteModel(); mm.g.scale.setScalar(R / 1.1); this.us = prep(mm.g, { wobble: 0.015, sheen: 0xfff0d8 }); this.model.add(mm.g); this.body = mm.g; this.legs = mm.legs; this.mass = 8;
+      this.face = addFace(this.model, R * 0.92, { eyeSize: 1.1, ink: '#2a1606', brows: true, browThick: 1.3 }, 1.0); this.face.set('evil');
     } else if (T === 'shadow') {
-      const m = part('cancer', 'cancer', () => new THREE.Mesh(new THREE.IcosahedronGeometry(4, 3), new THREE.MeshStandardMaterial({ color: 0x200818 }))); m.scale.setScalar(R / 4); this.us = prep(m, { emissive: 0xff1a80, ei: 1.8, wobble: 0.06, sheen: 0x8a2060 }); this.model.add(m); this.body = m;
+      const m = part('cancer', 'cancer', () => new THREE.Mesh(new THREE.IcosahedronGeometry(4, 1), new THREE.MeshStandardMaterial({ color: 0x200818 }))); m.scale.setScalar(R / 4); this.us = prep(m, { emissive: 0xff1a80, ei: 1.8, wobble: 0.06, sheen: 0x8a2060 }); this.model.add(m); this.body = m;
       this.tendrils = []; for (let i = 1; i <= 6; i++) { const t = partInPlace('cancer', 'tendril_' + i); if (t) { t.traverse((c) => { if (c.isMesh) c.material = upgradeMaterial(c.material, { emissive: 0xff1a80, ei: 1.2, wobble: 0.08 }); }); t.position.multiplyScalar(R / 4); t.scale.setScalar(R / 4); this.model.add(t); this.tendrils.push(t); } }
       this.face = addFace(this.model, R * 0.98, { eyeSize: 1.4, ink: '#000000', brows: true }, 1.0); this.face.set('evil');
       this.light = new THREE.PointLight(0xff2080, 12, 9, 2); this.light.position.set(0, 0, 2); this.model.add(this.light);
@@ -82,9 +122,10 @@ export class Enemy extends Entity {
     } else if (this.stunT <= 0 && !this.game.cutscene) this.think(dt, dx, dy, d, sees);
     if (this.variant === 'glow' && Math.random() < dt * 5) particles.spawn('sparkle', { x: this.x + rand(-1, 1) * this.r, y: this.y + rand(-1, 1) * this.r, z: 1, life: 0.5, size: 0.3, add: true, color: 0xfff0a0 });
     if (this.variant === 'rotten' && Math.random() < dt * 3) particles.spawn('smoke', { x: this.x + rand(-0.5, 0.5) * this.r, y: this.y + this.r * 0.6, vy: 0.6, life: 1, size: 0.4, color: 0x403040, alpha: 0.7 });
-    this.physics(dt);
-    // contact damage
-    if (P && !P.dead && this.dmg > 0 && !this.weakened && this.stunT <= 0 && d < this.r + P.r * 0.9 && this.type !== 'biofilm') P.takeHit({ dmg: this.dmg, kx: dx / d, ky: dy / d, knock: 9, from: [this.x, this.y] }, this);
+    if (!this.latch) this.physics(dt); else this.ride(dt);
+    if (this.poisonT > 0) this.venomTick(dt);
+    // contact damage (phages latch on instead of bumping)
+    if (P && !P.dead && this.dmg > 0 && !this.weakened && this.stunT <= 0 && d < this.r + P.r * 0.9 && this.type !== 'biofilm' && !this.latch) { if (this.type === 'virus') this.latchOn(P); else P.takeHit({ dmg: this.dmg, kx: dx / d, ky: dy / d, knock: 9, from: [this.x, this.y] }, this); }
     this.face?.update(dt);
     this.animate(dt, dx, dy, d);
     this.sync();
@@ -133,6 +174,44 @@ export class Enemy extends Entity {
         if (this.state === 'snapwind' && this.t > this.snapAt) { this.state = 'snap'; this.snapEnd = this.t + 0.35; this.push(nx * 12, ny * 12); this.game.sfx('crab_snap'); const P = this.game.player; if (P && this.dist(P) < this.r + P.r + 1.3) P.takeHit({ dmg: this.dmg * 1.3, kx: nx, ky: ny, knock: 14, from: [this.x, this.y] }, this); }
       } else wander(); return;
     }
+    if (T === 'spore') {
+      if (this.state === 'inflate') { this.vx *= 0.9; this.vy *= 0.9; this.hitSq = -0.12 - (1 - (this.puffAt - this.t) / 0.7) * 0.25; if (this.t > this.puffAt) this.puff(); return; }
+      if (this.aggro) { steer(nx + Math.sin(this.t * 1.7) * 0.4, ny + Math.cos(this.t * 1.3) * 0.4, sp, 1.2); this.face.set('evil'); if (d < 2.6 && this.atkCd <= 0) { this.state = 'inflate'; this.puffAt = this.t + 0.7; this.game.sfx('enemy_alert', { pitch: 1.6, vol: 0.6 }); particles.spawn('exclaim', { x: this.x, y: this.y + this.r + 0.5, life: 0.5, size: 0.6 }); } }
+      else { this.face.set('sleepy'); steer(Math.cos(this.t * 0.4 + this.id) * 0.5 + (this.home[0] - this.x) * 0.04, Math.sin(this.t * 0.5 + this.id) * 0.4 + (this.home[1] - this.y) * 0.04, sp * 0.5, 1); }
+      return;
+    }
+    if (T === 'virus') {
+      if (this.latch) return;
+      if (this.aggro) {
+        if (this.state === 'hop') { if (this.t > this.hopEnd) this.state = 'idle'; }
+        else { steer(nx * 0.4, ny * 0.4 + 0.15, sp * 0.5, 2); if (this.atkCd <= 0 && d < 7.5) { this.state = 'hop'; this.hopEnd = this.t + 0.5; this.atkCd = 1.3 + rand(0, 0.6); this.vx = nx * sp * 3.4; this.vy = ny * sp * 3.4; this.hitSq = 0.3; this.game.sfx('dash', { pitch: 1.8, vol: 0.5 }); } }
+      } else wander();
+      return;
+    }
+    if (T === 'pylori') {
+      const acid = this.game.acidY != null && this.y < this.game.acidY, spd = sp * (acid ? 1.45 : 1);
+      if (this.aggro) {
+        if (this.state === 'screw') { if (this.t > this.screwEnd) { this.state = 'circle'; this.atkCd = 1.8 + rand(0, 0.8); } }
+        else if (this.state === 'wind') { this.vx *= 0.85; this.vy *= 0.85; if (this.t > this.windEnd) { this.state = 'screw'; this.screwEnd = this.t + 0.5; this.vx = nx * spd * 3; this.vy = ny * spd * 3; this.game.sfx('dash', { pitch: 0.9 }); } }
+        else { const a = Math.atan2(dy, dx) + 1.4; steer(Math.cos(a) * 0.7 + nx * (d > 4.5 ? 0.8 : -0.4), Math.sin(a) * 0.7 + ny * (d > 4.5 ? 0.8 : -0.4), spd * 0.8);
+          if (this.atkCd <= 0) { if (Math.random() < 0.5 && d < 8) { this.state = 'wind'; this.windEnd = this.t + 0.45; this.game.sfx('enemy_alert', { pitch: 1.1 }); particles.spawn('exclaim', { x: this.x, y: this.y + this.r + 0.5, life: 0.45, size: 0.6 }); } else { this.atkCd = 1.7 + rand(0, 0.6); this.game.spawnProjectile(this, this.x + nx * this.r, this.y + ny * this.r, nx * 8, ny * 8, { dmg: this.dmg * 0.7, poison: 1.2, kind: 'acid', r: 0.28 }); this.game.sfx('poison_spit', { pitch: 1.2 }); this.hitSq = 0.3; } } }
+      } else wander();
+      return;
+    }
+    if (T === 'mite') {
+      this.facing = Math.sign(dx) || this.facing;
+      if (this.state === 'charge') { if (this.t > this.chEnd) { this.state = 'chase'; this.atkCd = 1.3; } return; }
+      if (this.state === 'cwind') { this.vx *= 0.85; this.vy *= 0.85; this.hitSq = -0.15; if (this.t > this.cwEnd) { this.state = 'charge'; this.chEnd = this.t + 0.55; this.vx = this.cdir[0] * sp * 4.4; this.vy = this.cdir[1] * sp * 4.4; this.game.sfx('dash', { pitch: 0.55 }); engine.shake(0.2); } return; }
+      if (this.state === 'swind') { this.vx *= 0.8; this.vy *= 0.8; this.hitSq = -0.3; if (this.t > this.swEnd) this.stomp(); return; }
+      if (!this.aggro) { wander(); return; }
+      steer(nx, ny, sp * (d > 4 ? 1 : 0.5), 2.5);
+      this.layT = (this.layT ?? 4) - dt; if (this.layT <= 0) { this.layT = 7.5; this.layEggs(); }
+      if (this.atkCd <= 0) {
+        if (d < 3.4) { this.state = 'swind'; this.swEnd = this.t + 0.55; this.game.sfx('enemy_alert', { pitch: 0.5 }); particles.spawn('exclaim', { x: this.x, y: this.y + this.r + 0.6, life: 0.5, size: 0.8 }); }
+        else if (d < 12) { this.state = 'cwind'; this.cdir = [nx, ny]; this.cwEnd = this.t + 0.65; this.game.sfx('roar', { pitch: 1.6, vol: 0.5 }); particles.spawn('exclaim', { x: this.x, y: this.y + this.r + 0.6, life: 0.6, size: 0.8 }); }
+      }
+      return;
+    }
     if (T === 'biofilm') {
       this.vx = this.vy = 0;
       if (this.aggro && this.atkCd <= 0) {
@@ -173,11 +252,20 @@ export class Enemy extends Entity {
       for (const s of ['L', 'R']) { const c = P['claw_' + s], p = P['pincer_' + s]; if (c) c.rotation.z = (s === 'L' ? 1 : -1) * snap * 0.5; if (p) p.rotation.z = (s === 'L' ? 1 : -1) * (this.state === 'snapwind' ? 0.6 : Math.abs(Math.sin(t * 6)) * 0.3); }
       for (const s of ['L', 'R']) { const e = P['eyestalk_' + s]; if (e) e.rotation.z = Math.sin(t * 2 + (s === 'L' ? 0 : 1)) * 0.2; }
     }
+    if (T === 'spore' && this.body) { this.body.rotation.z += dt * 0.5; this.body.rotation.x += dt * 0.3; if (this.state === 'inflate') { const k = 1 + (1 - Math.max(0, this.puffAt - this.t) / 0.7) * 0.45; this.model.scale.multiplyScalar(k); } }
+    if (T === 'virus' && this.legs) { const hop = this.state === 'hop' || this.latch; this.legs.forEach((l, i) => (l.rotation.z = hop ? -0.5 : Math.sin(t * 10 + i * 1.7) * 0.25)); this.model.rotation.z = this.latch ? Math.atan2(this.latch[1], this.latch[0]) + Math.PI / 2 : Math.sin(t * 2) * 0.1; }
+    if (T === 'pylori') {
+      const sp = Math.hypot(this.vx, this.vy), ang = sp > 0.5 ? Math.atan2(this.vy, this.vx) : (this.ang ?? 0); this.ang = ang;
+      const face = Math.cos(ang) >= 0 ? 1 : -1; this.model.rotation.z = face > 0 ? ang : ang - Math.PI; this.model.scale.x *= face; if (this.body) this.body.rotation.x += dt * (this.state === 'screw' ? 26 : 5);
+      const s = this.r / 0.55; this.flag.forEach((b) => { const i = b.userData.i, j = b.userData.j; b.position.set(-0.85 * s - i * 0.13 * s, (j - 1) * 0.12 * s + Math.sin(t * 16 - i * 0.9 + j * 2) * 0.06 * s * (1 + i * 0.3), (j - 1) * 0.05); });
+    }
+    if (T === 'mite' && this.legs) { const walk = Math.min(1, Math.hypot(this.vx, this.vy) / 2 + 0.25); this.model.scale.x *= this.facing; this.legs.forEach((l, i) => (l.rotation.z = Math.sin(t * 13 * walk + i * 1.6) * 0.4)); if (this.state === 'cwind') this.model.rotation.z = Math.sin(t * 40) * 0.05; }
     if (T === 'shadow' && this.tendrils) this.tendrils.forEach((tt, i) => { tt.rotation.z = Math.sin(t * 1.5 + i) * 0.3; tt.rotation.x = Math.cos(t * 1.1 + i) * 0.2; });
     if (this.weakened) this.model.rotation.z = Math.sin(t * 8) * 0.15;
   }
   takeHit(h, src) {
     if (!this.alive || this.grabbed) return false;
+    if (this.latch) this.unlatch(true);
     if (this.invuln) { this.push((h.kx ?? 0) * 2, (h.ky ?? 0) * 2); if (h.type !== 'poison') { this.game.floatText(this.x, this.y + this.r + 0.3, pick(['*CLANK*', 'No effect!', 'It\'s too strong!']), '#ff7ab0'); this.game.sfx('shield_block', { pitch: 0.5 }); } return false; }
     // crab frontal guard
     if (this.guard && h.type === 'punch' && !h.guardBreak && h.from) {
@@ -198,7 +286,45 @@ export class Enemy extends Entity {
     } else if (this.hp <= this.weakAt && !this.weakened && this.def.digest && !this.o.noWeak) this.makeWeak();
     return true;
   }
-  makeWeak() { this.weakened = true; this.weakT = 7; this.game.sfx('stun'); this.game.onWeak?.(this); }
+  makeWeak() { this.weakened = true; this.weakT = 7 * (1 + (this.game.player?.st?.weakT || 0)); if (this.latch) this.unlatch(); this.game.sfx('stun'); this.game.onWeak?.(this); }
+  // poison on germs only bites with the Venom Granules node (and acid hazards call this too)
+  venomTick(dt, extra = 0) {
+    this.poisonT = Math.max(0, (this.poisonT || 0) - dt); const v = (this.game.player?.st?.venom || 0) + extra; if (Math.random() < dt * 5) particles.spawn('poison', { x: this.x + rand(-0.5, 0.5) * this.r, y: this.y + this.r * 0.8, vy: 0.8, life: 0.5, size: 0.28 });
+    if (!v || this.invuln || this.weakened) return; this.venomAcc = (this.venomAcc || 0) + v * dt; if (this.venomAcc < 3) return;
+    const n = Math.floor(this.venomAcc); this.venomAcc -= n; this.hp = Math.max(1, this.hp - n); for (const u of this.us) u.uFlash.value = Math.max(u.uFlash.value, 0.35); this.game.damageNumber(this.x, this.y + this.r, n);
+    if (this.hp <= this.weakAt && this.def.digest && !this.o.noWeak) this.makeWeak();
+  }
+  // ---- chapter II specials ----
+  puff() {
+    this.state = 'idle'; this.atkCd = 3.2; this.hitSq = 0.6; this.face?.set('laugh', 0.6); this.game.sfx('toxin_cloud', { pitch: 1.3 }); this.game.sfx('splash', { pitch: 1.4, vol: 0.5 });
+    particles.burst('smoke', this.x, this.y, 18, { speed: [2, 6], life: 1.3, size: 0.8, size1: 2, color: 0xd8c488, alpha: 0.6 });
+    const P = this.game.player; if (P && !P.dead && this.dist(P) < 2.7 + P.r) { P.takeHit({ dmg: this.dmg, kx: P.x - this.x, ky: P.y - this.y, knock: 6, poison: 1.5, from: [this.x, this.y] }, this); P.slowT = Math.max(P.slowT || 0, 1.5); }
+  }
+  latchOn(P) {
+    if (P.iframes > 0 || P.dashT > 0 || P.shield?.up) return; const l = Math.hypot(this.x - P.x, this.y - P.y) || 1;
+    this.latch = [(this.x - P.x) / l, (this.y - P.y) / l]; this.latchT = 5; this.drainT = 0.4; this.solid = false; this.state = 'latch'; this.face?.set('laugh');
+    this.game.sfx('membrane_tear', { pitch: 1.6, vol: 0.6 }); this.game.floatText(P.x, P.y + 1.3, 'LATCHED! Spin to shake it off!', '#e0c8ff');
+    if (!this.game._latchHint) { this.game._latchHint = true; this.game.hud?.hint('A virus is draining you! Hold & release SPACE to SPIN it off!', 5); }
+  }
+  ride(dt) {
+    const P = this.game.player; if (!P || P.dead) return this.unlatch();
+    const k = P.R + this.r * 0.55; this.x = P.x + this.latch[0] * k; this.y = P.y + this.latch[1] * k; this.vx = P.vx; this.vy = P.vy; P.slowT = Math.max(P.slowT || 0, 0.25);
+    this.drainT -= dt; if (this.drainT <= 0 && !this.game.cutscene) { this.drainT = 0.6; P.hp = Math.max(1, P.hp - this.dmg * 0.5); P.lastHitT = 0; P.model.flash = 0.5; particles.burst('splat', this.x, this.y, 3, { speed: [1, 3], life: 0.4, size: 0.3, color: 0xe0c8ff }); this.game.sfx('engulf_mash', { pitch: 1.7, vol: 0.4 }); }
+    this.latchT -= dt; if (this.latchT <= 0 || (P.spinning && P.spinC > 0.35) || P.dashT > 0) this.unlatch(true);
+  }
+  unlatch(knock) {
+    const L = this.latch; if (!L) return; this.latch = null; this.solid = true; this.state = 'idle'; this.stunT = 0.8; this.atkCd = 1.6;
+    if (knock) { this.vx = L[0] * 12; this.vy = L[1] * 12; this.game.floatText(this.x, this.y + this.r + 0.3, 'Shaken off!', '#e0c8ff'); }
+  }
+  stomp() {
+    this.state = 'chase'; this.atkCd = 1.5; this.hitSq = 0.6; const R = 3.4; engine.shake(0.5); this.game.sfx('boss_slam', { pitch: 1.3, vol: 0.7 }); shockwave(this.game.scene, this.x, this.y, 0.5, R, 0.45, 0xffe0b0);
+    particles.burst('smoke', this.x, this.y - this.r * 0.6, 14, { speed: [3, 8], life: 0.8, size: 0.9, size1: 1.8, color: 0xc8b090, alpha: 0.6 }); this.game.blastRBC(this.x, this.y, R, 60);
+    const P = this.game.player; if (P && !P.dead && this.dist(P) < R + P.r) P.takeHit({ dmg: this.dmg * 1.1, kx: P.x - this.x, ky: P.y - this.y + 0.5, knock: 16, from: [this.x, this.y] }, this);
+  }
+  layEggs() {
+    const kids = (this.kids ||= []).filter((e) => e.alive); this.kids = kids; if (kids.length >= 4) return; this.hitSq = 0.45; this.face?.set('smug', 0.8); this.game.sfx('splash', { pitch: 0.8 });
+    for (let i = 0; i < 2; i++) { const e = this.game.spawnEnemy('spore', this.x - this.facing * this.r, this.y + (i ? 0.6 : -0.6), { hpMul: 0.7, scale: 0.8, sight: 20 }); e.aggro = true; e.push(-this.facing * 6, (i ? 1 : -1) * 4); this.kids.push(e); }
+  }
   die() {
     if (!this.alive) return;
     this.game.sfx('enemy_die'); engine.shake(0.15);
@@ -216,18 +342,19 @@ export class Enemy extends Entity {
 export class Projectile extends Entity {
   constructor(game, owner, x, y, vx, vy, o = {}) {
     super(game, x, y, o.r ?? 0.3); this.owner = owner; this.team = owner.team; this.vx = vx; this.vy = vy; this.o = o; this.life = o.life ?? 3; this.drag = o.drag ?? 0.4; this.flowK = 0.3; this.solid = false; this.pushable = false;
-    const col = { toxin: 0x8cff5a, slime: 0xa0ff90, poison: 0x8cff5a, boss: 0xd8c040 }[o.kind] ?? 0xffffff;
-    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(this.r, 2), fleshMaterial({ color: col, emissive: col, wobble: 0.08 })); m.material.emissiveIntensity = 0.8; m.material.userData.u.uGlow.value = 0.6; m.material.userData.u.uGlowC.value.set(col);
+    const col = { toxin: 0x8cff5a, slime: 0xa0ff90, poison: 0x8cff5a, boss: 0xd8c040, acid: 0xd0d050, tar: 0x4a4044, phage: 0xcdbbe8, shard: 0xfff0d0 }[o.kind] ?? 0xffffff;
+    const m = new THREE.Mesh(new THREE.IcosahedronGeometry(this.r, 1), fleshMaterial({ color: col, emissive: col, wobble: 0.08 })); m.material.emissiveIntensity = 0.8; m.material.userData.u.uGlow.value = 0.6; m.material.userData.u.uGlowC.value.set(col);
     this.mesh = m; this.obj.add(m); game.scene.add(this.obj); this.col = col; this.sync();
   }
   update(dt) {
     this.life -= dt; this.mesh.material.userData.u.uTime.value += dt * 3; this.mesh.rotation.z += dt * 5;
+    if (this.o.homing) { let best = null, bd = 11; for (const e of this.game.entities) if (e.alive && e.team === 'enemy' && !e.invuln && !e.grabbed && !e.weakened) { const dd = Math.hypot(e.x - this.x, e.y - this.y); if (dd < bd) { bd = dd; best = e; } } if (best) { const sp = Math.max(9, Math.hypot(this.vx, this.vy)), k = Math.min(1, dt * 7); this.vx += ((best.x - this.x) / bd * sp - this.vx) * k; this.vy += ((best.y - this.y) / bd * sp - this.vy) * k; } }
     if (Math.random() < dt * 30) particles.spawn(this.o.kind === 'slime' ? 'bubble' : 'poison', { x: this.x, y: this.y, z: 0.2, life: 0.35, size: this.r * 0.9, size1: 0.05, color: this.col });
     this.physics(dt);
     if (this.onWall || this.life <= 0) return this.pop();
     const hits = this.game.attack(this, { x: this.x, y: this.y, r: this.r }, { id: this.id, dmg: this.o.dmg ?? 8, kx: this.vx, ky: this.vy, knock: 5, poison: this.o.poison, type: this.o.kind === 'poison' ? 'poison' : 'proj', stun: 0.1, from: [this.x - this.vx, this.y - this.vy] }, true);
-    if (hits.length) return this.pop();
+    if (hits.length) { if (this.o.slow) for (const h of hits) if (h.e === this.game.player) h.e.slowT = Math.max(h.e.slowT || 0, this.o.slow); return this.pop(); }
     this.sync();
   }
-  pop() { particles.burst(this.o.kind === 'slime' ? 'bubble' : 'poison', this.x, this.y, 8, { speed: [1, 4], life: 0.4, size: 0.35, color: this.col }); this.game.sfx('poison_hit', { vol: 0.5 }); this.o.onPop?.(this); this.game.removeEntity(this); }
+  pop() { particles.burst(this.o.kind === 'slime' || this.o.kind === 'phage' || this.o.kind === 'shard' ? 'bubble' : this.o.kind === 'tar' ? 'smoke' : 'poison', this.x, this.y, 8, { speed: [1, 4], life: 0.4, size: 0.35, color: this.col }); this.game.sfx('poison_hit', { vol: 0.5 }); this.o.onPop?.(this); this.game.removeEntity(this); }
 }

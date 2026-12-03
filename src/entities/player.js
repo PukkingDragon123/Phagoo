@@ -26,7 +26,7 @@ export class Player extends Entity {
     this.spinC = 0; this.spinning = false; this.spinCd = 0; this.spinFx = 0; this.dashT = 0;
     this.engulf = null; this.stomach = []; this.stun = 0; this.poison = 0; this.bulkT = 0; this.drillT = 0; this.cycloneT = 0;
     this.cds = {}; this.hurtT = 0; this.dead = false; this.lastHitT = 99; this.speedMul = 1; this.talkTarget = null; this.forceMove = null;
-    this.shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 28, 16, 0, TAU, 0, 0.75), cellMaterial({ color: 0xe8f6ff, sheen: 0x9fd8ff, opacity: 0.7, core: 0.35, wobble: 0.02 }));
+    this.shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7, 0, TAU, 0, 0.75), cellMaterial({ color: 0xe8f6ff, sheen: 0x9fd8ff, opacity: 0.7, core: 0.35, wobble: 0.02 }));
     this.shieldMesh.material.side = THREE.DoubleSide; this.shieldMesh.renderOrder = 7; this.shieldMesh.visible = false; this.model.root.add(this.shieldMesh);
     this.shieldMesh.material.userData.u.uGlowC.value.set(0x7fd4ff);
     this.applySize();

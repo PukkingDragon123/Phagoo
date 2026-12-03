@@ -18,7 +18,7 @@ export function shockwave(scene, x, y, r0 = 0.5, r1 = 4, life = 0.45, color = 0x
   return m;
 }
 export function glowBall(scene, x, y, z, r, color, life = 0.3) {
-  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+  const m = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7), new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
   m.position.set(x, y, z); m.scale.setScalar(r); scene.add(m); live.push({ m, t: 0, life, r0: r, r1: r * 2, scene, kind: 'ball' }); return m;
 }
 export function updateFx(dt) {

@@ -44,7 +44,7 @@ export const ENEMIES = {
 // Boss variants built on the Gingivore rig (boss.js): look, projectiles, minions and extra attacks.
 export const BOSSES = {
   boss_plaque: { name: 'GINGIVORE', title: 'The Plaque Titan' },
-  boss_tar: { name: 'SMOGGORATH', title: 'The Tar Titan', tint: 0x3a3034, tintA: 0.62, core: 0xff7a30, light: 0xffa060, proj: 'tar', spit: 0x4a4044, minions: ['spore', 'virus'], smog: true, enrage: 0x7a3420 },
+  boss_tar: { name: 'SMOGGORATH', title: 'The Tar Titan', recolor: { body: 0x5a4a48, plate: 0x3a3236, tent: 0x4a3a3c, sheen: 0xffa070 }, roar: 0xff9a50, smoke: 0x2e2628, tint: 0x3a3034, tintA: 0.12, core: 0xff7a30, light: 0xffa060, proj: 'tar', spit: 0x4a4044, minions: ['spore', 'virus'], smog: true, enrage: 0x7a3420 },
 };
 // Upgrade tree: part -> nodes. cost {glucose, protein, lipid, enzyme}. req: node ids.
 export const PARTS = {
@@ -83,22 +83,22 @@ export const PARTS = {
     { id: 'fl3', name: 'Rocket Dash', desc: 'Spin dash travels 40% farther', cost: { glucose: 150, lipid: 3 }, req: ['fl2'], fx: { dash: 0.4 } },
   ] },
   granules: { name: 'Granules', icon: 'part_granules', desc: 'Tiny sacs of enzymes & venom packed in your cytoplasm. A neutrophil\'s secret weapons.', nodes: [
-    { id: 'gr1', name: 'Enzyme Granules', desc: 'Digested germs give +1 bonus protein', cost: { glucose: 60, protein: 2 }, fx: { bonusMat: 1 } },
-    { id: 'gr2', name: 'Venom Granules', desc: 'Your poison eats germs alive: 6 damage per second', cost: { glucose: 110, protein: 3, lipid: 1 }, req: ['gr1'], fx: { venom: 6 } },
-    { id: 'gr3', name: 'Degranulate', desc: 'Charged punches spray 3 enzyme shards on impact', cost: { glucose: 140, protein: 4, enzyme: 1 }, req: ['gr1'], fx: { shards: 3 } },
-    { id: 'gr4', name: 'Oxidative Burst', desc: 'Spin push poisons everything it hits', cost: { glucose: 230, protein: 5, enzyme: 2 }, req: ['gr2', 'gr3'], fx: { spinPoison: 2.5 } },
+    { id: 'gr1', icon: 'protein', name: 'Enzyme Granules', desc: 'Digested germs give +1 bonus protein', cost: { glucose: 60, protein: 2 }, fx: { bonusMat: 1 } },
+    { id: 'gr2', icon: 'poison_spit', name: 'Venom Granules', desc: 'Your poison eats germs alive: 6 damage per second', cost: { glucose: 110, protein: 3, lipid: 1 }, req: ['gr1'], fx: { venom: 6 } },
+    { id: 'gr3', icon: 'part_granules', name: 'Degranulate', desc: 'Charged punches spray 3 enzyme shards on impact', cost: { glucose: 140, protein: 4, enzyme: 1 }, req: ['gr1'], fx: { shards: 3 } },
+    { id: 'gr4', icon: 'toxic_cyclone', name: 'Oxidative Burst', desc: 'Spin push poisons everything it hits', cost: { glucose: 230, protein: 5, enzyme: 2 }, req: ['gr2', 'gr3'], fx: { spinPoison: 2.5 } },
   ] },
   lysosome: { name: 'Lysosome', icon: 'part_lysosome', desc: 'Your little acid bag. Breaks things down \u2014 just never point it at yourself.', nodes: [
-    { id: 'ly1', name: 'Acid Lining', desc: 'Take 50% less damage from acid & poison', cost: { glucose: 70, lipid: 2 }, fx: { acidRes: 0.5 } },
-    { id: 'ly2', name: 'Recycler', desc: 'Digesting germs gives +40% glucose', cost: { glucose: 90, protein: 2, lipid: 1 }, fx: { digestGlu: 0.4 } },
-    { id: 'ly3', name: 'Autophagy', desc: 'Below 30% health, regenerate 2% per second', cost: { glucose: 170, lipid: 3, enzyme: 1 }, req: ['ly1'], fx: { lowRegen: 0.02 } },
-    { id: 'ly4', name: 'Lytic Grip', desc: 'Engulf 35% faster; dizzy germs stay dizzy 50% longer', cost: { glucose: 150, protein: 3, lipid: 2 }, req: ['ly2'], fx: { engulf: 0.35, weakT: 0.5 } },
+    { id: 'ly1', icon: 'acid_blood', name: 'Acid Lining', desc: 'Take 50% less damage from acid & poison', cost: { glucose: 70, lipid: 2 }, fx: { acidRes: 0.5 } },
+    { id: 'ly2', icon: 'glucose', name: 'Recycler', desc: 'Digesting germs gives +40% glucose', cost: { glucose: 90, protein: 2, lipid: 1 }, fx: { digestGlu: 0.4 } },
+    { id: 'ly3', icon: 'part_lysosome', name: 'Autophagy', desc: 'Below 30% health, regenerate 2% per second', cost: { glucose: 170, lipid: 3, enzyme: 1 }, req: ['ly1'], fx: { lowRegen: 0.02 } },
+    { id: 'ly4', icon: 'engulf', name: 'Lytic Grip', desc: 'Engulf 35% faster; dizzy germs stay dizzy 50% longer', cost: { glucose: 150, protein: 3, lipid: 2 }, req: ['ly2'], fx: { engulf: 0.35, weakT: 0.5 } },
   ] },
   mito: { name: 'Mitochondria', icon: 'part_mito', desc: 'The powerhouse of the cell! Burns sugar into pure hustle.', nodes: [
-    { id: 'mi1', name: 'Powerhouse', desc: 'Mutation cooldowns 12% shorter', cost: { glucose: 80, protein: 1, lipid: 1 }, fx: { cdr: 0.12 } },
-    { id: 'mi2', name: 'Sugar Rush', desc: 'Sprinting (SHIFT) is 15% faster', cost: { glucose: 70, lipid: 2 }, fx: { sprint: 0.15 } },
-    { id: 'mi3', name: 'ATP Overdrive', desc: 'Mutation cooldowns a further 13% shorter', cost: { glucose: 200, protein: 3, enzyme: 2 }, req: ['mi1'], fx: { cdr: 0.13 } },
-    { id: 'mi4', name: 'Second Wind', desc: 'A broken shield no longer stuns you, and heals 30', cost: { glucose: 160, lipid: 3, enzyme: 1 }, req: ['mi2'], fx: { secondWind: 1 } },
+    { id: 'mi1', icon: 'part_mito', name: 'Powerhouse', desc: 'Mutation cooldowns 12% shorter', cost: { glucose: 80, protein: 1, lipid: 1 }, fx: { cdr: 0.12 } },
+    { id: 'mi2', icon: 'swim_boost', name: 'Sugar Rush', desc: 'Sprinting (SHIFT) is 15% faster', cost: { glucose: 70, lipid: 2 }, fx: { sprint: 0.15 } },
+    { id: 'mi3', icon: 'enzyme', name: 'ATP Overdrive', desc: 'Mutation cooldowns a further 13% shorter', cost: { glucose: 200, protein: 3, enzyme: 2 }, req: ['mi1'], fx: { cdr: 0.13 } },
+    { id: 'mi4', icon: 'regen', name: 'Second Wind', desc: 'A broken shield no longer stuns you, and heals 30', cost: { glucose: 160, lipid: 3, enzyme: 1 }, req: ['mi2'], fx: { secondWind: 1 } },
   ] },
 };
 export const TROPHIES = {

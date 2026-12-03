@@ -55,9 +55,9 @@ export class Blocker extends Entity {
   constructor(game, kind, x, y, o = {}) {
     super(game, x, y, o.r ?? 1.4); this.kind = kind; this.team = 'prop'; this.flowK = 0; this.mass = 999; this.hp = kind === 'fat' ? 60 : kind === 'clot' ? 80 : 1; this.t = 0; this.solidBlock = true; this.key = o.key;
     let m;
-    if (kind === 'fat') { m = part('fat_deposit', 'fat', () => new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 3))); m.scale.setScalar(this.r / 1.5 * 1.1); this.us = prep(m, { wobble: 0.04, sheen: 0xfff0a0 }); }
+    if (kind === 'fat') { m = part('fat_deposit', 'fat', () => new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 1))); m.scale.setScalar(this.r / 1.5 * 1.1); this.us = prep(m, { wobble: 0.04, sheen: 0xfff0a0 }); }
     else if (kind === 'membrane') { m = part('membrane_barrier', 'barrier', () => new THREE.Mesh(new THREE.PlaneGeometry(1, 4))); m.scale.set(1.2, (o.h ?? 4) / 4, 1.2); m.traverse((c) => { if (c.isMesh) { c.material = cellMaterial({ color: 0xffd0e8, sheen: 0xff90c0, opacity: 0.7, core: 0.4, map: c.material.map, wobble: 0.04 }); c.material.side = THREE.DoubleSide; } }); this.us = []; m.traverse((c) => c.isMesh && this.us.push(c.material.userData.u)); this.r = 0.6; this.h = o.h ?? 4; }
-    else { m = part('fat_deposit', 'fat', () => new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 3))); m.scale.setScalar(this.r / 1.5 * 1.1); this.us = prep(m, { color: 0x7a0a18, wobble: 0.03, sheen: 0xff4040 }); }
+    else { m = part('fat_deposit', 'fat', () => new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 1))); m.scale.setScalar(this.r / 1.5 * 1.1); this.us = prep(m, { color: 0x7a0a18, wobble: 0.03, sheen: 0xff4040 }); }
     this.m = m; this.obj.add(m); game.scene.add(this.obj); this.sync();
   }
   // blocks movement as a circle (or capsule for membrane)
@@ -85,9 +85,29 @@ export class Blocker extends Entity {
 export class MemoryBubble extends Entity {
   constructor(game, x, y, o) {
     super(game, x, y, 0.6); this.team = 'pickup'; this.o = o; this.flowK = 0; this.t = 0;
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.6, 32, 20), cellMaterial({ color: 0xdff6ff, sheen: 0xffc0f0, opacity: 0.45, core: 0.15, wobble: 0.05 })); m.material.userData.u.uGlow.value = 0.6; m.material.userData.u.uGlowC.value.set(0xffb8e8);
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 7), cellMaterial({ color: 0xdff6ff, sheen: 0xffc0f0, opacity: 0.45, core: 0.15, wobble: 0.05 })); m.material.userData.u.uGlow.value = 0.6; m.material.userData.u.uGlowC.value.set(0xffb8e8);
     const heart = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), new THREE.MeshBasicMaterial({ color: 0xffa0d0, toneMapped: false })); m.add(heart); this.heart = heart;
     this.m = m; this.obj.add(m); this.light = new THREE.PointLight(0xffb0e0, 5, 5); this.obj.add(this.light); game.scene.add(this.obj); this.sync();
   }
   update(dt) { this.t += dt; this.m.position.y = Math.sin(this.t * 1.5) * 0.2; this.heart.rotation.y += dt * 2; this.m.material.userData.u.uTime.value += dt; const P = this.game.player; if (P && this.dist(P) < P.r + this.r) { this.game.collectMemory?.(this.o); this.game.sfx('mutation'); particles.burst('heart', this.x, this.y, 10, { speed: [2, 5], life: 0.9, size: 0.4 }); this.game.removeEntity(this); } if (Math.random() < dt * 3) particles.spawn('sparkle', { x: this.x + rand(-0.8, 0.8), y: this.y + rand(-0.8, 0.8), life: 0.6, size: 0.3, add: true, color: 0xffc0f0 }); this.sync(); }
+}
+// Oxygen bubble (alveoli): pop it for a short swim boost + a sip of health; it refills after a while
+export class AirBubble extends Entity {
+  constructor(game, x, y, o = {}) {
+    super(game, x, y, 0.7); this.team = 'pickup'; this.o = o; this.flowK = 0; this.t = rand(0, 6); this.cd = 0;
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.7, 10, 7), cellMaterial({ color: 0xeaf6ff, sheen: 0xd8ecff, opacity: 0.35, core: 0.05, wobble: 0.08 })); m.material.userData.u.uGlow.value = 0.5; m.material.userData.u.uGlowC.value.set(0xc8e8ff);
+    const hi = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 7), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.8 })); hi.position.set(-0.26, 0.28, 0.5); m.add(hi);
+    this.m = m; this.obj.add(m); game.scene.add(this.obj); this.sync();
+  }
+  update(dt) {
+    this.t += dt; this.m.material.userData.u.uTime.value += dt; this.m.position.y = Math.sin(this.t * 1.3) * 0.18;
+    if (this.cd > 0) { this.cd -= dt; this.m.scale.setScalar(damp(this.m.scale.x, this.cd > 0 ? 0.001 : 1, 4, dt)); if (this.cd <= 0) particles.burst('bubble', this.x, this.y, 6, { speed: [0.5, 2], life: 0.6, size: 0.3 }); this.sync(); return; }
+    this.m.scale.setScalar(damp(this.m.scale.x, 1 + Math.sin(this.t * 3) * 0.05, 6, dt));
+    const P = this.game.player; if (P && !P.dead && this.dist(P) < P.r + this.r) {
+      this.cd = this.o.respawn ?? 8; P.boostT = Math.max(P.boostT || 0, 2.5); P.hp = Math.min(P.maxHp, P.hp + P.maxHp * 0.06); P.poison = 0;
+      this.game.sfx('bubble', { pitch: 1.3 }); this.game.sfx('heal', { vol: 0.4, pitch: 1.4 }); this.game.floatText(this.x, this.y + 1, 'O₂ boost!', '#d8f0ff');
+      particles.burst('bubble', this.x, this.y, 14, { speed: [2, 6], life: 0.6, size: 0.35 }); particles.spawn('ring', { x: this.x, y: this.y, life: 0.4, size: 0.6, size1: 2.4, add: true, color: 0xd8f0ff });
+    }
+    this.sync();
+  }
 }

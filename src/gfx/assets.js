@@ -18,7 +18,7 @@ export function part(file, name, fallback) {
   let o = s ? (name ? s.getObjectByName(name) : s) : null;
   if (!o && s && name) o = s.getObjectByName(name.replace(/_/g, '')) || null;
   if (o) { const c = o.clone(true); c.position.set(0, 0, 0); c.rotation.set(0, 0, 0); c.updateMatrix(); return c; }
-  return fallback ? fallback() : new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 2), new THREE.MeshStandardMaterial({ color: 0xff00ff }));
+  return fallback ? fallback() : new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshStandardMaterial({ color: 0xff00ff }));
 }
 // keep original local transform (for parts arranged in a rig)
 export function partInPlace(file, name, fallback) {

@@ -27,7 +27,7 @@ export class MapView {
   toggle() { if (this.el) this.close(); else this.open(); }
   open() {
     const g = this.ui.game; if (!g || g.cutscene || this.ui.open) return; g.paused = true; engine.timeScale = 0; sfx('ui_open'); g.hud?.show(false);
-    const el = (this.el = document.createElement('div')); el.className = 'mapview'; el.innerHTML = `<header><h2>The Bloodstream</h2><div class="div"></div><span class="where"></span></header><canvas></canvas><footer><span><i class="lg you"></i>You</span><span><i class="lg nurse"></i>Nurse Mari</span><span><i class="lg boss"></i>Danger</span><span><i class="lg unk"></i>Unexplored</span><span class="k"><kbd>M</kbd>/<kbd>ESC</kbd> close · drag to pan · scroll to zoom</span></footer>`;
+    const el = (this.el = document.createElement('div')); el.className = 'mapview'; el.innerHTML = `<header><h2>${ROOMS[S.room]?.region === 'crossroads' ? 'The Crossroads' : 'The Bloodstream'}</h2><div class="div"></div><span class="where"></span></header><canvas></canvas><footer><span><i class="lg you"></i>You</span><span><i class="lg nurse"></i>Nurse Mari</span><span><i class="lg boss"></i>Danger</span><span><i class="lg unk"></i>Unexplored</span><span class="k"><kbd>M</kbd>/<kbd>ESC</kbd> close · drag to pan · scroll to zoom</span></footer>`;
     this.ui.layer.appendChild(el); requestAnimationFrame(() => el.classList.add('on'));
     el.querySelector('.where').textContent = ROOMS[S.room]?.name || ''; this.cv = el.querySelector('canvas'); this.t = 0;
     const L = layout(), cur = L.pos[S.room] || L.pos.lonely, cp = L.P[S.room];
@@ -56,7 +56,7 @@ export class MapView {
       // labels & markers
       g.fillStyle = here ? '#fff' : 'rgba(255,225,235,0.85)'; g.font = `800 ${clamp(z * 2.2, 11, 18)}px "Nunito"`; g.textAlign = 'center'; g.fillText(ROOMS[id].name, x0 + w / 2, y0 - 8);
       const def = ROOMS[id], N = def.map.includes('N'); if (N) this.marker(g, x0 + w - 12, y0 + 12, '#ff9ac8', '+');
-      if (id === 'gum_breach' && !S.flags.boss1) this.marker(g, x0 + w / 2, y0 + h / 2, '#ff4a4a', '!');
+      if ((id === 'gum_breach' && !S.flags.boss1) || (def.boss && !S.flags[def.boss])) this.marker(g, x0 + w / 2, y0 + h / 2, '#ff4a4a', '!');
     }
     // player dot
     const p = L.pos[S.room], P = this.ui.game.player; if (p && P) { const x = tx(p.x + P.x), y = ty(p.y + P.y), pulse = 1 + Math.sin(this.t * 6) * 0.25; g.fillStyle = 'rgba(255,255,255,0.25)'; g.beginPath(); g.arc(x, y, 10 * pulse, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(x, y, 5, 0, 7); g.fill(); g.strokeStyle = '#ff5a8a'; g.lineWidth = 2; g.stroke(); }

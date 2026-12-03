@@ -24,19 +24,24 @@ function outlineMat(thick = 0.05) {
 }
 function addOutline(mesh, thick) { const o = new THREE.Mesh(mesh.geometry, outlineMat(thick)); o.renderOrder = -1; mesh.add(o); return o; }
 
-// ---------- paper labels ----------
+// ---------- pixel labels: text rasterised at 1/4 res, alpha-thresholded, 1px hard outline, nearest-filtered ----------
+const PXK = 4;
 class Label {
-  constructor({ w = 256, h = 128, size = 64, tag = true, col = '#fffaf0', tagCol = '#fffaf0', txtCol = INK, stroke = true } = {}) {
-    this.c = document.createElement('canvas'); this.c.width = w; this.c.height = h; this.g = this.c.getContext('2d'); this.o = { size, tag, col, tagCol, txtCol, stroke };
-    this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace;
-    this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex, transparent: true, depthTest: false, depthWrite: false, toneMapped: false })); this.sprite.renderOrder = 20; this.text = null; this.aspect = w / h;
+  constructor({ w = 256, h = 128, size = 64, tag = true } = {}) {
+    this.c = document.createElement('canvas'); this.c.width = Math.round(w / PXK); this.c.height = Math.round(h / PXK); this.g = this.c.getContext('2d', { willReadFrequently: true }); this.o = { size, tag };
+    this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.magFilter = THREE.NearestFilter; this.tex.minFilter = THREE.NearestFilter; this.tex.generateMipmaps = false;
+    this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.tex, transparent: true, alphaTest: 0.5, depthTest: false, depthWrite: false, toneMapped: false })); this.sprite.renderOrder = 20; this.text = null; this.aspect = w / h;
   }
   set(text, force) {
     if (text === this.text && !force) return; this.text = text; const g = this.g, W = this.c.width, H = this.c.height, o = this.o; g.clearRect(0, 0, W, H); if (text === '' || text == null) { this.tex.needsUpdate = true; return; }
-    g.font = `${o.size}px Chewy, 'Comic Sans MS', cursive`; g.textAlign = 'center'; g.textBaseline = 'middle'; const tw = g.measureText(text).width;
-    if (o.tag) { const pw = Math.min(W - 16, tw + o.size * 0.8), ph = Math.min(H - 16, o.size * 1.25), x = (W - pw) / 2, y = (H - ph) / 2; g.fillStyle = '#fff'; rr(g, x, y, pw, ph, 13); g.fill(); g.lineWidth = 5; g.strokeStyle = '#000'; g.stroke(); g.fillStyle = '#111'; g.fillText(text, W / 2, H / 2 + 3); }
-    else { g.lineJoin = 'round'; g.lineWidth = o.size * 0.2; g.strokeStyle = '#000'; g.strokeText(text, W / 2, H / 2 + 3); g.fillStyle = '#fff'; g.fillText(text, W / 2, H / 2 + 3); }
-    this.tex.needsUpdate = true;
+    const fs = Math.max(6, Math.round(o.size / PXK)); g.font = `700 ${fs}px 'Pixelify Sans', monospace`; g.textAlign = 'center'; g.textBaseline = 'middle'; const tw = Math.ceil(g.measureText(text).width);
+    if (o.tag) { const pw = Math.min(W - 2, tw + 6), ph = Math.min(H - 2, fs + 4), x = Math.round((W - pw) / 2), y = Math.round((H - ph) / 2); g.fillStyle = '#000'; g.fillRect(x + 1, y, pw - 2, ph); g.fillRect(x, y + 1, pw, ph - 2); g.fillStyle = '#fff'; g.fillRect(x + 1, y + 1, pw - 2, ph - 2); g.fillStyle = '#111'; g.fillText(text, W / 2, H / 2 + 1); }
+    else { g.fillStyle = '#fff'; g.fillText(text, W / 2, H / 2 + 1); }
+    // binarise + 1px black outline around the glyphs
+    const id = g.getImageData(0, 0, W, H), d = id.data, on = new Uint8Array(W * H);
+    for (let k = 0; k < W * H; k++) { const a = d[k * 4 + 3]; if (a > 110) { on[k] = 1; d[k * 4 + 3] = 255; const l = d[k * 4] > 127 ? 255 : 17; d[k * 4] = d[k * 4 + 1] = d[k * 4 + 2] = l; } else d[k * 4 + 3] = 0; }
+    if (!o.tag) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = y * W + x; if (on[k]) continue; let n = 0; for (let dy = -1; dy <= 1 && !n; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < H && on[Y * W + X]) { n = 1; break; } } if (n) { d[k * 4] = d[k * 4 + 1] = d[k * 4 + 2] = 0; d[k * 4 + 3] = 255; } }
+    g.putImageData(id, 0, 0); this.tex.needsUpdate = true;
   }
   size(h) { this.sprite.scale.set(h * this.aspect, h, 1); }
 }
@@ -65,7 +70,7 @@ class Bubble {
     this.hud = hud; this.g = new THREE.Group(); hud.scene.add(this.g); this.small = small;
     this.mat = cellMaterial({ color: 0xfbf7ff, sheen: 0xc9b8ff, opacity: 0.34, core: 0.05, wobble: 0.05, map: paintedMembrane(), rough: 0.75 });
     this.mem = new THREE.Mesh(neutroGeo(), this.mat); this.mem.renderOrder = 6; this.g.add(this.mem); this.mat.userData.u.uInkRim.value = 1;
-    this.murk = new THREE.Mesh(new THREE.SphereGeometry(0.93, 28, 20), murkMat()); this.murk.renderOrder = 5; this.g.add(this.murk); this.mu = this.murk.material.userData.u;
+    this.murk = new THREE.Mesh(new THREE.SphereGeometry(0.93, 10, 7), murkMat()); this.murk.renderOrder = 5; this.g.add(this.murk); this.mu = this.murk.material.userData.u;
     this.inner = new THREE.Group(); this.g.add(this.inner);
     this.key = new Label({ w: 192, h: 96, size: 54 }); this.key.set(key); this.g.add(this.key.sprite);
     this.num = new Label({ w: 192, h: 128, size: 92, tag: false }); this.g.add(this.num.sprite);
@@ -101,8 +106,8 @@ export class Hud3D {
     sc.environment = engine.scene.environment;
     // vital blob
     const m = (this.blob = new CellModel({ R: 1, face: { teeth: true, eyeSize: 1.25 }, faceSpan: 1.95, scene: sc, opacity: 0.94, core: 0.5, arms: true })); sc.add(m.root); m.u.uInkRim.value = 1;
-    this.shield = new THREE.Mesh(new THREE.SphereGeometry(1.42, 40, 28), cellMaterial({ color: 0xdff6ff, sheen: 0x9fe8ff, opacity: 0.5, core: 0.08, wobble: 0.05 })); this.shield.renderOrder = 8; m.root.add(this.shield); this.shU = this.shield.material.userData.u; this.shU.uGlowC.value.set(0x9fe8ff); this.shU.uGlow.value = 0.25;
-    this.beads = []; const bg = new THREE.SphereGeometry(0.085, 14, 10); const BC = [0x9a62d8, 0xf07fb8, 0xc6d860, 0xe6c050, 0x6ec3ff];
+    this.shield = new THREE.Mesh(new THREE.SphereGeometry(1.42, 10, 7), cellMaterial({ color: 0xdff6ff, sheen: 0x9fe8ff, opacity: 0.5, core: 0.08, wobble: 0.05 })); this.shield.renderOrder = 8; m.root.add(this.shield); this.shU = this.shield.material.userData.u; this.shU.uGlowC.value.set(0x9fe8ff); this.shU.uGlow.value = 0.25;
+    this.beads = []; const bg = new THREE.SphereGeometry(0.085, 10, 7); const BC = [0x9a62d8, 0xf07fb8, 0xc6d860, 0xe6c050, 0x6ec3ff];
     for (let i = 0; i < 10; i++) { const b = new THREE.Mesh(bg, new THREE.MeshStandardMaterial({ color: BC[i % 5], roughness: 0.6, emissive: BC[i % 5], emissiveIntensity: 0 })); addOutline(b, 0.03); m.root.add(b); this.beads.push(b); }
     const cube = part('glucose_block', 'glucose_block', () => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshStandardMaterial({ color: 0xfff6e0 }))); cube.scale.setScalar(0.2); this.cube = new THREE.Group(); this.cube.add(cube); { const ms = []; cube.traverse((o) => o.isMesh && ms.push(o)); ms.forEach((o) => addOutline(o, 0.06)); } m.arms[1]?.hold.add(this.cube); this.cube.position.set(0.05, 0.15, 0.1);
     this.lv = new Label({ w: 256, h: 128, size: 58 }); sc.add(this.lv.sprite);
@@ -112,7 +117,7 @@ export class Hud3D {
     this.act = ['Q', '2', '3'].map((k) => new Bubble(this, k)); this.pas = [0, 1, 2].map(() => new Bubble(this, '', { small: true }));
     this.base = [['punch', 'LMB'], ['stretch_punch', 'RMB'], ['shield', 'R'], ['spin_push', 'SPC'], ['swim_boost', 'SHF'], ['engulf', 'E']].map(([n, k]) => { const b = new Bubble(this, k, { small: true }); b.setModel(n); return b; });
     this.sparks = []; this.sparkGeo = new THREE.TetrahedronGeometry(0.12);
-    document.fonts?.load('40px Chewy').then(() => { for (const L of [this.lv, this.glu, ...this.act.map((b) => b.key), ...this.base.map((b) => b.key)]) L.set(L.text, true); }).catch(() => {});
+    document.fonts?.load("700 16px 'Pixelify Sans'").then(() => { for (const L of [this.lv, this.glu, ...this.act.map((b) => b.key), ...this.base.map((b) => b.key)]) L.set(L.text, true); }).catch(() => {});
     this.sync(); this.layout();
   }
   // equipped mutations → cell contents

@@ -5,7 +5,7 @@ import { membraneTextures, canvasTex } from '../gfx/textures.js';
 import { Face, faceDecal } from '../gfx/face.js';
 import { makeFur } from '../gfx/fur.js';
 import { neutroGeo, paintedMembrane, makeNucleus, Granules } from '../gfx/neutrophil.js';
-let _plushGeo = null; const plushGeo = () => _plushGeo || (_plushGeo = new THREE.SphereGeometry(1, 56, 40));
+let _plushGeo = null; const plushGeo = () => _plushGeo || (_plushGeo = new THREE.SphereGeometry(1, 10, 7));
 const _q = new THREE.Quaternion(), _w = new THREE.Vector3();
 import { part, partInPlace, firstMesh, has } from '../gfx/assets.js';
 import { damp, clamp, lerp, noise2 } from '../core/math.js';
@@ -34,10 +34,19 @@ function armMaterial(color = 0xf4f0ff, sheen = 0xc9b8ff) {
   return m;
 }
 let armGeo = null, _nub = null;
-const nubGeo = () => _nub || (_nub = new THREE.SphereGeometry(1, 24, 18));
+// low-poly mitten fist: chunky block + thumb block (+x = punch direction, thumb on top)
+const nubGeo = () => {
+  if (_nub) return _nub;
+  const main = new THREE.BoxGeometry(1.1, 0.9, 0.9), thumb = new THREE.BoxGeometry(0.5, 0.4, 0.4), cuff = new THREE.BoxGeometry(0.3, 0.7, 0.7);
+  thumb.translate(0.12, 0.52, 0.22); cuff.translate(-0.62, 0, 0);
+  const parts = [main, thumb, cuff].map((g) => g.toNonIndexed()); const pos = [], nrm = [], uv = [];
+  for (const g of parts) { pos.push(...g.attributes.position.array); nrm.push(...g.attributes.normal.array); uv.push(...g.attributes.uv.array); }
+  const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.Float32BufferAttribute(nrm, 3)); out.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  return (_nub = out);
+};
 function getArmGeo() {
   if (armGeo) return armGeo;
-  const seg = 16, rad = 10, pos = [], uv = [], idx = [];
+  const seg = 10, rad = 5, pos = [], uv = [], idx = [];
   for (let i = 0; i <= seg; i++) for (let j = 0; j <= rad; j++) { const t = i / seg, a = (j / rad) * Math.PI * 2; pos.push(t, Math.cos(a), Math.sin(a)); uv.push(t * 2, j / rad); }
   for (let i = 0; i < seg; i++) for (let j = 0; j < rad; j++) { const a = i * (rad + 1) + j, b = a + rad + 1; idx.push(a, a + 1, b, b, a + 1, b + 1); }
   armGeo = new THREE.BufferGeometry(); armGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); armGeo.setAttribute('normal', new THREE.Float32BufferAttribute(pos, 3)); armGeo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); armGeo.setIndex(idx);
@@ -50,7 +59,7 @@ export class StretchArm {
     this.mesh = new THREE.Mesh(getArmGeo(), this.mat); this.mesh.frustumCulled = false; this.mesh.castShadow = true; this.mesh.renderOrder = 4;
     this.u.uR0.value = r0; this.u.uR1.value = r1; this.side = side;
     // simple rounded nub hand (pseudopod tip) in the same painted membrane as the arm
-    this.hand = new THREE.Mesh(nubGeo(), fleshMaterial({ color: color ?? 0xfbf7ff, sheen: sheen ?? 0xc9b8ff, map: paintedMembrane(), rough: 0.78, wobble: 0.012 })); this.hand.scale.set(0.12, 0.1, 0.1); this.hand.castShadow = true; this.hand.renderOrder = 5;
+    this.hand = new THREE.Mesh(nubGeo(), fleshMaterial({ color: color ?? 0xfbf7ff, sheen: sheen ?? 0xc9b8ff, map: paintedMembrane(), rough: 0.78, wobble: 0.012 })); this.hand.scale.setScalar(0.17); this.hand.castShadow = true; this.hand.renderOrder = 5;
     this.handScale = handScale; this.handPivot = new THREE.Group(); this.handPivot.add(this.hand);
     this.hold = new THREE.Group(); this.handPivot.add(this.hold); this.hold.position.set(0.14, 0.04, 0.08);
     parent.add(this.mesh, this.handPivot);
@@ -122,7 +131,7 @@ export class CellModel {
     this.look = new THREE.Group(); this.spin = new THREE.Group();
     this.root.add(this.deform); this.deform.add(this.spin); this.spin.add(this.look);
     this.bodyScale = new THREE.Group(); this.bodyScale.scale.setScalar(R); this.look.add(this.bodyScale);
-    const src = part(bodyFile, bodyName, () => new THREE.Mesh(new THREE.IcosahedronGeometry(1, 5)));
+    const src = part(bodyFile, bodyName, () => new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1)));
     const sm = firstMesh(src) || src;
     this.mat = furry ? cellMaterial({ color, sheen, opacity: Math.min(1, opacity + 0.04), core: Math.min(1, core + 0.2), wobble, rough: 0.5 }) : cellMaterial({ color, sheen, opacity, core, wobble, map: sm.material?.map ?? undefined, normalMap: sm.material?.normalMap ?? undefined });
     if (furry) { this.mat.map = null; this.mat.normalScale.set(0.25, 0.25); }
@@ -133,7 +142,7 @@ export class CellModel {
     if (furry) { const fo = typeof fur === 'object' ? fur : {}; this.fur = makeFur(plushGeo(), this.u, { root: 0xcbbdf0, ...fo }); this.bodyScale.add(this.fur); this.furU = this.fur.material.userData.u; }
     if (nucleus && neutro) { this.nucleus = makeNucleus(); this.nucleus.position.set(0.02, -0.56, -0.34); this.nucleus.scale.setScalar(0.62); this.bodyScale.add(this.nucleus); this.gran = new Granules(30, 0.78); this.bodyScale.add(this.gran.mesh); }
     else if (nucleus) {
-      const n = part(bodyFile, 'nucleus', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 3)));
+      const n = part(bodyFile, 'nucleus', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 1)));
       n.traverse((o) => { if (o.isMesh) { o.material = cellMaterial({ color: 0xb59cdc, sheen: 0x8a60c0, opacity: 0.85, core: 0.8, wobble: 0.05, map: o.material?.map }); o.renderOrder = 1; o.material.depthWrite = false; } });
       this.nucleus = n; this.bodyScale.add(n);
     }
@@ -152,7 +161,7 @@ export class CellModel {
       const h = partInPlace('heli_hat', 'cap') ? new THREE.Group() : null;
       const grp = new THREE.Group();
       if (h) { for (const n of ['cap', 'stem', 'propeller']) { const p = partInPlace('heli_hat', n); if (p) { grp.add(p); if (n === 'propeller') this.prop = p; } } }
-      else { const cap = new THREE.Mesh(new THREE.SphereGeometry(0.45, 16, 8, 0, 7, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xe33 })); grp.add(cap); }
+      else { const cap = new THREE.Mesh(new THREE.SphereGeometry(0.45, 10, 7, 0, 7, 0, Math.PI / 2), new THREE.MeshStandardMaterial({ color: 0xe33 })); grp.add(cap); }
       grp.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.material = upgradeMaterial(o.material, { rough: 0.35, sheen: 0xffffff }); } });
       grp.position.set(0, 0.8, 0); grp.rotation.z = -0.12; this.bodyScale.add(grp); this.acc.hat = grp;
     } else if (kind === 'helmet') {
@@ -163,13 +172,13 @@ export class CellModel {
     return this.acc.hat;
   }
   addLollipop() {
-    const l = part('lollipop', 'lollipop', () => new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.08, 8, 16), new THREE.MeshStandardMaterial({ color: 0xff66aa })));
+    const l = part('lollipop', 'lollipop', () => new THREE.Mesh(new THREE.TorusGeometry(0.2, 0.08, 4, 12), new THREE.MeshStandardMaterial({ color: 0xff66aa })));
     l.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.material = upgradeMaterial(o.material, { rough: 0.15, sheen: 0xffffff }); } });
     l.rotation.z = Math.PI / 2 - 0.3; l.position.set(0.05, 0, 0.05); l.scale.setScalar(1.2);
     this.arms[0]?.hold.add(l); this.acc.lolli = l; return l;
   }
   addPuffs() {
-    for (const s of [-1, 1]) { const p = part('puff', 'puff', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 2))); p.traverse((o) => { if (o.isMesh) { o.material = cellMaterial({ color: 0xfff5fb, sheen: 0xffb0d8, opacity: 0.97, core: 0.9, map: o.material?.map, normalMap: o.material?.normalMap }); o.castShadow = true; } }); p.position.set(s * 0.72, 0.78, -0.1); p.scale.setScalar(0.85); this.bodyScale.add(p); }
+    for (const s of [-1, 1]) { const p = part('puff', 'puff', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.4, 1))); p.traverse((o) => { if (o.isMesh) { o.material = cellMaterial({ color: 0xfff5fb, sheen: 0xffb0d8, opacity: 0.97, core: 0.9, map: o.material?.map, normalMap: o.material?.normalMap }); o.castShadow = true; } }); p.position.set(s * 0.72, 0.78, -0.1); p.scale.setScalar(0.85); this.bodyScale.add(p); }
   }
   addCape() { if (!this.cape) this.cape = new Cape(this.scene || engine.scene, { width: this.R * 2.2, length: this.R * 3 }); return this.cape; }
   removeCape() { this.cape?.dispose(); this.cape = null; }

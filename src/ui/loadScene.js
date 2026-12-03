@@ -11,19 +11,19 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 function withFace(g, r, z, expr = 'angry') { const f = new Face({ size: 384 }); f.set(expr); const d = faceDecal(f, r, 1.5); d.position.z = z; g.add(d); return f; }
 const GERMS = {
   virus() {
-    const g = new THREE.Group(), body = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 4), fleshMaterial({ color: 0x8fd15a, rough: 0.8, wobble: 0.04 })); g.add(body);
+    const g = new THREE.Group(), body = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 1), fleshMaterial({ color: 0x8fd15a, rough: 0.8, wobble: 0.04 })); g.add(body);
     const stalk = fleshMaterial({ color: 0x5e9a3a, rough: 0.8 }), tip = fleshMaterial({ color: 0xff8fb1, rough: 0.7 });
-    for (let i = 0; i < 16; i++) { const d = V(rand(-1, 1), rand(-1, 1), rand(-1, 0.35)).normalize(); const s = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.3, 6), stalk); s.position.copy(d).multiplyScalar(0.66); s.quaternion.setFromUnitVectors(V(0, 1, 0), d); g.add(s); const b = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 8), tip); b.position.copy(d).multiplyScalar(0.82); g.add(b); }
+    for (let i = 0; i < 16; i++) { const d = V(rand(-1, 1), rand(-1, 1), rand(-1, 0.35)).normalize(); const s = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.3, 6), stalk); s.position.copy(d).multiplyScalar(0.66); s.quaternion.setFromUnitVectors(V(0, 1, 0), d); g.add(s); const b = new THREE.Mesh(new THREE.SphereGeometry(0.075, 10, 7), tip); b.position.copy(d).multiplyScalar(0.82); g.add(b); }
     return { g, r: 0.6, face: withFace(g, 0.56, 0) };
   },
   rod() {
-    const g = new THREE.Group(), body = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.95, 8, 18), fleshMaterial({ color: 0xb07ad8, rough: 0.8, wobble: 0.03 })); body.rotation.z = Math.PI / 2; g.add(body);
+    const g = new THREE.Group(), body = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.95, 2, 6), fleshMaterial({ color: 0xb07ad8, rough: 0.8, wobble: 0.03 })); body.rotation.z = Math.PI / 2; g.add(body);
     const fl = fleshMaterial({ color: 0x7a4aa8, rough: 0.8 }); for (let i = 0; i < 3; i++) { const pts = []; for (let k = 0; k < 9; k++) pts.push(V(0.75 + k * 0.09, (i - 1) * 0.12 + Math.sin(k * 1.3 + i) * 0.06, 0)); const t = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 16, 0.018, 5), fl); g.add(t); }
     return { g, r: 0.75, face: withFace(g, 0.36, 0) };
   },
   staph() {
     const g = new THREE.Group(), m = fleshMaterial({ color: 0xf2b23c, rough: 0.8, wobble: 0.03 });
-    for (const [x, y, z] of [[-0.3, 0.25, -0.1], [0.28, 0.27, -0.12], [-0.42, -0.18, -0.15], [0.4, -0.2, -0.1], [0, -0.38, -0.15], [0, 0.02, 0.05]]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 14), m); b.position.set(x, y, z); g.add(b); }
+    for (const [x, y, z] of [[-0.3, 0.25, -0.1], [0.28, 0.27, -0.12], [-0.42, -0.18, -0.15], [0.4, -0.2, -0.1], [0, -0.38, -0.15], [0, 0.02, 0.05]]) { const b = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 7), m); b.position.set(x, y, z); g.add(b); }
     return { g, r: 0.65, face: withFace(g, 0.32, 0.06) };
   },
 };
@@ -32,12 +32,12 @@ export class LoadScene {
   constructor() {
     const sc = (this.scene = engine.scene); this.objs = []; this.t = 0; this.p = 0; this.shown = 0;
     this.prev = { bg: sc.background?.clone?.(), fog: sc.fog?.density, paper: engine.paint?.uniforms.get('uPaper').value, vig: engine.vignette?.darkness };
-    if (engine.paint) engine.paint.uniforms.get('uPaper').value = 0; if (engine.vignette) engine.vignette.darkness = 0;
+    if (engine.vignette) engine.vignette.darkness = 0;
     if (sc.background?.isColor) sc.background.set(0x000000); else sc.background = new THREE.Color(0x000000); if (sc.fog) sc.fog.density = 0;
     engine.hemi.color.set(0xfff0f4); engine.hemi.groundColor.set(0x1a0810); engine.hemi.intensity = 0.7; engine.key.color.set(0xfff0e0); engine.key.intensity = 2.8; engine.rim.color.set(0x9fc8ff); engine.rim.intensity = 2.2;
     const hero = (this.hero = new CellModel({ R: 0.85, face: { teeth: true }, scene: sc, opacity: 0.95, core: 0.5 })); hero.face.set('determined'); this.add(hero.root);
-    const glow = new THREE.Mesh(new THREE.CircleGeometry(3.2, 48), new THREE.MeshBasicMaterial({ map: radial(), transparent: true, depthWrite: false, opacity: 0.55, toneMapped: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = -1.25; this.add(glow);
-    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.9, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false })); shadow.rotation.x = -Math.PI / 2; shadow.position.y = -1.24; this.add(shadow); this.shadow = shadow;
+    const glow = new THREE.Mesh(new THREE.CircleGeometry(3.2, 10), new THREE.MeshBasicMaterial({ map: radial(), transparent: true, depthWrite: false, opacity: 0.55, toneMapped: false })); glow.rotation.x = -Math.PI / 2; glow.position.y = -1.25; this.add(glow);
+    const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.9, 10), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false })); shadow.rotation.x = -Math.PI / 2; shadow.position.y = -1.24; this.add(shadow); this.shadow = shadow;
     this.germs = []; this.bits = []; this.spawnT = 0.6; this.n = 0; this.punch = null; this.happyT = 0;
     engine.rig.follow = null; engine.rig.bounds = null; engine.rig.override = { x: 0, y: 0.5, z: 8.5, lx: 0, ly: 0.1, lz: 0, focus: V(0, 0, 0) }; engine.snapCamera?.(); engine.focusZ = 0;
     // plain bar
@@ -89,7 +89,7 @@ export class LoadScene {
   }
   reveal() { setTimeout(() => { this.cover.classList.remove('on'); setTimeout(() => this.cover.remove(), 1200); }, 350); }
   dispose() {
-    if (engine.paint && this.prev.paper != null) engine.paint.uniforms.get('uPaper').value = this.prev.paper; if (engine.vignette && this.prev.vig != null) engine.vignette.darkness = this.prev.vig;
+    if (engine.vignette && this.prev.vig != null) engine.vignette.darkness = this.prev.vig;
     this.off?.(); this.off = null; for (const o of this.objs) o.parent?.remove(o); this.objs = []; this.hero.dispose(); this.el.remove();
     if (engine.rig.override) engine.rig.override = null; if (this.scene.fog && this.prev.fog != null) this.scene.fog.density = this.prev.fog;
   }

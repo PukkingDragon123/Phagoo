@@ -8,7 +8,7 @@ function rbcGeo() {
   return geometryOf('rbc', 'rbc', () => {
     const pts = []; for (let i = 0; i <= 16; i++) { const t = i / 16, r = t * 0.8; const h = 0.28 * Math.sqrt(1 - t * t) * (0.35 + 1.6 * t * t - 0.9 * t * t * t * t) + 0.02; pts.push(new THREE.Vector2(r, h)); }
     for (let i = 16; i >= 0; i--) { const p = pts[i]; pts.push(new THREE.Vector2(p.x, -p.y)); }
-    const g = new THREE.LatheGeometry(pts, 24); g.rotateX(Math.PI / 2); return g;
+    const g = new THREE.LatheGeometry(pts, 8); g.rotateX(Math.PI / 2); return g;
   });
 }
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _p = new THREE.Vector3(), _s = new THREE.Vector3();

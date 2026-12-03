@@ -2,7 +2,7 @@
 // plaque spit, chomp lunges (exposing the core), minion pores, tartar rain and ground slams.
 import * as THREE from 'three';
 import { Entity } from './entity.js';
-import { ENEMIES } from '../game/data.js';
+import { ENEMIES, BOSSES } from '../game/data.js';
 import { partInPlace } from '../gfx/assets.js';
 import { upgradeMaterial } from '../gfx/materials.js';
 import { Face, faceDecal } from '../gfx/face.js';
@@ -29,12 +29,12 @@ const warnMat = () => new THREE.ShaderMaterial({
 });
 function warnRect(scene, x0, y0, ang, len, w) { const g = new THREE.PlaneGeometry(1, 1); g.translate(0.5, 0, 0); const m = new THREE.Mesh(g, warnMat()); m.scale.set(len, w, 1); m.position.set(x0, y0, 0.2); m.rotation.z = ang; m.renderOrder = 5; scene.add(m); return m; }
 function warnArc(scene, x, y, r0, r1, a0, a1) { const g = new THREE.RingGeometry(r0, r1, 48, 1, a0, a1 - a0); const uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) { const px = p.getX(i), py = p.getY(i); const a = Math.atan2(py, px); let u = (a - a0) / (a1 - a0); u = ((u % 1) + 1) % 1; uv.setXY(i, u, (Math.hypot(px, py) - r0) / (r1 - r0)); } const m = new THREE.Mesh(g, warnMat()); m.position.set(x, y, 0.2); m.renderOrder = 5; scene.add(m); return m; }
-function warnCircle(scene, x, y, r) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 32), warnMat()); const uv = m.geometry.attributes.uv; m.position.set(x, y, 0.2); m.renderOrder = 5; scene.add(m); return m; }
+function warnCircle(scene, x, y, r) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 10), warnMat()); const uv = m.geometry.attributes.uv; m.position.set(x, y, 0.2); m.renderOrder = 5; scene.add(m); return m; }
 
 export class Boss extends Entity {
-  constructor(game, x, y) {
-    const def = ENEMIES.boss_plaque; super(game, x, y, def.r);
-    this.def = def; this.type = 'boss_plaque'; this.name = 'GINGIVORE'; this.title = 'The Plaque Titan'; this.team = 'enemy'; this.variant = null;
+  constructor(game, x, y, type = 'boss_plaque') {
+    const def = ENEMIES[type], cfg = BOSSES[type] || BOSSES.boss_plaque; super(game, x, y, def.r);
+    this.def = def; this.cfg = cfg; this.type = type; this.name = cfg.name; this.title = cfg.title; this.team = 'enemy'; this.variant = null; this.isBoss = true;
     this.maxHp = this.hp = def.hp; this.dmg = def.dmg; this.mass = 60; this.drag = 4; this.flowK = 0; this.home = [x, y]; this.struggle = 0.8;
     this.phase = 1; this.active = false; this.t = 0; this.atkCd = 2.2; this.act = null; this.coreT = 0; this.stunT = 0; this.weakened = false; this.grabbed = false;
     this.warns = []; this.minions = []; this.speedK = 1; this.hitSq = 0; this.roarT = 0; this.jawOpen = 0; this.jawTarget = 0; this.lastPlate = -1; this.bob = 0;
@@ -43,19 +43,20 @@ export class Boss extends Entity {
   build() {
     const R = this.r, root = (this.root = new THREE.Group()); this.obj.add(root); this.us = [];
     const S = R / 5; const g = (this.g = new THREE.Group()); g.scale.setScalar(S); root.add(g);
-    const prep = (o, op = {}) => o.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { rough: 0.4, wobble: op.wobble ?? 0.02, sheen: op.sheen ?? 0xe8e0a0, emissive: op.emissive, emissiveIntensity: op.ei }); c.castShadow = true; c.receiveShadow = true; this.us.push(c.material.userData.u); } });
+    const rc = this.cfg.recolor || {}; // variant bosses repaint body parts (drops the painted map, keeps normals)
+    const prep = (o, op = {}) => o.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { rough: 0.4, wobble: op.wobble ?? 0.02, sheen: rc.sheen ?? op.sheen ?? 0xe8e0a0, emissive: op.emissive, emissiveIntensity: op.ei }); if (op.rc && rc[op.rc] != null) { c.material.map = null; c.material.vertexColors = false; c.material.color.set(rc[op.rc]); } c.castShadow = true; c.receiveShadow = true; this.us.push(c.material.userData.u); } });
     let body = partInPlace('boss_plaque', 'boss_body');
-    if (!body) body = new THREE.Mesh(new THREE.IcosahedronGeometry(5, 4), new THREE.MeshStandardMaterial({ color: 0xb8b060, roughness: 0.5 }));
-    prep(body, { wobble: 0.035 }); g.add(body); this.body = body;
-    const core = partInPlace('boss_plaque', 'core') || new THREE.Mesh(new THREE.SphereGeometry(1.2, 24, 16), new THREE.MeshStandardMaterial({ color: 0xff8a30 }));
-    core.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { emissive: 0xff7a20, emissiveIntensity: 2.4, rough: 0.2, wobble: 0.08 }); this.coreU = c.material.userData.u; this.coreMat = c.material; } }); g.add(core); this.core = core;
+    if (!body) body = new THREE.Mesh(new THREE.IcosahedronGeometry(5, 1), new THREE.MeshStandardMaterial({ color: 0xb8b060, roughness: 0.5 }));
+    prep(body, { wobble: 0.035, rc: 'body' }); g.add(body); this.body = body;
+    const core = partInPlace('boss_plaque', 'core') || new THREE.Mesh(new THREE.SphereGeometry(1.2, 10, 7), new THREE.MeshStandardMaterial({ color: 0xff8a30 }));
+    core.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { emissive: this.cfg.core ?? 0xff7a20, emissiveIntensity: 2.4, rough: 0.2, wobble: 0.08 }); this.coreU = c.material.userData.u; this.coreMat = c.material; } }); g.add(core); this.core = core;
     this.coreLight = new THREE.PointLight(0xff8030, 30, 14, 1.8); this.coreLight.position.set(0, 0, R + 1); root.add(this.coreLight);
     // armor plates
     this.plates = [];
     for (let i = 1; i <= 6; i++) {
       let p = partInPlace('boss_plaque', 'armor_' + i);
-      if (!p) { const a = (i / 6) * TAU + 0.4; p = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5, 1), new THREE.MeshStandardMaterial({ color: 0xe8dcb0 })); p.position.set(Math.cos(a) * 4.6, Math.sin(a) * 4.6, 1.5); }
-      prep(p, { sheen: 0xffffff, wobble: 0.005 }); g.add(p);
+      if (!p) { const a = (i / 6) * TAU + 0.4; p = new THREE.Mesh(new THREE.DodecahedronGeometry(1.5, 0), new THREE.MeshStandardMaterial({ color: 0xe8dcb0 })); p.position.set(Math.cos(a) * 4.6, Math.sin(a) * 4.6, 1.5); }
+      prep(p, { sheen: 0xffffff, wobble: 0.005, rc: 'plate' }); g.add(p);
       const lx = p.position.x, ly = p.position.y; let ang = Math.atan2(ly, lx); if (Math.hypot(lx, ly) < 1.5) ang = Math.PI;
       this.plates.push({ m: p, hp: 70, max: 70, ang, alive: true, us: p.children.length ? [] : [], shake: 0, base: p.position.clone() });
     }
@@ -73,19 +74,21 @@ export class Boss extends Entity {
         t.traverse((c) => { if (c.isMesh) { const p = c.geometry.attributes.position; for (let k = 0; k < p.count; k += 7) { V.fromBufferAttribute(p, k).applyMatrix4(c.matrix); const d = V.length(); if (d > far) { far = d; tip.copy(V); } } } });
         const holder = new THREE.Group(); const base = t.position.clone(); t.position.set(0, 0, 0); holder.add(t);
         holder.quaternion.setFromUnitVectors(tip.clone().normalize(), X); piv.add(holder); holder.position.set(4.2, 0, 0.6); this.tentLen = far * (R / 5);
-      } else { t = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.6, 6, 10).rotateZ(-Math.PI / 2).translate(3, 0, 0), new THREE.MeshStandardMaterial({ color: 0xc8c080 })); piv.add(t); t.position.x = 4.2; this.tentLen = 6 * (R / 5); }
-      prep(t, { wobble: 0.06 }); piv.rotation.z = rest[i - 1];
+      } else { t = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.6, 6, 8).rotateZ(-Math.PI / 2).translate(3, 0, 0), new THREE.MeshStandardMaterial({ color: 0xc8c080 })); piv.add(t); t.position.x = 4.2; this.tentLen = 6 * (R / 5); }
+      prep(t, { wobble: 0.06, rc: 'tent' }); piv.rotation.z = rest[i - 1];
       this.tents.push({ piv, rest: rest[i - 1], ang: rest[i - 1], target: rest[i - 1], len: (this.tentLen || 4.2) + R * 0.84, k: 6, raise: 0 });
     }
     // face (upper front)
     this.face = new Face({ size: 256, eyeSize: 1.35, eyeGap: 1.25, brows: true, browThick: 1.6, ink: '#150a02', cheeks: '#c86a2a' }); this.face.set('evil');
     const fm = faceDecal(this.face, 5.15, 1.05); fm.rotation.x = -0.42; g.add(fm); this.faceMesh = fm;
-    this.light = new THREE.PointLight(0xd8ff60, 0, 18, 1.8); this.light.position.set(0, 3, 6); root.add(this.light);
+    this.light = new THREE.PointLight(this.cfg.light ?? 0xd8ff60, 0, 18, 1.8); this.light.position.set(0, 3, 6); root.add(this.light);
+    // variant bosses reuse Gingivore's body, re-tinted (Smoggorath = tar-blackened plaque that breathes smog)
+    if (this.cfg.tint != null) for (const u of this.us) { u.uTintC.value.set(this.cfg.tint); u.uTintA.value = this.cfg.tintA ?? 0.5; }
   }
   get armor() { return this.plates.filter((p) => p.alive).length; }
   flash() { for (const u of this.us) u.uFlash.value = 1; }
-  roarAnim() { this.roarT = 1.4; this.jawTarget = 1; this.face.set('angry', 1.4); this.hitSq = 0.4; shockwave(this.game.scene, this.x, this.y, this.r, this.r + 7, 0.8, 0xe8ff90, 0.5); particles.burst('smoke', this.x - this.r * 0.6, this.y, 18, { dir: Math.PI, spread: 0.7, speed: [4, 12], life: 1.2, size: 1, size1: 2.4, color: 0x707030, alpha: 0.6 }); this.game.blastRBC(this.x, this.y, 14, 80); }
-  enrage() { this.speedK = 1.45; this.atkCd = 1; for (const u of this.us) { u.uTintC.value.set(0xff5030); u.uTintA.value = 0.22; } this.light.color.set(0xff6040); this.light.intensity = 30; this.face.set('angry'); this.roarAnim(); }
+  roarAnim() { this.roarT = 1.4; this.jawTarget = 1; this.face.set('angry', 1.4); this.hitSq = 0.4; shockwave(this.game.scene, this.x, this.y, this.r, this.r + 7, 0.8, this.cfg.roar ?? 0xe8ff90, 0.5); particles.burst('smoke', this.x - this.r * 0.6, this.y, 18, { dir: Math.PI, spread: 0.7, speed: [4, 12], life: 1.2, size: 1, size1: 2.4, color: this.cfg.smoke ?? 0x707030, alpha: 0.6 }); this.game.blastRBC(this.x, this.y, 14, 80); }
+  enrage() { this.speedK = 1.45; this.atkCd = 1; for (const u of this.us) { u.uTintC.value.set(this.cfg.enrage ?? 0xff5030); u.uTintA.value = this.cfg.tint != null ? 0.5 : 0.22; } this.light.color.set(0xff6040); this.light.intensity = 30; this.face.set('angry'); this.roarAnim(); }
   hurt(dmg) { this.takeHit({ dmg, from: [this.x - 6, this.y], type: 'punch', knock: 1, ally: true }); }
   tentacleGrab(M) { const T = this.tents[0]; T.target = Math.atan2(M.y - this.y, M.x - this.x); T.grab = M; this.jawTarget = 0.6; }
   release() { const T = this.tents[0]; T.grab = null; T.target = T.rest; this.jawTarget = 0; }
@@ -106,7 +109,7 @@ export class Boss extends Entity {
     } else {
       const crit = this.coreT > 0; if (crit) { dmg *= 1.8; this.game.floatText(this.x - this.r * 0.4, this.y + 1, 'CORE HIT!', '#ffb050', { big: true }); }
       this.flash(); this.game.damageNumber(this.x + Math.cos(a) * this.r, this.y + Math.sin(a) * this.r, dmg, h.heavy || crit);
-      if (Math.random() < 0.5) particles.burst('splat', this.x + Math.cos(a) * this.r, this.y + Math.sin(a) * this.r, 5, { speed: [2, 6], life: 0.5, size: 0.45, color: 0xd8e070 });
+      if (Math.random() < 0.5) particles.burst('splat', this.x + Math.cos(a) * this.r, this.y + Math.sin(a) * this.r, 5, { speed: [2, 6], life: 0.5, size: 0.45, color: this.cfg.spit ?? 0xd8e070 });
     }
     this.hp -= dmg; if (h.heavy && h.charge > 0.6) { this.stunT = Math.max(this.stunT, 0.25); this.face.set('hurt', 0.5); }
     if (this.phase === 1) this.hp = Math.max(this.hp, this.maxHp * 0.5 - 1);
@@ -142,6 +145,7 @@ export class Boss extends Entity {
     const P = this.game.player, d = this.dist(P), list = [['sweep', 3], ['spit', 2.4], ['chomp', d < 13 ? 2.6 : 1]];
     if (this.minions.filter((m) => m.alive).length < (this.phase === 2 ? 3 : 2)) list.push(['summon', this.phase === 2 ? 1.2 : 1]);
     if (this.phase === 2) list.push(['rain', 2.2], ['slam', 2]);
+    if (this.cfg.smog) list.push(['smog', this.phase === 2 ? 2.4 : 1.6]);
     let tot = 0; for (const [n, w] of list) if (n !== this.lastAct) tot += w; let r = Math.random() * tot;
     for (const [n, w] of list) { if (n === this.lastAct) continue; if ((r -= w) <= 0) return n; } return 'spit';
   }
@@ -161,11 +165,11 @@ export class Boss extends Entity {
           if (u >= 1) { T.k = 6; T.target = T.rest; T.raise = 0; return true; } }
       } };
     } else if (name === 'spit') {
-      this.jawTarget = 0.8; this.face.set('angry'); g.sfx('enemy_alert', { pitch: 0.7 }); const glow = glowBall(sc, this.x - this.r * 0.9, this.y - 0.4, 1, 0.6, 0xd8ff60, 0.9 / k);
+      this.jawTarget = 0.8; this.face.set('angry'); g.sfx('enemy_alert', { pitch: 0.7 }); const glow = glowBall(sc, this.x - this.r * 0.9, this.y - 0.4, 1, 0.6, this.cfg.light ?? 0xd8ff60, 0.9 / k);
       this.act = { name, t: 0, n: 0, wind: 0.6 / k, update: (dt, A) => {
         if (A.t > A.wind + A.n * 0.45 / k && A.n < (this.phase === 2 ? 4 : 3)) { A.n++; const mx = this.x - this.r * 0.85, my = this.y - 0.4, base = Math.atan2(P.y - my, P.x - mx), cnt = this.phase === 2 ? 7 : 5;
-          for (let i = 0; i < cnt; i++) { const a = base + (i - (cnt - 1) / 2) * 0.17 + (A.n % 2 ? 0.08 : 0), s = rand(8, 10) * k; g.spawnProjectile(this, mx, my, Math.cos(a) * s, Math.sin(a) * s, { dmg: this.dmg * 0.6, kind: 'boss', r: 0.42, drag: 0.2, life: 3, poison: this.phase === 2 ? 1.5 : 0 }); }
-          g.sfx('boss_spit'); this.hitSq = 0.25; particles.burst('splat', mx, my, 8, { dir: base, spread: 0.6, speed: [3, 7], life: 0.4, size: 0.5, color: 0xd8e070 }); }
+          for (let i = 0; i < cnt; i++) { const a = base + (i - (cnt - 1) / 2) * 0.17 + (A.n % 2 ? 0.08 : 0), s = rand(8, 10) * k; g.spawnProjectile(this, mx, my, Math.cos(a) * s, Math.sin(a) * s, { dmg: this.dmg * 0.6, kind: this.cfg.proj ?? 'boss', r: 0.42, drag: 0.2, life: 3, poison: this.phase === 2 ? 1.5 : 0, slow: this.cfg.proj === 'tar' ? 0.8 : 0 }); }
+          g.sfx('boss_spit'); this.hitSq = 0.25; particles.burst('splat', mx, my, 8, { dir: base, spread: 0.6, speed: [3, 7], life: 0.4, size: 0.5, color: this.cfg.spit ?? 0xd8e070 }); }
         if (A.t > A.wind + 3.6 * 0.45 / k + 0.5) { this.jawTarget = 0; return true; }
       } };
     } else if (name === 'chomp') {
@@ -182,8 +186,19 @@ export class Boss extends Entity {
     } else if (name === 'summon') {
       this.face.set('smug'); this.hitSq = 0.4; g.sfx('splash', { pitch: 0.6 }); g.sfx('boss_spit', { pitch: 0.7 });
       const n = this.phase === 2 ? 3 : 2;
-      for (let i = 0; i < n; i++) { const a = rand(0.5, 2.6) * (Math.random() < 0.5 ? 1 : -1) + Math.PI * 0.0; const sx = this.x + Math.cos(a) * (this.r + 0.8), sy = clamp(this.y + Math.sin(a) * (this.r + 0.8), 2, this.game.room.H - 2); const e = g.spawnEnemy(Math.random() < 0.5 || this.phase === 1 ? 'staph' : 'strep', sx, sy, { scale: 0.85, hpMul: 0.7, sight: 30 }); e.aggro = true; e.push(Math.cos(a) * 8, Math.sin(a) * 8); this.minions.push(e); particles.burst('splat', sx, sy, 10, { speed: [2, 6], life: 0.5, size: 0.5, color: 0xd8e070 }); }
+      for (let i = 0; i < n; i++) { const a = rand(0.5, 2.6) * (Math.random() < 0.5 ? 1 : -1) + Math.PI * 0.0; const sx = this.x + Math.cos(a) * (this.r + 0.8), sy = clamp(this.y + Math.sin(a) * (this.r + 0.8), 2, this.game.room.H - 2); const mn = this.cfg.minions || ['staph', 'strep'], e = g.spawnEnemy(Math.random() < 0.5 || this.phase === 1 ? mn[0] : mn[1], sx, sy, { scale: 0.85, hpMul: 0.7, sight: 30 }); e.aggro = true; e.push(Math.cos(a) * 8, Math.sin(a) * 8); this.minions.push(e); particles.burst('splat', sx, sy, 10, { speed: [2, 6], life: 0.5, size: 0.5, color: this.cfg.spit ?? 0xd8e070 }); }
       this.act = { name, t: 0, update: (dt, A) => A.t > 1 };
+    } else if (name === 'smog') {
+      // exhale: 3 (4 in phase 2) marked circles near the player become lingering smog clouds that poison + slow
+      const n = this.phase === 2 ? 4 : 3, spots = []; for (let i = 0; i < n; i++) { const x = clamp(P.x + (i - (n - 1) / 2) * 3.4 + rand(-0.8, 0.8), 2, this.x - this.r - 1), y = clamp(P.y + rand(-2, 2), 2, g.room.H - 2); spots.push({ x, y, w: this.warn(warnCircle(sc, x, y, 1.9)) }); }
+      for (const W of spots) W.w.material.uniforms.uCol.value.set(0xff8a40);
+      this.jawTarget = 0.6; this.face.set('smug'); g.sfx('toxin_cloud', { pitch: 0.6 }); g.sfx('roar', { pitch: 0.8, vol: 0.4 });
+      particles.burst('smoke', this.x - this.r * 0.8, this.y, 16, { dir: Math.PI, spread: 0.8, speed: [3, 9], life: 1.2, size: 1, size1: 2.4, color: 0x3a3034, alpha: 0.7 });
+      this.act = { name, t: 0, wind: 1 / k, update: (dt, A) => {
+        for (const W of spots) W.w.material.uniforms.uFill.value = clamp(A.t / A.wind);
+        if (A.t > A.wind && !A.go) { A.go = true; this.clearWarns(); this.jawTarget = 0; this.smogClouds(spots, this.phase === 2 ? 5.5 : 4.5); }
+        return A.t > A.wind + 0.6;
+      } };
     } else if (name === 'rain') {
       const H = this.game.room.H, xs = []; for (let i = 0; i < 7; i++) xs.push(clamp(P.x + (i - 3) * 2.6 + rand(-0.6, 0.6), 2, this.x - this.r - 0.5));
       const warns = xs.map((x) => { const y = this.groundY(x); const w = this.warn(warnCircle(sc, x, y, 1.05)); return { x, y, w }; });
@@ -203,6 +218,16 @@ export class Boss extends Entity {
         if (A.slam) { A.r += dt * 16; const d = this.dist(P); if (!A.hit && !P.dead && Math.abs(d - A.r) < 0.8 + P.r && A.r < this.r + 8) { A.hit = true; P.takeHit({ dmg: this.dmg, kx: P.x - this.x, ky: P.y - this.y, knock: 18, from: [this.x, this.y] }, this); } return A.r > this.r + 9; }
       } };
     }
+  }
+  smogClouds(spots, life) {
+    const g = this.game, room = g.room; let t = 0, tick = 0; g.sfx('toxin_cloud', { pitch: 0.5 });
+    for (const W of spots) particles.burst('smoke', W.x, W.y, 14, { speed: [1, 3], life: 1.4, size: 1.3, size1: 2.6, color: 0x3a3034, alpha: 0.75 });
+    const off = engine.on((dt) => {
+      if (g.room !== room || !this.alive) return off(); if (g.cutscene) return; t += dt; tick -= dt; const P = g.player;
+      for (const W of spots) if (Math.random() < dt * 9) particles.spawn('smoke', { x: W.x + rand(-1.4, 1.4), y: W.y + rand(-1.2, 1.2), vy: 0.4, life: 1.3, size: 1.1, size1: 2.2, color: Math.random() < 0.3 ? 0x5a3a2a : 0x3a3034, alpha: 0.6 });
+      if (tick <= 0) { tick = 0.35; if (P && !P.dead) for (const W of spots) if (Math.hypot(P.x - W.x, P.y - W.y) < 2.1 + P.r * 0.5) { P.slowT = Math.max(P.slowT || 0, 0.6); P.poison = Math.max(P.poison || 0, 1.2 * (1 - (P.st?.toxRes || 0))); if (Math.random() < 0.3) particles.spawn('sweat', { x: P.x + 0.4, y: P.y + P.r, life: 0.5, size: 0.4 }); break; } }
+      if (t > life) off();
+    });
   }
   groundY(x) { const F = this.game.room.field; let y = this.y; for (let i = 0; i < 40; i++) { if (F.sample(x, y - 0.5) > -0.6) break; y -= 0.5; } return Math.max(1, y); }
   // ---------------- update ----------------

@@ -17,18 +17,18 @@ export class TrainingProp extends Entity {
     if (kind === 'bag') {
       this.flowK = 0; this.mass = 1e3; this.drag = 20; this.pushable = false;
       const piv = (this.piv = new THREE.Group()); piv.position.y = 3.2; this.obj.add(piv);
-      const bag = part('punching_bag', 'bag', () => new THREE.Mesh(new THREE.CapsuleGeometry(0.8, 1.2, 6, 16))), cord = part('punching_bag', 'cord', () => new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2)));
+      const bag = part('punching_bag', 'bag', () => new THREE.Mesh(new THREE.CapsuleGeometry(0.8, 1.2, 2, 6))), cord = part('punching_bag', 'cord', () => new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 2.2)));
       const box = new THREE.Box3().setFromObject(bag), h = box.max.y - box.min.y || 2, s = 2.2 / h; bag.scale.setScalar(s); bag.position.y = -3.2 - (box.min.y + box.max.y) / 2 * s; cord.scale.setScalar(s);
       prep(bag, { rough: 0.45, wobble: 0.03, sheen: 0xffe8a0 }); prep(cord, { rough: 0.5 }); piv.add(bag, cord); this.bag = bag;
       this.face = new Face({ size: 128, eyeSize: 0.9, ink: '#3a2006' }); this.face.set('smug'); const fm = faceDecal(this.face, 0.95, 1.1); fm.position.y = -3.2; piv.add(fm);
     } else if (kind === 'fatbag') {
       this.flowK = 0; this.mass = 1e3; this.drag = 20; this.pushable = false;
-      const m = part('fat_deposit', 'fat', () => new THREE.Mesh(new THREE.IcosahedronGeometry(1.3, 3))); const box = new THREE.Box3().setFromObject(m), s = 2.8 / Math.max(0.5, box.max.x - box.min.x); m.scale.setScalar(s); prep(m, { rough: 0.25, wobble: 0.06, sheen: 0xfff0a0 }); this.obj.add(m); this.m = m;
+      const m = part('fat_deposit', 'fat', () => new THREE.Mesh(new THREE.IcosahedronGeometry(1.3, 1))); const box = new THREE.Box3().setFromObject(m), s = 2.8 / Math.max(0.5, box.max.x - box.min.x); m.scale.setScalar(s); prep(m, { rough: 0.25, wobble: 0.06, sheen: 0xfff0a0 }); this.obj.add(m); this.m = m;
       this.face = new Face({ size: 128, eyeSize: 1, ink: '#3a2a06' }); this.face.set('smug'); this.obj.add(faceDecal(this.face, 1.36, 1.1));
-      this.ring = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.05, 8, 60), new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.7, toneMapped: false })); this.obj.add(this.ring);
+      this.ring = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.05, 4, 12), new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.7, toneMapped: false })); this.obj.add(this.ring);
     } else {
       this.flowK = 0.2; this.mass = 0.7; this.drag = 1.4; this.bounce = 0.8;
-      const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 28, 20), cellMaterial({ color: pick([0xffd8a8, 0xc8f0ff, 0xffc8e8, 0xd8ffb8]), sheen: 0xffffff, opacity: 0.92, core: 0.6, wobble: 0.06 })); m.castShadow = true; this.obj.add(m); this.m = m; this.us.push(m.material.userData.u);
+      const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 7), cellMaterial({ color: pick([0xffd8a8, 0xc8f0ff, 0xffc8e8, 0xd8ffb8]), sheen: 0xffffff, opacity: 0.92, core: 0.6, wobble: 0.06 })); m.castShadow = true; this.obj.add(m); this.m = m; this.us.push(m.material.userData.u);
       this.face = new Face({ size: 128, eyeSize: 0.9 }); this.face.set(pick(['happy', 'neutral', 'sleepy'])); this.obj.add(faceDecal(this.face, 0.51, 1.2));
     }
     game.scene.add(this.obj); this.sync();

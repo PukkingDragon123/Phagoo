@@ -3,12 +3,15 @@ import { GLSL_NOISE } from '../core/math.js';
 import { tissueTextures, membraneTextures } from './textures.js';
 
 export const shared = { time: { value: 0 }, beat: { value: 0 } }; // global time + heartbeat pulse 0..1
+// pixel-art texel look: nearest magnification, nearest mips (no shimmer)
+export function crisp(t) { if (t && !t.userData?.crisp) { t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestMipmapNearestFilter; t.userData = { ...(t.userData || {}), crisp: true }; t.needsUpdate = true; } return t; }
 
 // Triplanar wet tissue for level geometry. Vertex color = AO * tint.
 export function tissueMaterial(theme) {
   const T = tissueTextures();
+  Object.values(T).forEach(crisp);
   const m = new THREE.MeshPhysicalMaterial({
-    vertexColors: true, roughness: 0.7, metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.6,
+    flatShading: true, vertexColors: true, roughness: 0.7, metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.6,
     sheen: 0.6, sheenColor: new THREE.Color(theme.sheen ?? 0xff8a8a), sheenRoughness: 0.5, envMapIntensity: 0.45,
   });
   const u = {
@@ -24,17 +27,18 @@ export function tissueMaterial(theme) {
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWP = (modelMatrix*vec4(transformed,1.0)).xyz; vWN = normalize(mat3(modelMatrix)*objectNormal);');
     s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>
       varying vec3 vWP; varying vec3 vWN; uniform sampler2D tAlb, tNrm, tRgh, tMask; uniform float uScale, uVeinGlow, uTime, uBeat; uniform vec3 uTint, uVein, uHaze;
-      vec3 triW(){ vec3 w = pow(abs(normalize(vWN)), vec3(4.0)); return w/(w.x+w.y+w.z); }
+      vec3 fN(){ return normalize(cross(dFdx(vWP), dFdy(vWP))); }
+      vec3 triW(){ vec3 w = pow(abs(fN()), vec3(4.0)); return w/(w.x+w.y+w.z); }
       vec4 tri(sampler2D t){ vec3 w = triW(); vec3 p = vWP*uScale; return texture2D(t,p.zy)*w.x + texture2D(t,p.xz)*w.y + texture2D(t,p.xy)*w.z; }`)
       .replace('#include <map_fragment>', `vec4 tA = tri(tAlb); diffuseColor.rgb *= mix(vec3(1.0), tA.rgb * 1.25, 0.8) * uTint;
         float fz = smoothstep(1.4, 4.2, vWP.z); diffuseColor.rgb *= mix(1.0, 0.22, fz);
-        float haze = smoothstep(-0.6, -5.0, vWP.z); float side = (1.0 - abs(normalize(vWN).z)) * (1.0 - smoothstep(0.5, 2.0, abs(vWP.z)));
+        float haze = smoothstep(-0.6, -5.0, vWP.z); float side = (1.0 - abs(fN().z)) * (1.0 - smoothstep(0.5, 2.0, abs(vWP.z)));
         diffuseColor.rgb *= (1.0 + side * 0.9) * (1.0 - haze * 0.9);`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(roughness * (0.6 + tri(tRgh).g), 0.85, haze);')
       .replace('#include <normal_fragment_maps>', `{
-        vec3 w = triW(); vec3 p = vWP*uScale; vec3 n = normalize(vWN);
+        vec3 w = triW(); vec3 p = vWP*uScale; vec3 n = fN();
         vec3 tx = texture2D(tNrm,p.zy).xyz*2.0-1.0, ty = texture2D(tNrm,p.xz).xyz*2.0-1.0, tz = texture2D(tNrm,p.xy).xyz*2.0-1.0;
-        tx = vec3(tx.xy + n.zy, abs(tx.z)*n.x); ty = vec3(ty.xy + n.xz, abs(ty.z)*n.y); tz = vec3(tz.xy + n.xy, abs(tz.z)*n.z);
+        tx.xy *= 0.3; ty.xy *= 0.3; tz.xy *= 0.3; tx = vec3(tx.xy + n.zy, abs(tx.z)*n.x); ty = vec3(ty.xy + n.xz, abs(ty.z)*n.y); tz = vec3(tz.xy + n.xy, abs(tz.z)*n.z);
         vec3 wn = normalize(tx.zyx*w.x + ty.xzy*w.y + tz.xyz*w.z);
         normal = normalize((viewMatrix*vec4(wn,0.0)).xyz); }`)
       .replace('#include <lights_physical_fragment>', '#include <lights_physical_fragment>\n material.clearcoat *= (1.0 - haze);')
@@ -48,14 +52,14 @@ export function tissueMaterial(theme) {
 // Soft translucent wet membrane for cell characters. Wobble, hit flash, tint, fresnel alpha.
 // Painted light: soft 3-tone ramp on direct diffuse, muted specular (gouache instead of glossy plastic)
 export const PAINT_GLSL = `
-  { float dl = dot(reflectedLight.directDiffuse, vec3(0.299,0.587,0.114)); float b = clamp(dl, 0.0, 1.6) * 2.6;
-    float q = (floor(b) + smoothstep(0.32, 0.68, fract(b))) / 2.6; reflectedLight.directDiffuse *= mix(1.0, q / max(dl, 1e-4), 0.75);
-    reflectedLight.directSpecular *= 0.28; reflectedLight.indirectSpecular *= 0.35; reflectedLight.indirectDiffuse *= 1.12; }`;
+  { float dl = dot(reflectedLight.directDiffuse, vec3(0.299,0.587,0.114)); float q = floor(clamp(dl, 0.0, 1.5) * 2.5 + 0.55) / 2.5;
+    reflectedLight.directDiffuse *= mix(1.0, q / max(dl, 1e-4), 0.9);
+    reflectedLight.directSpecular *= 0.12; reflectedLight.indirectSpecular *= 0.2; reflectedLight.indirectDiffuse *= 1.18; }`;
 export function cellMaterial({ color = 0xf6f2ff, sheen = 0xc9b8ff, map, normalMap, opacity = 0.93, core = 0.55, wobble = 0.035, emissive = 0x000000, rough = 0.32, transmissive = false } = {}) {
   const M = membraneTextures();
   const m = new THREE.MeshPhysicalMaterial({
-    color, map: map ?? M.map, normalMap: normalMap ?? M.normalMap, normalScale: new THREE.Vector2(0.6, 0.6),
-    roughness: Math.max(rough, 0.62), metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.55, sheen: 0.8, sheenColor: new THREE.Color(sheen), sheenRoughness: 0.6,
+    flatShading: true, color, map: crisp(map ?? M.map),
+    roughness: Math.max(rough, 0.62), metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.55, sheen: 0.35, sheenColor: new THREE.Color(sheen), sheenRoughness: 0.8,
     transparent: opacity < 1, opacity: 1, emissive, envMapIntensity: 0.4, depthWrite: true,
   });
   const u = {
@@ -68,7 +72,7 @@ export function cellMaterial({ color = 0xf6f2ff, sheen = 0xc9b8ff, map, normalMa
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime, uWob;\n' + GLSL_NOISE)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         float wn = snoise(position*1.6 + vec3(uTime*0.9, uTime*0.7, 0.0)) + 0.5*snoise(position*3.4 - uTime*1.3);
-        transformed += normal * wn * uWob;`);
+        transformed += normalize(position + 1e-5) * wn * uWob; // radial (not per-face normal) so faceted meshes never crack`);
     s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFlash, uTintA, uCore, uOpacity, uGlow, uInkRim; uniform vec3 uTintC, uGlowC;')
       .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb*uTintC*1.4, uTintA);')
       .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + PAINT_GLSL)

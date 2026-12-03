@@ -10,7 +10,7 @@ import { updateFx, clearFx, shockwave, glowBall } from '../gfx/fx.js';
 import { shared } from '../gfx/materials.js';
 import { Player } from '../entities/player.js';
 import { Enemy, Projectile } from '../entities/enemies.js';
-import { GlucoseBlock, Pickup, Blocker, MemoryBubble } from '../entities/props.js';
+import { GlucoseBlock, Pickup, Blocker, MemoryBubble, AirBubble } from '../entities/props.js';
 import { Nurse } from '../entities/npc.js';
 import { Dialogue } from './dialogue.js';
 import { S, stats, bus, save, trophy, settings } from './state.js';
@@ -27,6 +27,7 @@ export class Game {
     this.dialogue = new Dialogue(ui.root, this); this.hud = null; this.transitioning = false; this.beatT = 0; this.abilities = {}; this.gone = {};
     particles.init(this.scene);
     this.offUpdate = engine.on((dt, raw) => this.update(dt, raw));
+    try { Object.defineProperty(window, '__S', { get: () => S, configurable: true }); } catch {} // debug/test hook
   }
   // ---- audio wrappers ----
   sfx(n, o) { try { audio.play(SFX_ALIAS[n] ?? n, o); } catch {} }
@@ -58,7 +59,7 @@ export class Game {
     for (const e of [...this.entities]) if (e !== this.player) this.removeEntity(e);
     this.entities = this.player ? [this.player] : [];
     this.flow?.dispose(); this.flow = null; particles.clear(); clearFx(); this.dialogue.clear();
-    this.room?.dispose(this.scene);
+    this.room?.dispose(this.scene); this.acidY = null; this.rs = null; if (this.hud?.bossRef) this.hud.bossBar(null);
     const room = (this.room = new Room(def)); room.build(this.scene);
     const T = room.theme; this.scene.fog.color.set(T.fog); this.scene.fog.density = def.fogD ?? T.fogD; this.scene.background.set(T.bg);
     engine.hemi.color.set(T.hemiTop); engine.hemi.groundColor.set(T.hemiBot); engine.key.color.set(T.key); engine.rim.color.set(T.rim);
@@ -66,6 +67,7 @@ export class Game {
     this.flow = new BloodFlow(this.scene, room, def.rbc ?? {});
     S.room = id; S.visited[id] = true;
     if (Object.keys(ROOMS).filter((k) => ROOMS[k].region === 'bloodstream').every((k) => S.visited[k])) trophy('explorer');
+    if (def.region === 'crossroads' && Object.keys(ROOMS).filter((k) => ROOMS[k].region === 'crossroads').every((k) => S.visited[k])) trophy('crossroads');
     // spawn player
     let px, py;
     if (o.at) [px, py] = o.at;
@@ -76,7 +78,7 @@ export class Game {
     this.populate(room);
     engine.rig.follow = this.player; engine.rig.bounds = def.noBounds ? null : room.bounds; engine.rig.tz = def.camZ ?? 17; engine.rig.lookX = 0; engine.rig.lookY = 0; engine.rig.override = null; engine.snapCamera();
     if (def.music !== undefined && !o.keepMusic) this.music(def.music); if (def.amb !== undefined) this.amb(def.amb);
-    this.hud?.areaTitle(def);
+    this.hud?.areaTitle(def); if (def.regionName) this.hud?.areaEl?.querySelector('small') && (this.hud.areaEl.querySelector('small').textContent = def.regionName);
     const first = !S.flags['seen_' + id]; S.flags['seen_' + id] = true;
     if (!o.instant) this.hud?.transition(false, o.wipe);
     this.triggers = (def.triggers || []).map((t) => ({ ...t, fired: false }));
@@ -85,14 +87,15 @@ export class Game {
   }
   populate(room) {
     const id = room.id, G = (this.gone[id] ||= S.flags['gone_' + id] || {});
-    const enemyCh = { s: 'staph', c: 'strep', e: 'ecoli', t: 'toxin', z: 'spiro', x: 'crab', b: 'biofilm', K: 'shadow', d: 'dummy' };
+    const enemyCh = { s: 'staph', c: 'strep', e: 'ecoli', t: 'toxin', z: 'spiro', x: 'crab', b: 'biofilm', K: 'shadow', d: 'dummy', p: 'spore', v: 'virus', h: 'pylori' };
     room.spawns.forEach((sp, i) => {
       const key = sp.ch + i; if (G[key]) return;
       let e = null;
       if (enemyCh[sp.ch]) e = this.spawnEnemy(enemyCh[sp.ch], sp.x, sp.y, { variant: (room.def.variants || {})[i] || (Math.random() < (room.def.glowChance ?? 0.06) ? 'glow' : Math.random() < (room.def.rotChance ?? 0.06) ? 'rotten' : null), path: room.def.shadowPath });
       else if (sp.ch === 'g' || sp.ch === 'G') { e = new GlucoseBlock(this, sp.x, sp.y, { big: sp.ch === 'G' }); this.entities.push(e); }
       else if (sp.ch === 'F' || sp.ch === 'C' || sp.ch === 'M') { const kind = { F: 'fat', C: 'clot', M: 'membrane' }[sp.ch]; if (S.flags['open_' + id + key]) return; e = new Blocker(this, kind, sp.x, sp.y, { key: id + key, r: kind === 'membrane' ? 0.6 : 1.5, h: 4 }); this.entities.push(e); }
-      else if (sp.ch === 'm') { const mid = id + ':' + i; if (S.collect[mid]) return; e = new MemoryBubble(this, sp.x, sp.y, { id: mid, n: room.def.memories?.[0] }); this.entities.push(e); }
+      else if (sp.ch === 'm') { const mid = id + ':' + i; if (S.collect[mid]) return; e = new MemoryBubble(this, sp.x, sp.y, { id: mid, n: room.def.memories?.[0], mem: room.def.memText }); this.entities.push(e); }
+      else if (sp.ch === 'o') { e = new AirBubble(this, sp.x, sp.y); this.entities.push(e); }
       else if (sp.ch === 'N') { e = new Nurse(this, sp.x, sp.y); this.entities.push(e); this.nurse = e; }
       if (e) e.spawnKey = key;
     });
@@ -222,7 +225,7 @@ export class Game {
     this.hud?.dispose(); this.hud = null; engine.rig.follow = null; engine.rig.override = null; engine.timeScale = 1;
   }
   setCheckpoint(nurse) { S.checkpoint = { room: this.room.id, x: nurse.x, y: nurse.y }; S.hp = this.player.maxHp; save(); }
-  collectMemory(o) { S.collect[o.id] = true; this.hud?.memory(o); save(); }
+  collectMemory(o) { S.collect[o.id] = true; this.hud?.memory(o); const c = this.hud?.center; if (o.mem && c) { const b = c.querySelector('b'), p = c.querySelector('p'); if (b) b.textContent = o.mem.title; if (p) p.textContent = o.mem.text; } save(); }
 }
 const SFX_ALIAS = { transition_whoosh: 'current_whoosh', area_title: 'sparkle', chapter: 'trophy', radio: 'ui_open', cutin: 'shockwave', boss_title: 'boss_slam', unlock: 'mutation', death_sting: 'death', memory: 'sparkle', boss_hurt: 'armor_break', ui_upgrade: 'ui_upgrade' };
 function pickLine(a) { return a[(Math.random() * a.length) | 0]; }

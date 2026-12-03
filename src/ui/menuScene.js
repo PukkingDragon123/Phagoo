@@ -35,7 +35,7 @@ export class MenuScene {
     m.addHat('heli'); m.addCape(); scene.add(m.root); m.root.position.set(15.4, 11.72, 0.4); m.face.set('determined');
     this.add(m.root);
     // vessel dome far behind
-    const dome = new THREE.IcosahedronGeometry(110, 5); const p = dome.attributes.position, v = new THREE.Vector3();
+    const dome = new THREE.IcosahedronGeometry(110, 1); const p = dome.attributes.position, v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const n = noise3(v.x * 0.03, v.y * 0.03, v.z * 0.03) * 14 + noise3(v.x * 0.1, v.y * 0.1, v.z * 0.1) * 4; v.multiplyScalar(1 + n / 110); p.setXYZ(i, v.x, v.y, v.z); }
     dome.computeVertexNormals(); const dm = tissueMaterial({ ...T, haze: 0.35 }); dm.side = THREE.BackSide;
     const dmesh = new THREE.Mesh(dome, dm); dmesh.position.set(40, 10, -60); dmesh.scale.set(1.6, 0.7, 1); scene.add(dmesh); this.add(dmesh);
@@ -45,7 +45,7 @@ export class MenuScene {
     this.heartLight = new THREE.PointLight(0xff5a40, 0, 200, 1.2); this.heartLight.position.set(40, 20, -40); scene.add(this.heartLight); this.add(this.heartLight);
     const heroLight = new THREE.PointLight(0xffe8f0, 9, 9, 1.6); heroLight.position.set(16.5, 13.6, 3); scene.add(heroLight); this.add(heroLight);
     // colossal blood river
-    const geo = geometryOf('rbc', 'rbc', () => new THREE.TorusGeometry(0.5, 0.25, 10, 20)); const src = materialOf('rbc', 'rbc');
+    const geo = geometryOf('rbc', 'rbc', () => new THREE.TorusGeometry(0.5, 0.25, 4, 12)); const src = materialOf('rbc', 'rbc');
     const mat = src ? upgradeMaterial(src, { rough: 0.28, sheen: 0xff7080 }) : new THREE.MeshPhysicalMaterial({ color: 0xc01828, roughness: 0.3, clearcoat: 1 });
     const N = 1100; const inst = (this.river = new THREE.InstancedMesh(geo, mat, N)); inst.frustumCulled = false; scene.add(inst); this.add(inst);
     this.curve = new THREE.CatmullRomCurve3([new THREE.Vector3(130, -8, -150), new THREE.Vector3(72, -2, -75), new THREE.Vector3(44, 2, -32), new THREE.Vector3(33, 4, -8), new THREE.Vector3(31, 5, 8), new THREE.Vector3(36, 6, 32)]);

@@ -41,7 +41,7 @@ export class Firefighter extends Entity {
     const S = 1.35 / 2.2;
     const body = new THREE.Group(); body.scale.setScalar(S); this.root.add(body); this.bodyG = body;
     for (const n of ['torso', 'arm_L', 'arm_R', 'fist_L', 'fist_R']) { const p = partInPlace('muscle', n); if (p) { this.parts[n] = p; body.add(p); } }
-    if (!this.parts.torso) { const t = new THREE.Mesh(new THREE.SphereGeometry(2.2, 24, 16)); body.add(t); this.parts.torso = t; }
+    if (!this.parts.torso) { const t = new THREE.Mesh(new THREE.SphereGeometry(2.2, 10, 7)); body.add(t); this.parts.torso = t; }
     for (const s of ['L', 'R']) { const a = this.parts['arm_' + s], f = this.parts['fist_' + s]; if (a && f && f.parent !== a) a.attach(f); }
     this.us = []; body.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { rough: 0.3, wobble: 0.015, sheen: 0xffb0a0 }); c.castShadow = true; this.us.push(c.material.userData.u); } });
     const helm = new THREE.Group(); for (const n of ['helmet', 'badge']) { const p = partInPlace('fire_helmet', n); if (p) helm.add(p); } helm.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { rough: 0.2, sheen: 0xffffff }); c.castShadow = true; } });
@@ -81,7 +81,7 @@ export class Nurse extends Entity {
     super(game, x, y, 0.8); this.name = 'Nurse Mari'; this.voice = 'nurse'; this.team = 'npc'; this.flowK = 0; this.drag = 4; this.t = 0; this.headH = 1.6; this.talkable = true;
     this.root = new THREE.Group(); this.obj.add(this.root); const S = 0.8 / 1.1; const g = new THREE.Group(); g.scale.setScalar(S); this.root.add(g); this.g = g; this.parts = {};
     for (const n of ['nurse_body', 'nurse_cap', 'syringe', 'bag']) { const p = partInPlace('nurse', n); if (p) { this.parts[n] = p; g.add(p); } }
-    if (!this.parts.nurse_body) { const b = new THREE.Mesh(new THREE.SphereGeometry(1.1, 24, 16)); g.add(b); this.parts.nurse_body = b; }
+    if (!this.parts.nurse_body) { const b = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 7)); g.add(b); this.parts.nurse_body = b; }
     this.us = []; g.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { rough: 0.3, wobble: 0.02, sheen: 0xffc0e0, cell: c.name === 'nurse_body', opacity: c.name === 'nurse_body' ? 0.95 : 1, core: 0.8 }); c.castShadow = true; this.us.push(c.material.userData.u); } });
     this.face = new Face({ size: 256, lashes: true, eyeSize: 1.1, cheeks: '#ff8ab0', ink: '#2a0a1a' }); this.face.set('happy'); this.face.cur.blush = 0.6;
     const fm = faceDecal(this.face, 1.13, 1.2); g.add(fm);

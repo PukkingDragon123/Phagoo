@@ -12,6 +12,12 @@ export const THEMES = {
   gym: { haze: 0x401408, wall: [1.0, 0.56, 0.46], back: [0.6, 0.18, 0.14], top: [1.0, 0.72, 0.6], fog: 0x2a0a06, fogD: 0.022, bg: 0x1a0603, vein: 0xff5a20, veinGlow: 0.4, sheen: 0xffb080, hemiTop: 0xffe0c0, hemiBot: 0x40100a, key: 0xfff0d8, rim: 0xff8040, mote: 0xffd0a0, stripes: true },
   marrow: { haze: 0x402014, wall: [1.0, 0.86, 0.66], back: [0.6, 0.32, 0.26], top: [1.0, 0.94, 0.8], fog: 0x2a1408, fogD: 0.024, bg: 0x1a0a06, vein: 0xff6070, veinGlow: 0.3, sheen: 0xffe0c0, hemiTop: 0xfff0e0, hemiBot: 0x40201a, key: 0xfff4e0, rim: 0xffa070, mote: 0xfff0c0 },
   wound: { haze: 0x401006, wall: [1.0, 0.42, 0.3], back: [0.5, 0.1, 0.06], top: [1.0, 0.75, 0.45], fog: 0x300806, fogD: 0.03, bg: 0x1c0402, vein: 0xffa020, veinGlow: 0.6, sheen: 0xffc070, hemiTop: 0xffd0a0, hemiBot: 0x400806, key: 0xffe8c8, rim: 0xff6a20, mote: 0xffe080 },
+  // chapter II — the crossroads (throat / lungs / stomach / nerve) in the same warm painterly key
+  lymph: { haze: 0x3a2c14, wall: [0.94, 0.78, 0.56], back: [0.42, 0.28, 0.16], top: [1.0, 0.92, 0.72], fog: 0x24180a, fogD: 0.026, bg: 0x120a04, vein: 0xe0a040, veinGlow: 0.3, sheen: 0xfff0c0, hemiTop: 0xfff0d8, hemiBot: 0x3a2410, key: 0xfff6e4, rim: 0xe8b060, mote: 0xfff0c8 },
+  lung: { haze: 0x3a1828, wall: [1.0, 0.68, 0.72], back: [0.5, 0.22, 0.32], top: [1.0, 0.86, 0.88], fog: 0x26101a, fogD: 0.022, bg: 0x14060c, vein: 0xe0607a, veinGlow: 0.32, sheen: 0xffd8e4, hemiTop: 0xffe8f0, hemiBot: 0x3a1020, key: 0xfff4f6, rim: 0xd890b8, mote: 0xfff0f4 },
+  acid: { haze: 0x3a280a, wall: [0.98, 0.62, 0.4], back: [0.46, 0.24, 0.1], top: [1.0, 0.84, 0.56], fog: 0x281806, fogD: 0.028, bg: 0x140a02, vein: 0xd8b030, veinGlow: 0.42, sheen: 0xffe0a0, hemiTop: 0xfff0c8, hemiBot: 0x3a2008, key: 0xfff0d8, rim: 0xe0b040, mote: 0xf0f0a8 },
+  nerve: { haze: 0x241a34, wall: [0.8, 0.66, 0.84], back: [0.28, 0.16, 0.34], top: [0.96, 0.88, 0.98], fog: 0x140c1e, fogD: 0.03, bg: 0x0a0610, vein: 0xb8a0ff, veinGlow: 0.45, sheen: 0xf0e0ff, hemiTop: 0xf0e4ff, hemiBot: 0x24102c, key: 0xfff0ff, rim: 0xa890e0, mote: 0xe8e0ff },
+  tar: { haze: 0x2a1a14, wall: [0.62, 0.48, 0.46], back: [0.22, 0.14, 0.12], top: [0.8, 0.66, 0.6], fog: 0x1a0e0a, fogD: 0.034, bg: 0x0c0604, vein: 0xff8040, veinGlow: 0.38, sheen: 0xc8a8a0, hemiTop: 0xe8d4c8, hemiBot: 0x2a1410, key: 0xffece0, rim: 0xff9050, mote: 0xc0a898 },
 };
 const smax = (a, b, k) => { const h = clamp(0.5 - 0.5 * (b - a) / k); return b * (1 - h) + a * h + k * h * (1 - h); };
 
@@ -113,7 +119,7 @@ export class Room {
       for (let s = 0; s < 9; s++) { const sz = this.surfaceZ(x, y); if (sz === null) { ok = false; break; } pts.push(new THREE.Vector3(x, y, sz + 0.06)); a += (rnd() - 0.5) * 1.1; x += Math.cos(a) * 1.6; y += Math.sin(a) * 1.6; }
       if (ok) curves.push({ c: new THREE.CatmullRomCurve3(pts), r: 0.05 + rnd() * 0.13 });
     }
-    const geos = curves.map(({ c, r }) => new THREE.TubeGeometry(c, 28, r, 6, false));
+    const geos = curves.map(({ c, r }) => new THREE.TubeGeometry(c, 28, r, 5, false));
     if (!geos.length) return;
     const merged = mergeGeos(geos);
     const m = new THREE.MeshPhysicalMaterial({ color: 0x8a0a1a, roughness: 0.25, clearcoat: 1, emissive: new THREE.Color(T.vein), emissiveIntensity: 0.25 });

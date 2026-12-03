@@ -122,7 +122,7 @@ async function explosion(g) {
   await g.loadRoom('panic', null, { wipe: 'R' });
 }
 function spawnMalignus(g, x, y, z) {
-  const grp = new THREE.Group(); const m = part('cancer', 'cancer', () => new THREE.Mesh(new THREE.IcosahedronGeometry(4, 3)));
+  const grp = new THREE.Group(); const m = part('cancer', 'cancer', () => new THREE.Mesh(new THREE.IcosahedronGeometry(4, 1)));
   m.traverse((c) => { if (c.isMesh) c.material = upgradeMaterial(c.material, { emissive: 0xff1a80, emissiveIntensity: 2.2, wobble: 0.08, sheen: 0x8a2060 }); }); grp.add(m);
   for (let i = 1; i <= 6; i++) { const t = partInPlace('cancer', 'tendril_' + i); if (t) { t.traverse((c) => { if (c.isMesh) c.material = upgradeMaterial(c.material, { emissive: 0xff1a80, emissiveIntensity: 1.4, wobble: 0.1 }); }); grp.add(t); } }
   const f = new (G.FaceClass)({ size: 256, ink: '#000', brows: true, eyeSize: 1.3 }); f.set('evil'); const fm = G.faceDecal(f, 4.05, 1.1); grp.add(fm);
@@ -302,7 +302,7 @@ export async function gym(g, first) {
 async function trainStep(g, text, fn) { g.hud?.objective(text); await fn(); g.hud?.objective(null); g.sfx('ui_upgrade'); await wait(0.4); }
 async function ringCourse(g, pts) {
   for (const [x, y] of pts) {
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.12, 12, 40), new THREE.MeshBasicMaterial({ color: 0xffe08a, toneMapped: false })); ring.position.set(x, y, 0); g.scene.add(ring);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(1.1, 0.12, 4, 12), new THREE.MeshBasicMaterial({ color: 0xffe08a, toneMapped: false })); ring.position.set(x, y, 0); g.scene.add(ring);
     const L = new THREE.PointLight(0xffd080, 8, 5); L.position.set(x, y, 1); g.scene.add(L);
     await g.waitUntil(() => { ring.rotation.y += 0.05; ring.scale.setScalar(1 + Math.sin(engine.time * 6) * 0.06); return Math.hypot(g.player.x - x, g.player.y - y) < 1.3; });
     g.sfx('glucose_pickup', { pitch: 1.2 }); particles.burst('sparkle', x, y, 16, { add: true, speed: [2, 6], life: 0.5, size: 0.4, color: 0xffe08a }); g.scene.remove(ring, L);
@@ -413,7 +413,7 @@ export async function bossDefeated(g) {
   g.hud?.objective(null);
   // special cinematic engulf
   await cut(true); g.sfx('engulf_done', { pitch: 0.5 }); engine.shake(0.6);
-  const bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 48, 32), P.model.mat.clone()); bubble.material.userData = P.model.mat.userData; bubble.position.set(B.x, B.y, 0); g.scene.add(bubble);
+  const bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7), P.model.mat.clone()); bubble.material.userData = P.model.mat.userData; bubble.position.set(B.x, B.y, 0); g.scene.add(bubble);
   let t = 0; await new Promise((r) => { const off = engine.on((dt) => { t += dt; const u = clamp(t / 2.4); bubble.scale.setScalar(B.r * 1.4 * (1 + Math.sin(t * 8) * 0.04 * (1 - u)) * (1 - u * 0.82) + 0.3); B.obj.scale.setScalar(Math.max(0.05, 1 - u * 0.92)); if (Math.random() < 0.7) particles.spawn('digest', { x: B.x + rand(-2, 2) * (1 - u), y: B.y + rand(-2, 2) * (1 - u), life: 0.8, size: 0.5, vy: 1 }); bubble.position.x = B.x + (P.x - B.x) * u; bubble.position.y = B.y + (P.y - B.y) * u; B.obj.position.copy(bubble.position); if (t > 2.4) { off(); r(); } }); });
   g.scene.remove(bubble); g.removeEntity(B); g.sfx('burp', { pitch: 0.7 }); g.sfx('digest_done'); P.model.squash(0.8); engine.shake(0.5);
   particles.burst('sparkle', P.x, P.y, 40, { add: true, speed: [3, 10], life: 1, size: 0.5, color: 0xffe080 });
