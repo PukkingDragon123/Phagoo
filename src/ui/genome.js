@@ -5,6 +5,7 @@
 // plasmids. Rendered through the game's low-res pixel pass with pixel labels; the DOM is notched pixel panels.
 import * as THREE from 'three';
 import { EffectComposer, RenderPass, EffectPass, BloomEffect, ToneMappingEffect, ToneMappingMode } from 'postprocessing';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
 import { getIcon, ICONS } from './icons3d.js';
@@ -26,7 +27,7 @@ const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X'];
 const TYPE_COL = { active: '#ff5a7a', passive: '#4fd8ff', merged: '#ffd84a' };
 const BASES = ['#6fe36a', '#ff5a6a', '#ffe14a', '#41c8ff']; // A T G C
 const BG = 0x0a0612, FOV = 35, ICON_PX = 40; // icons3d bakes 40px pixel sprites (nearest-upscaled to 128)
-const HUB_R = 3.6, ROOT_R = 5.4, TIER_R = 1.7, NODE_R = 0.48, MIN_ARC = 1.18;
+const HUB_R = 3.25, ROOT_R = 4.85, TIER_R = 1.55, NODE_R = 0.48, MIN_ARC = 1.18;
 const DIVE = 0.35, INTRO = 1.1, OUT = 0.24;
 
 // ---------------------------------------------------------------- tiny utils
@@ -69,7 +70,9 @@ function outline1(c, ink = [0, 0, 0]) { // 1px hard outline around opaque pixels
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const k = y * W + x; if (on[k]) { d[k * 4 + 3] = 255; continue; } let n = 0; for (let dy = -1; dy <= 1 && !n; dy++) for (let dx = -1; dx <= 1; dx++) { const X = x + dx, Y = y + dy; if (X >= 0 && Y >= 0 && X < W && Y < H && on[Y * W + X]) { n = 1; break; } } if (n) { d[k * 4] = ink[0]; d[k * 4 + 1] = ink[1]; d[k * 4 + 2] = ink[2]; d[k * 4 + 3] = 255; } else d[k * 4 + 3] = 0; }
   g.putImageData(id, 0, 0); return c;
 }
-function spliceSprite() { // a pixel double helix (pink/cyan strands, A-T/G-C rungs) for the SPLICE tile
+let _spliceC = null;
+function spliceSprite(k = 1) {
+  if (k > 1) { const key = '#splice' + k; if (_spr.has(key)) return _spr.get(key); spliceSprite(); const c = cv(22 * k, 24 * k), g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(_spliceC, 0, 0, 22 * k, 24 * k); const u = c.toDataURL(); _spr.set(key, u); return u; } // a pixel double helix (pink/cyan strands, A-T/G-C rungs) for the SPLICE tile
   if (_spr.has('#splice')) return _spr.get('#splice');
   const W = 22, H = 24, c = cv(W, H), g = c.getContext('2d');
   for (let y = 1; y < H - 1; y++) {
@@ -78,20 +81,30 @@ function spliceSprite() { // a pixel double helix (pink/cyan strands, A-T/G-C ru
     const draw = (x, col) => { g.fillStyle = col; g.fillRect(x, y, 2, 1); };
     if (frontA) { draw(xb, '#41c8ff'); draw(xa, '#ff5a8a'); } else { draw(xa, '#ff5a8a'); draw(xb, '#41c8ff'); }
   }
-  const u = outline1(c).toDataURL(); _spr.set('#splice', u); return u;
+  _spliceC = outline1(c); const u = _spliceC.toDataURL(); _spr.set('#splice', u); return u;
 }
 
 // ---------------------------------------------------------------- icons (icons3d → native 40px pixel sprites)
 const hasIcon = (n) => !!(n && ICONS[n]);
 const _icn = new Map(), _url = new Map(), _tex = new Map();
+const _bb = new Map();
+function iconBox(name) { // tight square crop around the sprite's opaque pixels (union of a few frames), so icons fill their tiles
+  if (_bb.has(name)) return _bb.get(name);
+  const c = cv(ICON_PX, ICON_PX), g = c.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = false; let x0 = ICON_PX, y0 = ICON_PX, x1 = -1, y1 = -1;
+  for (const f of [0, 2, 4, 6]) { g.clearRect(0, 0, ICON_PX, ICON_PX); g.drawImage(getIcon(name, f), 0, 0, ICON_PX, ICON_PX); const d = g.getImageData(0, 0, ICON_PX, ICON_PX).data;
+    for (let y = 0; y < ICON_PX; y++) for (let x = 0; x < ICON_PX; x++) if (d[(y * ICON_PX + x) * 4 + 3] > 110) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; } }
+  let box = { x: 0, y: 0, s: ICON_PX };
+  if (x1 >= 0) { const s = clamp(Math.max(x1 - x0 + 1, y1 - y0 + 1) + 2, 12, ICON_PX); box = { s, x: clamp(Math.round((x0 + x1 + 1) / 2 - s / 2), 0, ICON_PX - s), y: clamp(Math.round((y0 + y1 + 1) / 2 - s / 2), 0, ICON_PX - s) }; }
+  _bb.set(name, box); return box;
+}
 function iconPx(name, px = ICON_PX, frame = 0) {
   const key = `${name}|${px}|${frame}`; if (_icn.has(key)) return _icn.get(key);
   let out = null;
   if (hasIcon(name)) {
     const a = cv(ICON_PX, ICON_PX), ag = a.getContext('2d'); ag.imageSmoothingEnabled = false; ag.drawImage(getIcon(name, frame), 0, 0, ICON_PX, ICON_PX);
-    if (px === ICON_PX) out = a;
-    else { out = cv(px, px); const g = out.getContext('2d', { willReadFrequently: true }); g.imageSmoothingEnabled = px < ICON_PX; g.imageSmoothingQuality = 'high'; g.drawImage(a, 0, 0, px, px);
-      if (px < ICON_PX) { const id = g.getImageData(0, 0, px, px), d = id.data; for (let i = 3; i < d.length; i += 4) d[i] = d[i] > 110 ? 255 : 0; g.putImageData(id, 0, 0); } }
+    const b = iconBox(name); out = cv(px, px); const g = out.getContext('2d', { willReadFrequently: true });
+    if (px >= b.s) { g.imageSmoothingEnabled = false; g.drawImage(a, b.x, b.y, b.s, b.s, 0, 0, px, px); }
+    else { g.imageSmoothingEnabled = true; g.imageSmoothingQuality = 'high'; g.drawImage(a, b.x, b.y, b.s, b.s, 0, 0, px, px); const id = g.getImageData(0, 0, px, px), d = id.data; for (let i = 3; i < d.length; i += 4) d[i] = d[i] > 110 ? 255 : 0; g.putImageData(id, 0, 0); }
   }
   _icn.set(key, out); return out;
 }
@@ -295,7 +308,7 @@ export class GenomeScreen {
   finish() {
     if (!this.phase) return; const g = this.ui.game; this.phase = null;
     this.off?.(); this.unsub?.forEach((f) => f()); this.unsub = null; removeEventListener('resize', this.onResize); this.endDrag(true);
-    engine.rig.override = this.prevOverride || null; engine.portrait = this.prevPortrait || null; engine.skipMain = false; engine.timeScale = 1;
+    this.unpixelate(); engine.rig.override = this.prevOverride || null; engine.portrait = this.prevPortrait || null; engine.skipMain = false; engine.timeScale = 1;
     if (g) { g.paused = false; g.hud?.show?.(true); }
     this.ui.cursor?.classList.remove('gn-hot', 'gn-grab');
     for (const l of [this.hovLab, this.coreLab, ...(this.hubs || []).map((h) => h.lab)]) l?.hide();
@@ -305,7 +318,7 @@ export class GenomeScreen {
     const off = engine.on((dt, raw) => { k -= (raw || 1 / 60) / 0.3; f?.set(Math.max(0, k), cx, cy); if (k <= 0) { off(); dom.remove(); } });
   }
   enterTree() {
-    this.phase = 'tree'; this.pt = 0; this.it = 0; engine.skipMain = true; this.dom.classList.add('in'); this.introCam = true; this.introD = 5.2;
+    this.phase = 'tree'; this.pt = 0; this.it = 0; engine.skipMain = true; this.resize(); this.dom.classList.add('in'); this.introCam = true; this.introD = 5.2;
     const v = this.view; v.x = v.y = v.tx = v.ty = 0; v.d = this.introD; v.td = this.fitD; this.measure(); sfx('sparkle', { vol: 0.5 });
     for (const nd of this.nodes.values()) nd.pop.scale.setScalar(0.001); for (const h of this.hubs) h.pop.scale.setScalar(0.001);
   }
@@ -324,10 +337,10 @@ export class GenomeScreen {
     this.plasmids = new Map(); this.plasmidGroup = new THREE.Group(); sc.add(this.plasmidGroup);
     // buffer-space overlay for pixel labels (drawn after the post chain, so text stays pure black/white)
     this.lscene = new THREE.Scene(); this.lcam = new THREE.OrthographicCamera(0, 1, 1, 0, -1, 1);
-    this.coreLab = new PixLabel(this.lscene); this.hovLab = new PixLabel(this.lscene);
+    this.coreLab = new PixLabel(this.lscene); this.hovLab = new PixLabel(this.lscene); this.hovLab.m.renderOrder = 10;
     const c = (this.composer = new EffectComposer(engine.renderer, { multisampling: 0, frameBufferType: THREE.HalfFloatType }));
     c.addPass(new RenderPass(sc, this.cam));
-    c.addPass(new EffectPass(this.cam, new BloomEffect({ intensity: 0.8, luminanceThreshold: 0.6, luminanceSmoothing: 0.1, mipmapBlur: true, radius: 0.5 }), new ToneMappingEffect({ mode: ToneMappingMode.AGX ?? ToneMappingMode.ACES_FILMIC })));
+    c.addPass(new EffectPass(this.cam, new BloomEffect({ intensity: 0.55, luminanceThreshold: 0.72, luminanceSmoothing: 0.08, mipmapBlur: true, radius: 0.45 }), new ToneMappingEffect({ mode: ToneMappingMode.AGX ?? ToneMappingMode.ACES_FILMIC })));
     // the game's pixel pass (dither palette + sel-out) as the last pass, so the genome reads like the rest of the game
     const PE = engine.paint?.constructor; this.paintFx = null;
     if (PE && PE !== Object) { try { this.paintFx = new PE(); c.addPass(new EffectPass(this.cam, this.paintFx)); } catch (e) { console.warn('genome pixel pass', e); this.paintFx = null; } }
@@ -346,10 +359,10 @@ export class GenomeScreen {
       const p = new THREE.Points(g, new THREE.PointsMaterial({ size, sizeAttenuation: true, vertexColors: true })); p.frustumCulled = false; sc.add(p); this.layers.push({ p, sp, ph: R(0, 9) });
     }
     // floating chromatin "territories": a few huge dim low-poly blobs far behind
-    for (let i = 0; i < 7; i++) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(R(5, 9), 0), toon(new THREE.Color('#1c1236').multiplyScalar(R(0.8, 1.3)))); const a = (i / 7) * TAU + R(-0.3, 0.3), r = R(22, 34); m.position.set(Math.cos(a) * r, Math.sin(a) * r * 0.7, R(-60, -40)); m.rotation.set(R(0, 3), R(0, 3), 0); sc.add(m); this.layers.push({ blob: m, sp: R(0.02, 0.05) }); }
+    for (let i = 0; i < 7; i++) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(R(5, 9), 0), new THREE.MeshBasicMaterial({ color: new THREE.Color('#140b26').multiplyScalar(R(0.7, 1.1)) })); const a = (i / 7) * TAU + R(-0.3, 0.3), r = R(22, 34); m.position.set(Math.cos(a) * r, Math.sin(a) * r * 0.7, R(-60, -40)); m.rotation.set(R(0, 3), R(0, 3), 0); sc.add(m); this.layers.push({ blob: m, sp: R(0.02, 0.05) }); }
   }
   buildCore() {
-    const g = (this.core = new THREE.Group()); this.scene.add(g); const H = 3.0, R = 0.5, turns = 2.25, N = 64;
+    const g = (this.core = new THREE.Group()); this.scene.add(g); const H = 2.6, R = 0.48, turns = 2, N = 64;
     const A = [], B = []; for (let i = 0; i <= N; i++) { const t = i / N, a = t * turns * TAU, y = (t - 0.5) * H; A.push(V3(Math.cos(a) * R, y, Math.sin(a) * R)); B.push(V3(Math.cos(a + Math.PI) * R, y, Math.sin(a + Math.PI) * R)); }
     const helix = (this.helix = new THREE.Group()); g.add(helix);
     helix.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(A), 72, 0.085, 6), toon('#ff8fc0', { emissive: lin('#ff5a8a'), ei: 0.35 })));
@@ -370,20 +383,22 @@ export class GenomeScreen {
   signature() { return Object.entries(PARTS).map(([k, p]) => k + ':' + (p.nodes || []).map((n) => n.id + '<' + (n.req || []).join(',')).join(';')).join('|'); }
   ensureTree() { const s = this.signature(); if (s === this.sig && this.tree) return; this.sig = s; this.disposeTree(); this.layout(); this.buildTree(); }
   layout() {
-    const keys = Object.keys(PARTS), N = Math.max(1, keys.length), sector = TAU / N, all = {};
+    const keys = Object.keys(PARTS), all = {};
     for (const pk of keys) for (const n of PARTS[pk].nodes || []) all[n.id] = { pk, n };
     const tier = {}, tierOf = (id, seen = new Set()) => { if (tier[id] != null) return tier[id]; if (seen.has(id)) return 0; seen.add(id); const reqs = (all[id]?.n.req || []).filter((r) => all[r] && r !== id); return (tier[id] = reqs.length ? 1 + Math.max(...reqs.map((r) => tierOf(r, seen))) : 0); };
     Object.keys(all).forEach((id) => tierOf(id));
-    let maxRoots = 1; for (const pk of keys) maxRoots = Math.max(maxRoots, (PARTS[pk].nodes || []).filter((n) => !tier[n.id]).length);
-    const r0 = Math.max(ROOT_R, ((maxRoots - 1) * MIN_ARC + 1.3) / sector), hubR = Math.max(HUB_R, r0 - 1.8);
-    this.parts = []; this.nodes = new Map(); let maxT = 0;
-    keys.forEach((pk, i) => {
-      const P = PARTS[pk], th = Math.PI / 2 - i * sector, col = PART_COL[pk] || PALETTE[i % PALETTE.length];
-      const part = { pk, i, P, th, col, hub: V3(Math.cos(th) * hubR, Math.sin(th) * hubR, 0), hubR, nodes: [] }; this.parts.push(part);
-      const byT = []; for (const n of P.nodes || []) (byT[tier[n.id]] ||= []).push(n);
+    // sectors are weighted by each chromosome's widest tier, so busy parts get more of the circle
+    const info = keys.map((pk) => { const by = []; for (const n of PARTS[pk].nodes || []) (by[tier[n.id]] ||= []).push(n); return { pk, by, w: Math.max(1, ...by.map((l) => l?.length || 0)) }; });
+    const wt = (x) => Math.max(1.5, x.w) + 0.75, wsum = info.reduce((s, x) => s + wt(x), 0) || 1; info.forEach((x) => (x.span = (wt(x) / wsum) * TAU));
+    let r0 = ROOT_R; for (const x of info) x.by.forEach((l, t) => { if (l) r0 = Math.max(r0, ((l.length - 1) * MIN_ARC + 1.25) / x.span - t * TIER_R); });
+    const hubR = Math.max(HUB_R, r0 - 1.6);
+    this.parts = []; this.nodes = new Map(); let maxT = 0, edge = Math.PI / 2 + (info[0]?.span || 0) / 2;
+    info.forEach(({ pk, by, span }, i) => {
+      const P = PARTS[pk], th = edge - span / 2, col = PART_COL[pk] || PALETTE[i % PALETTE.length]; edge -= span;
+      const part = { pk, i, P, th, span, col, hub: V3(Math.cos(th) * hubR, Math.sin(th) * hubR, 0), hubR, nodes: [] }; this.parts.push(part);
       const rel = {};
-      byT.forEach((list, t) => {
-        if (!list) return; maxT = Math.max(maxT, t); const r = r0 + t * TIER_R, a = MIN_ARC / r, half = sector / 2 - 0.62 / r;
+      by.forEach((list, t) => {
+        if (!list) return; maxT = Math.max(maxT, t); const r = r0 + t * TIER_R, a = MIN_ARC / r, half = span / 2 - 0.6 / r;
         const want = list.map((n, j) => { if (!t) return (j - (list.length - 1) / 2) * a; const ps = (n.req || []).filter((x) => rel[x] != null); return ps.length ? ps.reduce((s, x) => s + rel[x], 0) / ps.length : 0; });
         const ord = list.map((n, j) => j).sort((x, y) => want[x] - want[y]), step = list.length > 1 ? Math.min(a, (2 * half) / (list.length - 1)) : a, out = [];
         ord.forEach((j, k) => { out[k] = k ? Math.max(want[j], out[k - 1] + step) : want[j]; });
@@ -391,8 +406,9 @@ export class GenomeScreen {
         sh = clamp(sh, -half - out[0], half - out[out.length - 1]); if (out[out.length - 1] - out[0] > 2 * half) sh = -(out[0] + out[out.length - 1]) / 2;
         ord.forEach((j, k) => { const n = list[j], ra = out[k] + sh; rel[n.id] = ra; const ang = th + ra; const nd = { id: n.id, pk, n, part, tier: t, r, th: ang, pos: V3(Math.cos(ang) * r, Math.sin(ang) * r, 0), icon: nodeIcon(pk, n) }; this.nodes.set(n.id, nd); part.nodes.push(nd); });
       });
+      part.nodes.sort((a, b) => a.tier - b.tier || b.th - a.th);
     });
-    this.r0 = r0; this.hubR = hubR; this.Rmax = r0 + maxT * TIER_R; this.Renv = this.Rmax + 1.55; this.Rfit = this.Rmax + NODE_R + 0.45;
+    this.r0 = r0; this.hubR = hubR; this.Rmax = r0 + maxT * TIER_R; this.Renv = this.Rmax + 1.3; this.Rdial = this.Renv + 1.05;
   }
   polarCurve(a, b, { swirl = 0.06, bulge = 0.22, n = 16 } = {}) { // organic spiral between two polar points
     const dth = angDiff(a.th, b.th), pts = [];
@@ -409,7 +425,7 @@ export class GenomeScreen {
     };
     for (const part of this.parts) {
       // chromatin fibre: core → chromosome (a coiled 30nm fibre with nucleosome beads)
-      const pts = [], a0 = 1.35, a1 = part.hubR - 0.62;
+      const pts = [], a0 = lerp(1.05, 1.5, Math.abs(Math.sin(part.th))), a1 = part.hubR - 0.62;
       for (let i = 0; i <= 40; i++) { const t = i / 40, r = lerp(a0, a1, t), th = part.th + Math.sin(t * Math.PI * 3) * 0.09 * (1 - t * 0.6) / Math.max(1, r * 0.5), z = Math.sin(t * Math.PI * 7) * 0.09 + 0.05; pts.push(V3(Math.cos(th) * r, Math.sin(th) * r, z)); }
       part.fiber = addEdge(new THREE.CatmullRomCurve3(pts), { col: part.col, rad: 0.085, part, kind: 'fiber', segs: 64, beadGap: 0.42, beadSize: 0.1, skip: 0.15, r0: 1.3 });
       // chromosome hub (X of four banded prisms + glowing centromere)
@@ -417,7 +433,7 @@ export class GenomeScreen {
       hub.mat = toon(0xffffff, { map: bandTex(part.col), emissive: lin(part.col), ei: 0.1 }); hub.arms = [];
       for (const a of [0.4, -0.4, Math.PI - 0.4, Math.PI + 0.4]) { const m = new THREE.Mesh(G.arm, hub.mat); m.rotation.z = a; hub.pop.add(m); hub.arms.push(m); }
       hub.cenMat = toon('#ffffff', { emissive: lin(part.col), ei: 0.5 }); hub.cen = new THREE.Mesh(G.cen, hub.cenMat); hub.cen.position.z = 0.12; hub.pop.add(hub.cen);
-      hub.pop.rotation.z = -0.25 + (part.i % 2) * 0.5; hub.lab = new PixLabel(this.lscene); hub.delay = 0.16 + part.i * 0.025; part.hubObj = hub; this.hubs.push(hub);
+      hub.pop.rotation.z = -0.25 + (part.i % 2) * 0.5; hub.size = 1.45; hub.hs = 1; hub.kick = 0; hub.lab = new PixLabel(this.lscene); hub.delay = 0.16 + part.i * 0.025; part.hubObj = hub; this.hubs.push(hub);
       // genes
       for (const nd of part.nodes) {
         const reqs = (nd.n.req || []).map((id) => this.nodes.get(id)).filter(Boolean);
@@ -442,29 +458,28 @@ export class GenomeScreen {
     nd.wrap = new THREE.Group(); nd.wrap.add(new THREE.Mesh(G.wrap, nd.mWrap)); nd.pop.add(nd.wrap);
     nd.mIcon = new THREE.ShaderMaterial({ vertexShader: ICON_VS, fragmentShader: ICON_FS, uniforms: { map: { value: iconTex(nd.icon) }, uLock: { value: 1 }, uB: { value: 0.7 } } });
     const ic = new THREE.Mesh(G.icon, nd.mIcon); ic.position.z = 0.2; nd.pop.add(ic);
-    nd.ring = new THREE.Mesh(G.oct, new THREE.MeshBasicMaterial({ color: lin('#ffffff', 1.6), side: THREE.DoubleSide })); nd.ring.position.z = 0.22; nd.pop.add(nd.ring);
+    nd.ring = new THREE.Mesh(G.oct, new THREE.MeshBasicMaterial({ color: lin('#ffffff', 0.9), side: THREE.DoubleSide })); nd.ring.position.z = 0.22; nd.pop.add(nd.ring);
     nd.pulse = new THREE.Mesh(G.sq, new THREE.MeshBasicMaterial({ color: lin('#ffffff', 1.4), transparent: true, depthWrite: false, side: THREE.DoubleSide })); nd.pulse.position.z = 0.22; nd.g.add(nd.pulse);
     nd.col = c; nd.state = null; nd.hs = 1; nd.kick = 0; nd.pending = 0; nd.spin = rand(0, TAU); nd.delay = 0.22 + ((nd.r - this.hubR) / Math.max(1, this.Rmax - this.hubR)) * 0.62 + rand(0, 0.06);
   }
   buildEnvelope(T) {
     const Re = this.Renv, env = (this.env = new THREE.Group()); T.add(env);
-    env.add(new THREE.Mesh(new THREE.TorusGeometry(Re, 0.2, 4, 96), toon('#4a3a7a', { emissive: lin('#1c1238'), ei: 0.6 })));
-    env.add(new THREE.Mesh(new THREE.TorusGeometry(Re + 0.64, 0.17, 4, 96), toon('#3a2c66', { emissive: lin('#140c28'), ei: 0.6 })));
-    // nuclear lamina: a dashed meshwork just inside the inner membrane
-    const LN = 140, lam = new THREE.InstancedMesh(G.box, toon('#5a4a9a', { emissive: lin('#2a1a50'), ei: 0.5 }), LN), M = new THREE.Matrix4(), q = new THREE.Quaternion();
-    for (let i = 0; i < LN; i++) { const a = (i / LN) * TAU, r = Re - 0.42 + (i % 2) * 0.06; q.setFromAxisAngle(V3(0, 0, 1), a + Math.PI / 2 + (i % 2 ? 0.5 : -0.5)); M.compose(V3(Math.cos(a) * r, Math.sin(a) * r, -0.1), q, V3(0.22, 0.05, 0.05)); lam.setMatrixAt(i, M); }
-    env.add(lam);
-    // 24 nuclear pore complexes: octagonal rings with 8 spokes and a glowing transporter plug
-    const NP = 24; this.pores = [];
-    const spokes = new THREE.InstancedMesh(G.box, toon('#8a7ad0', { emissive: lin('#46e0d0'), ei: 0.3 }), NP * 8); let si = 0;
-    for (let k = 0; k < NP; k++) {
-      const a = (k / NP) * TAU + Math.PI / NP, r = Re + 0.32, g = new THREE.Group(); g.position.set(Math.cos(a) * r, Math.sin(a) * r, 0.05); g.rotation.z = a; env.add(g);
-      const ringM = toon('#7a6ac0', { emissive: lin('#46e0d0'), ei: 0.25 }), ring = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.085, 4, 8).rotateZ(Math.PI / 8), ringM); g.add(ring);
-      const plugM = toon('#46e0d0', { emissive: lin('#46e0d0'), ei: 0.6 }), plug = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), plugM); plug.position.z = 0.06; g.add(plug);
-      for (let s = 0; s < 8; s++) { const b = (s / 8) * TAU + Math.PI / 8; q.setFromAxisAngle(V3(0, 0, 1), b); const p = V3(Math.cos(b) * 0.19, Math.sin(b) * 0.19, 0).applyAxisAngle(V3(0, 0, 1), a).add(g.position); q.premultiply(new THREE.Quaternion().setFromAxisAngle(V3(0, 0, 1), a)); M.compose(p, q, V3(0.13, 0.035, 0.05)); spokes.setMatrixAt(si++, M); }
-      this.pores.push({ g, ringM, plugM, a, delay: 0.45 + (k / NP) * 0.55 });
+    env.add(new THREE.Mesh(new THREE.TorusGeometry(Re, 0.19, 4, 96), toon('#4a3a7a', { emissive: lin('#1c1238'), ei: 0.6 })));
+    env.add(new THREE.Mesh(new THREE.TorusGeometry(Re + 0.64, 0.16, 4, 96), toon('#3a2c66', { emissive: lin('#140c28'), ei: 0.6 })));
+    // ideogram on the lamina: one banded arc per chromosome, one block per gene (lit = expressed), plus a dial tick outside
+    for (const part of this.parts) {
+      const n = Math.max(1, part.nodes.length), gap = 0.045, a0 = part.th - part.span / 2 + 0.04, a1 = part.th + part.span / 2 - 0.04, seg = (a1 - a0 - gap * (n - 1)) / n; part.ideo = [];
+      for (let j = 0; j < n; j++) { const s0 = a1 - (j + 1) * seg - j * gap, m = new THREE.Mesh(new THREE.RingGeometry(Re - 0.52, Re - 0.27, Math.max(2, Math.round((seg * Re) / 0.4)), 1, s0, seg), new THREE.MeshBasicMaterial({ color: lin(part.col, 0.2), side: THREE.DoubleSide })); m.position.z = 0.03; env.add(m); part.ideo.push(m); }
+      const tk = new THREE.Mesh(G.box, new THREE.MeshBasicMaterial({ color: lin(part.col) })), r = Re + 0.64 + 0.4; tk.position.set(Math.cos(part.th) * r, Math.sin(part.th) * r, 0); tk.rotation.z = part.th; tk.scale.set(0.42, 0.11, 0.11); env.add(tk); part.tick = tk;
     }
-    env.add(spokes); this.spokes = spokes;
+    // 24 nuclear pore complexes: octagonal ring, 8 spokes, glowing transporter plug
+    if (!G.spokes) { const parts = []; for (let s = 0; s < 8; s++) { const b = (s / 8) * TAU + Math.PI / 8, g = new THREE.BoxGeometry(0.13, 0.035, 0.05).toNonIndexed(); g.rotateZ(b); g.translate(Math.cos(b) * 0.19, Math.sin(b) * 0.19, 0); parts.push(g); } G.spokes = mergeGeometries(parts); G.pore = new THREE.TorusGeometry(0.3, 0.085, 4, 8).rotateZ(Math.PI / 8); G.plug = new THREE.OctahedronGeometry(0.11, 0); }
+    const NP = 24; this.pores = []; const spokeM = toon('#8a7ad0', { emissive: lin('#46e0d0'), ei: 0.3 });
+    for (let k = 0; k < NP; k++) {
+      const a = (k / NP) * TAU + Math.PI / NP, r = Re + 0.32, g = new THREE.Group(); g.position.set(Math.cos(a) * r, Math.sin(a) * r, 0.05); env.add(g);
+      const ringM = toon('#7a6ac0', { emissive: lin('#46e0d0'), ei: 0.25 }), plugM = toon('#46e0d0', { emissive: lin('#46e0d0'), ei: 0.6 }), plug = new THREE.Mesh(G.plug, plugM); plug.position.z = 0.06;
+      g.add(new THREE.Mesh(G.pore, ringM), new THREE.Mesh(G.spokes, spokeM), plug); this.pores.push({ g, ringM, plugM, a, delay: 0.45 + (k / NP) * 0.55 });
+    }
   }
   disposeTree() {
     if (!this.tree) return; const keep = new Set(Object.values(G));
@@ -486,7 +501,7 @@ export class GenomeScreen {
   nodeState(nd) { const own = !!S.nodes?.[nd.id], reqOk = (nd.n.req || []).every((r) => S.nodes?.[r]), afford = canAfford(nd.n.cost || {}); return { own, reqOk, afford, avail: !own && reqOk }; }
   applyNode(nd, force) {
     const st = this.nodeState(nd), s = nd.pending ? 'avail' : st.own ? 'own' : st.avail ? 'avail' : 'lock'; nd.afford = st.afford; if (s === nd.state && !force) return; nd.state = s; const c = nd.col;
-    if (s === 'own') { nd.mFl.color.set(c); nd.mFl.emissive.set(c).multiplyScalar(0.55); nd.mCore.color.set(c).multiplyScalar(0.6); nd.mCore.emissive.set(c).multiplyScalar(0.15); nd.mWrap.color.set('#fff4fa'); nd.mWrap.emissive.set(c).multiplyScalar(0.5); nd.mIcon.uniforms.uLock.value = 0; nd.mIcon.uniforms.uB.value = 1.12; }
+    if (s === 'own') { nd.mFl.color.set(c); nd.mFl.emissive.set(c).multiplyScalar(0.32); nd.mCore.color.set(c).multiplyScalar(0.55); nd.mCore.emissive.set(c).multiplyScalar(0.1); nd.mWrap.color.set(shade(c, 1.45)); nd.mWrap.emissive.set(c).multiplyScalar(0.3); nd.mIcon.uniforms.uLock.value = 0; nd.mIcon.uniforms.uB.value = 1.12; }
     else if (s === 'avail') { nd.mFl.color.set(c).multiplyScalar(0.22).addScalar(0.05); nd.mFl.emissive.set(c).multiplyScalar(0.05); nd.mCore.color.set('#34304a'); nd.mCore.emissive.set(0); nd.mWrap.color.set('#d8d2ea'); nd.mWrap.emissive.set('#6a6480').multiplyScalar(0.25); nd.mIcon.uniforms.uLock.value = 0.15; nd.mIcon.uniforms.uB.value = 0.92; }
     else { nd.mFl.color.set('#2c2836'); nd.mFl.emissive.set(0); nd.mCore.color.set('#1e1b26'); nd.mCore.emissive.set(0); nd.mWrap.color.set('#4a4460'); nd.mWrap.emissive.set(0); nd.mIcon.uniforms.uLock.value = 1; nd.mIcon.uniforms.uB.value = 0.75; }
     nd.ring.visible = s === 'avail'; nd.pulse.visible = s === 'avail';
@@ -501,7 +516,7 @@ export class GenomeScreen {
       if (e.fill == null) { e.u.uOwn.value = e.state === 'own' ? 1 : 0; e.u.uFill.value = 0; } e.u.uAvail.value = e.state === 'lock' ? 0 : 1;
     }
     this.beadsDirty = true;
-    for (const h of this.hubs) { const n = h.part.nodes.length, k = h.part.nodes.filter((x) => S.nodes?.[x.id]).length; h.k = k; h.n = n; h.mat.emissiveIntensity = 0.06 + (n ? k / n : 0) * 0.55; h.cenMat.emissive.set(k >= n && n ? '#ffe14a' : h.part.col); h.cenMat.emissiveIntensity = k >= n && n ? 1.4 : 0.4 + (n ? k / n : 0) * 0.6; }
+    for (const h of this.hubs) { const n = h.part.nodes.length, k = h.part.nodes.filter((x) => S.nodes?.[x.id]).length; h.k = k; h.n = n; h.part.nodes.forEach((nd, j) => { const m = h.part.ideo?.[j]; if (!m) return; const st = S.nodes?.[nd.id] && !nd.pending ? 2 : this.nodeState(nd).avail ? 1 : 0; m.material.color.set(h.part.col).multiplyScalar(st === 2 ? 1.25 : st === 1 ? 0.5 : 0.16); }); h.mat.emissiveIntensity = 0.06 + (n ? k / n : 0) * 0.55; h.cenMat.emissive.set(k >= n && n ? '#ffe14a' : h.part.col); h.cenMat.emissiveIntensity = k >= n && n ? 1.4 : 0.4 + (n ? k / n : 0) * 0.6; }
     this.syncPlasmids(); for (const p of this.plasmids.values()) { const eq = S.equipped?.[MUTATIONS[p.id].type]?.includes(p.id); p.eq = eq; p.ringM.emissiveIntensity = eq ? 0.9 : 0.12; p.ringM.color.set(eq ? p.col : shade(p.col, 0.45)); p.iconM.uniforms.uB.value = eq ? 1.05 : 0.7; }
     this.renderTop(); this.renderDock(); this.renderCard(); this.labDirty = true;
   }
@@ -512,7 +527,7 @@ export class GenomeScreen {
     dom.innerHTML = `<div class="gn-stage"></div>
       <div class="gn-title"><h1>GENOME</h1><p class="gn-sub"></p></div>
       <div class="gn-res"></div>
-      <div class="gn-hint"><b>DRAG</b> to pan <i></i> <b>SCROLL</b> to zoom <i></i> <b>CLICK</b> a gene</div>
+      <div class="gn-hint"><b>DRAG</b> PAN <i></i> <b>WHEEL</b> ZOOM <i></i> <b>CLICK</b> GENE</div>
       <aside class="gn-card"><button class="gn-x" data-act="clear" data-tip="Overview|Back to the whole genome"><img src="${sprite('cross')}" alt=""></button><div class="gn-cbody"></div></aside>
       <footer class="gn-dock"></footer>
       <div class="gn-tag"><kbd>TAB</kbd><span>CLOSE</span></div>
@@ -556,7 +571,7 @@ export class GenomeScreen {
     this.dock.innerHTML = `<div class="gn-grp"><h4>ACTIVE</h4><div class="gn-row">${[0, 1, 2].map((i) => slot('active', i)).join('')}</div></div>
       <div class="gn-grp"><h4>PASSIVE</h4><div class="gn-row">${[0, 1, 2].map((i) => slot('passive', i)).join('')}</div></div>
       <div class="gn-grp gn-mg"><h4>MUTATIONS <em>${own.length}</em></h4><div class="gn-chips">${chips}</div></div>
-      <div class="gn-grp"><h4>SPLICE</h4><div class="gn-row"><button class="gn-slot gn-splice${sel?.kind === 'splice' ? ' on' : ''}${ready ? ' ready' : ''}" data-act="splice-open" data-tip="Gene splicer|${ready ? ready + ' recipe' + (ready > 1 ? 's' : '') + ' ready!' : 'Fuse two genes into a new mutation'}"><img src="${spliceSprite()}" alt="">${ready ? `<b class="gn-badge">!</b>` : ''}</button></div></div>`;
+      <div class="gn-grp"><h4>SPLICE</h4><div class="gn-row"><button class="gn-slot gn-splice${sel?.kind === 'splice' ? ' on' : ''}${ready ? ' ready' : ''}" data-act="splice-open" data-tip="Gene splicer|${ready ? ready + ' recipe' + (ready > 1 ? 's' : '') + ' ready!' : 'Fuse two genes into a new mutation'}"><img src="${spliceSprite(2)}" alt="">${ready ? `<b class="gn-badge">!</b>` : ''}</button></div></div>`;
     requestAnimationFrame(() => this.measure());
   }
   renderCard() {
@@ -571,13 +586,13 @@ export class GenomeScreen {
     if (this.selDirty) { this.selDirty = false; this.card.classList.remove('pop'); void this.card.offsetWidth; this.card.classList.add('pop'); }
     this.anim = [...this.cbody.querySelectorAll('img[data-anim]')];
   }
-  head(icon, col, kicker, name, extra = '') { return `<div class="gn-head"><div class="gn-ico" style="--c:${col}"><img data-anim="${icon || ''}" src="${icon ? iconURL(icon, 40) : sprite('star', '#c8c0d8')}" alt=""></div><div class="gn-ht"><small><i class="gn-sw" style="--c:${col}"></i>${kicker}</small><h2>${esc(name)}</h2>${extra}</div></div>`; }
+  head(icon, col, kicker, name, extra = '') { return `<div class="gn-head"><div class="gn-ico" style="--c:${col}">${icon === '#splice' ? `<img class="nat" src="${spliceSprite(3)}" alt="">` : `<img data-anim="${icon || ''}" src="${hasIcon(icon) ? iconURL(icon, 80) : sprite('star', '#c8c0d8')}" alt="">`}</div><div class="gn-ht"><small><i class="gn-sw" style="--c:${col}"></i>${kicker}</small><h2>${esc(name)}</h2>${extra}</div></div>`; }
   costHtml(cost) { return `<div class="gn-costs">${Object.entries(cost || {}).map(([k, v]) => { const h = have(k), ok = h >= v; return `<div class="gn-cost${ok ? '' : ' short'}"><img src="${iconURL(k, 20)}" alt=""><span class="nm">${MAT_NAME[k] || human(k)}</span><span class="hv">${nice(h)}</span><span class="sl">/</span><span class="nd">${v}</span>${ok ? `<img class="ck" src="${sprite('check', '#1a8a3a')}" alt="">` : `<img class="ck" src="${sprite('cross', '#d0213a')}" alt="">`}</div>`; }).join('')}</div>`; }
   cardOverview() {
     let tot = 0, got = 0; for (const nd of this.nodes.values()) { tot++; if (S.nodes?.[nd.id]) got++; } const st = stats();
     const rows = this.parts.map((p) => { const n = p.nodes.length, k = p.nodes.filter((x) => S.nodes?.[x.id]).length, av = p.nodes.filter((x) => this.nodeState(x).avail).length; return `<li><button class="gn-prow" data-act="hub" data-pk="${p.pk}" style="--c:${p.col}"><i class="gn-sw"></i><span class="nm">${esc(p.P.name)}</span><span class="gn-seg">${Array.from({ length: n }, (_, j) => `<i class="${j < k ? 'on' : ''}"></i>`).join('')}</span><span class="ct">${k}/${n}</span>${av && k < n ? `<b class="gn-new" title="">${av}</b>` : ''}</button></li>`; }).join('');
     const vit = [['Health', st.maxHp], ['Damage', Math.round(st.dmg * 100) + '%'], ['Speed', Math.round(st.speed * 100) + '%'], ['Shield', Math.round(st.shieldMax)], ['Armor', Math.round(st.armor * 100) + '%'], ['Digest', Math.round(st.digest * 100) + '%'], ['Regen', (st.regen * 100).toFixed(1) + '%/s'], ['Cooldown', '-' + Math.round((st.cdr || 0) * 100) + '%']];
-    return `${this.head('part_nucleus', '#a77bff', 'NUCLEUS · OVERVIEW', `PHAGOO LV ${S.level || 1}`)}
+    return `${this.head('part_nucleus', '#a77bff', 'GENOME OVERVIEW', `PHAGOO LV ${S.level || 1}`)}
       <div class="gn-big"><div class="gn-bar"><i style="width:${tot ? (got / tot) * 100 : 0}%"></i></div><span>${got}/${tot}</span></div>
       <h5>CHROMOSOMES</h5><ul class="gn-parts">${rows}</ul>
       <h5>VITALS</h5><div class="gn-vit">${vit.map(([a, b]) => `<div><span>${a}</span><b>${b}</b></div>`).join('')}</div>
@@ -588,7 +603,7 @@ export class GenomeScreen {
     const badge = st.own ? `<b class="gn-st own" style="--c:${nd.col}">EXPRESSED</b>` : st.avail ? `<b class="gn-st avail">${st.afford ? 'READY' : 'AVAILABLE'}</b>` : `<b class="gn-st lock"><img src="${sprite('lock', '#fff')}" alt="">LOCKED</b>`;
     const missing = reqs.filter((r) => !S.nodes?.[r.id]).map((r) => r.n.name);
     const btn = st.own ? `<button class="gn-btn done" disabled><span><img src="${sprite('check', '#1a8a3a')}" alt="">Expressed</span></button>` : !st.reqOk ? `<button class="gn-btn" disabled><span>Needs ${esc(missing.join(' + '))}</span></button>` : `<button class="gn-btn go${st.afford ? '' : ' poor'}" data-act="buy" data-id="${nd.id}" style="--c:${nd.col}"${st.afford ? '' : ' aria-disabled="true"'}><span>Express gene <kbd>E</kbd></span></button>`;
-    return `${this.head(nd.icon, nd.col, `${esc(shortName(P.name).toUpperCase())} · TIER ${ROMAN[nd.tier] || nd.tier + 1}`, n.name, badge)}
+    return `${this.head(nd.icon, nd.col, esc(shortName(P.name).toUpperCase()), n.name, `<div class="gn-chipsr">${badge}<b class="gn-st tier">TIER ${ROMAN[nd.tier] || nd.tier + 1}</b></div>`)}
       <p class="gn-desc">${esc(n.desc)}</p>
       ${reqs.length ? `<h5>REQUIRES</h5><ul class="gn-reqs">${reqs.map((r) => `<li class="${S.nodes?.[r.id] ? 'ok' : 'no'}"><button data-act="node" data-id="${r.id}"><img src="${S.nodes?.[r.id] ? sprite('check', '#1a8a3a') : sprite('cross', '#d0213a')}" alt="">${esc(r.n.name)}</button></li>`).join('')}</ul>` : `<h5>REQUIRES</h5><ul class="gn-reqs"><li class="ok"><span><img src="${sprite('check', '#1a8a3a')}" alt="">Root gene of ${esc(P.name)}</span></li></ul>`}
       ${st.own ? '' : `<h5>COST</h5>${this.costHtml(n.cost)}`}
@@ -630,7 +645,7 @@ export class GenomeScreen {
   }
   cardSplice() {
     const recs = MERGES.map((M, i) => [M, i, this.recipe(M)]).filter(([, , r]) => r);
-    return `${this.head(null, '#ffe14a', 'NUCLEUS · GENE SPLICER', 'Splice genes')}<p class="gn-desc">Fuse two genes into a brand-new mutation. The ingredients stay yours.</p>
+    return `${this.head('#splice', '#ffe14a', 'GENE SPLICER', 'Splice genes')}<p class="gn-desc">Fuse two genes into a brand-new mutation. The ingredients stay yours.</p>
       ${recs.map(([M, i, r]) => `<div class="gn-rec${r.done ? ' done' : r.ok ? ' ok' : ''}"><div class="gn-form"><button data-act="mut" data-id="${M.a}" data-tip="${esc(r.A?.name || human(M.a))}|"><img src="${iconURL(r.A?.icon || M.a, 40)}" alt=""></button><b>+</b><button ${r.B ? `data-act="mut" data-id="${M.b}"` : ''} data-tip="${esc(r.B?.name || human(M.b))}|${r.B ? '' : 'Innate move'}"><img src="${iconURL(r.B?.icon || M.b, 40)}" alt=""></button><b>=</b><button class="out" data-act="mut" data-id="${M.out}" data-tip="${esc(r.O.name)}|${r.O.type.toUpperCase()}"><img src="${iconURL(r.O.icon, 40)}" alt=""></button></div>
         <h3>${esc(r.O.name)}</h3><ul class="gn-reqs"><li class="${r.haveA ? 'ok' : 'no'}"><span><img src="${r.haveA ? sprite('check', '#1a8a3a') : sprite('cross', '#d0213a')}" alt="">${esc(r.A?.name || human(M.a))} LV ${M.need}${r.haveA ? '' : ` <em>(you: ${r.la ? 'LV ' + r.la : 'none'})</em>`}</span></li><li class="${r.haveB ? 'ok' : 'no'}"><span><img src="${r.haveB ? sprite('check', '#1a8a3a') : sprite('cross', '#d0213a')}" alt="">${esc(r.B?.name || human(M.b))}${r.B ? '' : ' (innate)'}</span></li></ul>
         ${r.done ? '' : this.costHtml(M.cost)}<div class="gn-act">${r.done ? `<button class="gn-btn done" disabled><span><img src="${sprite('check', '#1a8a3a')}" alt="">Spliced</span></button>` : r.ok ? `<button class="gn-btn go" data-act="splice" data-m="${i}" style="--c:#ffe14a"><span>Splice</span></button>` : `<button class="gn-btn" disabled><span>${esc(r.why)}</span></button>`}</div></div>`).join('') || '<p class="gn-foot">No recipes known.</p>'}`;
@@ -712,19 +727,40 @@ export class GenomeScreen {
   // ================================================================ camera + picking
   wpp(d) { return (2 * d * Math.tan((FOV * Math.PI) / 360)) / innerHeight; }
   measure() {
-    if (!this.dom) return; const W = innerWidth, H = innerHeight, c = this.card, d = this.dock;
-    const r = c && c.offsetWidth ? c.offsetLeft - 28 : W - 24, b = d && d.offsetHeight ? d.offsetTop - 24 : H - 24;
-    const A = (this.area = { l: 24, r: Math.max(260, r), t: 20, b: Math.max(240, b) }); A.cx = (A.l + A.r) / 2; A.cy = (A.t + A.b) / 2;
-    const m = Math.min(A.r - A.l, A.b - A.t), f = (this.Rfit * H) / (m * Math.tan((FOV * Math.PI) / 360)), old = this.fitD; this.fitD = f;
+    if (!this.dom) return; const W = innerWidth, H = innerHeight, c = this.card, d = this.dock, g = 24;
+    const r = c && c.offsetWidth ? c.offsetLeft - g : W - g, b = d && d.offsetHeight ? d.offsetTop - g : H - g;
+    const A = (this.area = { l: g, r: Math.max(260, r), t: 16, b: Math.max(240, b) }); A.cx = (A.l + A.r) / 2; A.cy = (A.t + A.b) / 2;
+    // fit the whole nucleus + its dial labels (label size is in buffer px, so subtract it before fitting)
+    const px = this.pix || engine.pix || 2, L = this.labMax || { w: 64, h: 22 }, lw = L.w * px + 8, lh = L.h * px + 6;
+    const m = Math.max(160, Math.min(A.r - A.l - 2 * lw, A.b - A.t - 2 * lh)), tn = Math.tan((FOV * Math.PI) / 360), cx0 = A.cx; let f = ((this.Rdial || 12) * H) / (m * tn);
+    // keep every dial label off the title block: slide the wheel right into spare width, and if that is not enough, shrink a little
+    const T = this.dom.querySelector('.gn-title');
+    if (T && this.parts) {
+      const tr = { l: T.offsetLeft - 16, t: T.offsetTop - 16, r: T.offsetLeft + T.offsetWidth + 32, b: T.offsetTop + T.offsetHeight + 28 };
+      for (let k = 1; k >= 0.76; k -= 0.04) {
+        const fk = f / k, Rd = (this.Rdial * H) / (2 * fk * tn); let need = 0, right = 0;
+        for (const p of this.parts) { const h = p.hubObj, w = (h?.lab.w || L.w) * px, hh = (h?.lab.h || L.h) * px, c = Math.cos(p.th), sn = Math.sin(p.th), x0 = cx0 + c * Rd - w / 2 + (c * w) / 2, y0 = A.cy - sn * Rd - hh / 2 - (sn * hh) / 2;
+          right = Math.max(right, x0 + w - cx0); if (x0 < tr.r && x0 + w > tr.l && y0 < tr.b && y0 + hh > tr.t) need = Math.max(need, tr.r - x0); }
+        const room = Math.max(0, A.r - (cx0 + right)); if (need <= room || k <= 0.77) { A.cx = cx0 + Math.min(need, room); f = fk; break; }
+      }
+    }
+    this.obst = ['.gn-title', '.gn-res', '.gn-card', '.gn-dock', '.gn-tag'].map((q) => this.dom.querySelector(q)).filter((e) => e && e.offsetWidth).map((e) => ({ l: e.offsetLeft - 6, t: e.offsetTop - 6, r: e.offsetLeft + e.offsetWidth + 10, b: e.offsetTop + e.offsetHeight + 10 }));
+    const old = this.fitD; this.fitD = f;
     if (!this.userView && this.phase === 'tree' && !this.introCam) this.view.td = f; else if (old && this.userView) this.view.td = clamp(this.view.td * (f / old), f * 0.3, f * 1.2);
-    if (this.hintEl) this.hintEl.style.left = Math.round(A.cx) + 'px';
+  }
+  pixelate() { // the genome always renders ~360 rows (same look at 720p / 1080p / 1440p), never coarser than the game
+    if (!this.phase || this.phase === 'dive') return; const want = Math.max(2, Math.round(innerHeight / 360)), px = Math.min(want, engine.pix || want);
+    if (this.prevPR == null) this.prevPR = engine.renderer.getPixelRatio(); this.pix = px; if (Math.abs(engine.renderer.getPixelRatio() - 1 / px) > 1e-6) engine.renderer.setPixelRatio(1 / px);
+  }
+  unpixelate() {
+    if (this.prevPR == null) return; let pr = this.prevPR; try { if (typeof engine.pixRatio === 'function') pr = engine.pixRatio(); } catch {} engine.renderer.setPixelRatio(pr); this.prevPR = null;
   }
   resize() {
-    if (!this.built) return; this.composer.setSize(innerWidth, innerHeight); const s = engine.renderer.getDrawingBufferSize(new THREE.Vector2()); this.bw = s.x; this.bh = s.y;
+    if (!this.built) return; this.pixelate(); this.composer.setSize(innerWidth, innerHeight); const s = engine.renderer.getDrawingBufferSize(new THREE.Vector2()); this.bw = s.x; this.bh = s.y;
     this.lcam.right = s.x; this.lcam.top = s.y; this.lcam.updateProjectionMatrix(); this.fx.mat.uniforms.uScale.value = s.y / (2 * Math.tan((FOV * Math.PI) / 360));
     this.measure(); this.relabel();
   }
-  clampPan() { const v = this.view, R = this.Rmax * 0.95, l = Math.hypot(v.tx, v.ty); if (l > R) { v.tx *= R / l; v.ty *= R / l; } }
+  clampPan() { const v = this.view, R = this.Renv, l = Math.hypot(v.tx, v.ty); if (l > R) { v.tx *= R / l; v.ty *= R / l; } }
   resetView() { this.userView = false; this.view.tx = this.view.ty = 0; this.view.td = this.fitD; sfx('ui_back', { vol: 0.5 }); }
   zoomAt(px, py, dir) {
     const v = this.view, A = this.area, w0 = this.wpp(v.td), wx = v.tx + (px - A.cx) * w0, wy = v.ty - (py - A.cy) * w0;
@@ -742,7 +778,7 @@ export class GenomeScreen {
     if (!this.nodes) return null; let best = null, bd = 1;
     const test = (pos, r, hit) => { const s = this.toCss(pos), R = Math.max(10, this.pxR(pos, r)), d = Math.hypot(s.x - mx, s.y - my) / R; if (d < bd) { bd = d; best = hit; } };
     for (const nd of this.nodes.values()) if (nd.pop.scale.x > 0.5) test(nd.pos, NODE_R * 1.25, { kind: 'node', id: nd.id, nd });
-    for (const h of this.hubs) if (h.pop.scale.x > 0.5) test(h.pos, 0.95, { kind: 'hub', pk: h.part.pk, h });
+    for (const h of this.hubs) if (h.pop.scale.x > 0.5) test(h.pos, 1.25, { kind: 'hub', pk: h.part.pk, h });
     for (const p of this.plasmids.values()) test(p.pos, 0.38, { kind: 'mut', id: p.id, p });
     test(V3(0, 0, 0), 1.35, { kind: 'core' });
     return best;
@@ -796,7 +832,7 @@ export class GenomeScreen {
     // hubs
     for (const h of this.hubs) {
       const k = clamp((it - h.delay) / 0.4), hov = this.hover?.kind === 'hub' && this.hover.pk === h.part.pk; h.hs = damp(h.hs, hov ? 1.12 : 1, 14, dt); h.kick = Math.max(0, (h.kick || 0) - dt * 2.5);
-      h.pop.scale.setScalar(Math.max(0.001, (k < 1 ? ease.outBack(k) : 1) * h.hs * (1 + Math.sin(h.kick * Math.PI) * 0.25))); h.pop.rotation.z = (-0.25 + (h.part.i % 2) * 0.5) * 0.4 + Math.sin(t * 0.7 + h.part.i) * 0.06; h.pop.position.y = Math.sin(t * 1.1 + h.part.i * 1.7) * 0.05; h.cen.rotation.set(t, t * 0.8, 0);
+      h.pop.scale.setScalar(Math.max(0.001, (k < 1 ? ease.outBack(k) : 1) * h.hs * h.size * (1 + Math.sin(h.kick * Math.PI) * 0.25))); h.pop.rotation.z = (-0.25 + (h.part.i % 2) * 0.5) * 0.4 + Math.sin(t * 0.7 + h.part.i) * 0.06; h.pop.position.y = Math.sin(t * 1.1 + h.part.i * 1.7) * 0.05; h.cen.rotation.set(t, t * 0.8, 0);
     }
     // nodes
     for (const nd of this.nodes.values()) {
@@ -804,7 +840,7 @@ export class GenomeScreen {
       const k = clamp((it - nd.delay) / 0.38), hov = this.hover?.kind === 'node' && this.hover.id === nd.id; nd.hs = damp(nd.hs, hov ? 1.12 : 1, 16, dt); nd.kick = Math.max(0, nd.kick - dt * 2.2);
       nd.pop.scale.setScalar(Math.max(0.001, (k < 1 ? ease.outBack(k) : 1) * nd.hs * (1 + Math.sin(nd.kick * Math.PI) * 0.4)));
       if (nd.state === 'own') nd.wrap.rotation.z += dt * 1.6; else nd.wrap.rotation.z = nd.spin;
-      if (nd.pulse.visible) { const u = (t * 0.85 + nd.spin) % 1, q = Math.floor(u * 6) / 6; nd.pulse.scale.setScalar((1 + q * 0.45) * (k >= 1 ? 1 : 0.001)); nd.pulse.material.opacity = 1 - q; nd.pulse.material.color.set(nd.afford ? '#ffe14a' : '#ffffff').multiplyScalar(nd.afford ? 2 : 1.3); nd.ring.material.color.set(nd.afford ? '#ffe14a' : '#ffffff').multiplyScalar(1.7); }
+      if (nd.pulse.visible) { const u = (t * 0.85 + nd.spin) % 1, q = Math.floor(u * 6) / 6; nd.pulse.scale.setScalar((1 + q * 0.45) * (k >= 1 ? 1 : 0.001)); nd.pulse.material.opacity = 1 - q; nd.pulse.material.color.set(nd.afford ? '#ffe14a' : '#ffffff').multiplyScalar(nd.afford ? 1.25 : 0.85); nd.ring.material.color.set(nd.afford ? '#ffe14a' : '#ffffff').multiplyScalar(nd.afford ? 1.1 : 0.85); }
     }
     // edges: draw-in, flowing dashes, purchase fill
     for (const e of this.edges) {
@@ -816,12 +852,12 @@ export class GenomeScreen {
     // plasmids orbit the core
     let i = 0; const n = this.plasmids.size;
     for (const p of this.plasmids.values()) {
-      const a = p.slot * TAU + t * 0.12, r = 2.32 + Math.sin(t * 0.9 + i * 2.1) * 0.06; p.g.position.set(Math.cos(a) * r, Math.sin(a) * r * 0.92, 0.75 + Math.sin(t * 1.3 + i) * 0.05); p.g.rotation.z = -t * 0.8 + i;
+      const a = p.slot * TAU + t * 0.12, r = 1.95 + Math.sin(t * 0.9 + i * 2.1) * 0.05; p.g.position.set(Math.cos(a) * r, Math.sin(a) * r * 0.92, 0.75 + Math.sin(t * 1.3 + i) * 0.05); p.g.rotation.z = -t * 0.8 + i;
       const hov = this.hover?.kind === 'mut' && this.hover.id === p.id; p.hs = damp(p.hs, hov ? 1.25 : 1, 14, dt); p.kick = Math.max(0, (p.kick || 0) - dt * 2.5); p.g.scale.setScalar(p.hs * (1 + Math.sin(p.kick * Math.PI) * 0.5) * (n ? clamp((it - 0.5) / 0.3) : 1) + 0.0001); i++;
     }
     // selection ring
     const s = this.sel; let sp = null, sr = 1;
-    if (s?.kind === 'node') { const nd = this.nodes.get(s.id); if (nd) { sp = nd.pos; sr = nd.pop.scale.x; } } else if (s?.kind === 'hub') { const h = this.hubs.find((x) => x.part.pk === s.pk); if (h) { sp = h.pos; sr = 1.35; } } else if (s?.kind === 'mut') { const p = this.plasmids.get(s.id); if (p) { sp = p.g.position; sr = 0.55; } } else if (s?.kind === 'core') { sp = V3(); sr = 1.95; }
+    if (s?.kind === 'node') { const nd = this.nodes.get(s.id); if (nd) { sp = nd.pos; sr = nd.pop.scale.x; } } else if (s?.kind === 'hub') { const h = this.hubs.find((x) => x.part.pk === s.pk); if (h) { sp = h.pos; sr = 1.7; } } else if (s?.kind === 'mut') { const p = this.plasmids.get(s.id); if (p) { sp = p.g.position; sr = 0.55; } } else if (s?.kind === 'core') { sp = V3(); sr = 1.95; }
     this.selRing.visible = !!sp; if (sp) { this.selRing.position.set(sp.x, sp.y, sp.z + 0.3); this.selRing.scale.setScalar(sr * (1 + (Math.floor(t * 4) % 2) * 0.04)); this.selRing.rotation.z = -t * 0.6; }
     for (const sh of this.shocks) { if (sh.t >= 1) continue; sh.t = Math.min(1, sh.t + dt / sh.life); const q = Math.floor(sh.t * 8) / 8; sh.m.scale.setScalar(lerp(sh.s0, sh.s1, ease.out(q))); sh.m.material.opacity = 1 - q; sh.m.rotation.z = q * 0.4; if (sh.t >= 1) sh.m.visible = false; }
   }
@@ -844,34 +880,38 @@ export class GenomeScreen {
     this.hover = h; this.ui.cursor?.classList.toggle('gn-hot', !!h || !!this.lastHov);
   }
   tickLabels() {
-    if (!this.bw || !this.hubs) return; const fs = Math.max(8, Math.min(12, Math.round(this.bh / 32))), it = this.phase === 'tree' ? this.it : 9;
-    const boxes = [];
+    if (!this.bw || !this.hubs) return; const fs = 9, it = this.phase === 'tree' ? this.it : 9, boxes = []; let mw = 0, mh = 0;
+    // chromosome dial: names sit just outside the envelope, anchored radially (Circos style)
     for (const h of this.hubs) {
-      const n = h.n ?? h.part.nodes.length, k = h.k ?? 0, done = n && k >= n;
-      h.lab.set(`${fs}|${h.part.P.name}|${k}/${n}`, () => pixLabel([{ t: shortName(h.part.P.name).toUpperCase(), s: fs, c: '#ffffff' }, { t: done ? 'COMPLETE' : `${k}/${n}`, s: Math.max(8, fs - 1), c: done ? '#ffe14a' : h.part.col }]));
-      const s = this.toBuf(V3(h.pos.x, h.pos.y - 0.98, 0.3)); boxes.push({ lab: h.lab, x: s.x - h.lab.w / 2, y: s.y - h.lab.h, w: h.lab.w, h: h.lab.h, op: clamp((it - h.delay - 0.25) / 0.2) });
+      const n = h.n ?? h.part.nodes.length, k = h.k ?? 0, done = n && k >= n, nm = shortName(h.part.P.name).toUpperCase();
+      h.lab.set(`${nm}|${k}/${n}`, () => pixLabel([{ t: nm, s: fs, c: '#ffffff' }, { t: done ? 'COMPLETE' : `${k}/${n}`, s: fs, c: done ? '#ffe14a' : h.part.col }]));
+      const th = h.part.th, c = Math.cos(th), sn = Math.sin(th), a = this.toBuf(V3(c * this.Rdial, sn * this.Rdial, 0)), w = h.lab.w, hh = h.lab.h; mw = Math.max(mw, w); mh = Math.max(mh, hh);
+      boxes.push({ lab: h.lab, x: a.x - w / 2 + c * (w / 2), y: a.y - hh / 2 + sn * (hh / 2), w, h: hh, op: clamp((it - 0.75 - h.part.i * 0.03) / 0.2) * (this.hover?.kind === 'hub' && this.hover.pk === h.part.pk ? 0 : 1) });
     }
-    for (let pass = 0; pass < 4; pass++) for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) { // nudge overlapping hub labels apart
+    for (let pass = 0; pass < 4; pass++) for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
       const a = boxes[i], b = boxes[j], ox = Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) + 2, oy = Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) + 1; if (ox <= 0 || oy <= 0) continue;
       if (ox < oy * 2.5) { const d = (a.x < b.x ? -1 : 1) * ox / 2; a.x += d; b.x -= d; } else { const d = (a.y < b.y ? -1 : 1) * oy / 2; a.y += d; b.y -= d; }
     }
-    for (const b of boxes) b.lab.at(b.x, b.y, b.op);
+    const hb = this.hovBox, kx = innerWidth / this.bw, ky = innerHeight / this.bh, under = (b) => (this.obst || []).some((o) => b.x * kx < o.r && (b.x + b.w) * kx > o.l && innerHeight - (b.y + b.h) * ky < o.b && innerHeight - b.y * ky > o.t);
+    for (const b of boxes) { if ((hb && b.x < hb.x + hb.w && b.x + b.w > hb.x && b.y < hb.y + hb.h && b.y + b.h > hb.y) || under(b)) b.op = 0; b.lab.at(b.x, b.y, b.op); }
+    if (Math.abs(mw - (this.labMax?.w || 0)) > 1 || Math.abs(mh - (this.labMax?.h || 0)) > 1) { this.labMax = { w: mw, h: mh }; this.measure(); }
     // core label
-    this.coreLab.set(`${fs}|${S.level}`, () => pixLabel([{ t: 'PHAGOO', s: fs + 1, c: '#ffffff', w: 700 }, { t: `LV ${S.level || 1}`, s: Math.max(8, fs - 1), c: '#ffe14a' }]));
-    const cs = this.toBuf(V3(0, -1.72, 0.4)); this.coreLab.at(cs.x - this.coreLab.w / 2, cs.y - this.coreLab.h, 1);
-    // hover label (genes + plasmids): name + state, above the thing
+    this.coreLab.set(`PH|${S.level}`, () => pixLabel([{ t: 'PHAGOO', s: fs, c: '#ffffff' }, { t: `LV ${S.level || 1}`, s: fs, c: '#ffe14a' }]));
+    const cs = this.toBuf(V3(0, -1.5, 0.4)); this.coreLab.at(cs.x - this.coreLab.w / 2, cs.y - this.coreLab.h, clamp((it - 0.2) / 0.2));
+    // hover label: name + state above the thing
     const h = this.hover;
-    if (h && (h.kind === 'node' || h.kind === 'mut')) {
+    if (h && h.kind !== 'core') {
       let name, sub, col, pos, r;
-      if (h.kind === 'node') { const nd = h.nd, st = this.nodeState(nd); name = nd.n.name; sub = st.own ? 'EXPRESSED' : st.avail ? (st.afford ? 'READY · CLICK' : 'NEED RESOURCES') : 'LOCKED'; col = st.own ? nd.col : st.avail ? (st.afford ? '#ffe14a' : '#ffffff') : '#9a94a8'; pos = nd.pos; r = NODE_R * nd.pop.scale.x + 0.12; }
-      else { const d = MUTATIONS[h.id]; name = d.name; sub = `${d.type.toUpperCase()} · LV ${lvOf(h.id)}${h.p.eq ? ' · ON' : ''}`; col = h.p.col; pos = h.p.g.position; r = 0.45; }
-      this.hovLab.set(`${fs}|${name}|${sub}|${col}`, () => pixLabel([{ t: name.toUpperCase(), s: fs, c: '#ffffff' }, { t: sub, s: Math.max(8, fs - 1), c: col }]));
-      const s = this.toBuf(V3(pos.x, pos.y + r, pos.z + 0.4)); let x = s.x - this.hovLab.w / 2, y = s.y + 2; x = clamp(x, 2, this.bw - this.hovLab.w - 2); y = Math.min(y, this.bh - this.hovLab.h - 2); this.hovLab.at(x, y, 1);
-    } else this.hovLab.hide();
+      if (h.kind === 'node') { const nd = h.nd, st = this.nodeState(nd); name = nd.n.name; sub = st.own ? 'EXPRESSED' : st.avail ? (st.afford ? 'READY - CLICK' : 'NEED RESOURCES') : 'LOCKED'; col = st.own ? nd.col : st.avail ? (st.afford ? '#ffe14a' : '#ffffff') : '#9a94a8'; pos = nd.pos; r = NODE_R * nd.pop.scale.x + 0.12; }
+      else if (h.kind === 'hub') { const p = h.h.part; name = p.P.name; sub = `CHROMOSOME ${p.i + 1} - ${h.h.k ?? 0}/${h.h.n ?? p.nodes.length}`; col = p.col; pos = h.h.pos; r = 1.45; }
+      else { const d = MUTATIONS[h.id]; name = d.name; sub = `${d.type.toUpperCase()} - LV ${lvOf(h.id)}${h.p.eq ? ' - ON' : ''}`; col = h.p.col; pos = h.p.g.position; r = 0.45; }
+      this.hovLab.set(`${name}|${sub}|${col}`, () => pixLabel([{ t: name.toUpperCase(), s: fs, c: '#ffffff' }, { t: sub, s: fs, c: col }]));
+      const s = this.toBuf(V3(pos.x, pos.y + r, pos.z + 0.4)); let x = s.x - this.hovLab.w / 2, y = s.y + 2; x = clamp(x, 2, this.bw - this.hovLab.w - 2); y = Math.min(y, this.bh - this.hovLab.h - 2); this.hovLab.at(x, y, 1); this.hovBox = { x, y, w: this.hovLab.w, h: this.hovLab.h };
+    } else { this.hovLab.hide(); this.hovBox = null; }
   }
   tickDom(dt) {
     if (!this.anim?.length) return; const f = Math.floor(this.t * 8) % 8; if (f === this.animF) return; this.animF = f;
-    for (const im of this.anim) { const n = im.dataset.anim; if (n && hasIcon(n)) im.src = iconURL(n, 40, f); }
+    for (const im of this.anim) { const n = im.dataset.anim; if (n && hasIcon(n)) im.src = iconURL(n, 80, f); }
   }
 
   // ================================================================ render (chained into engine.portrait)

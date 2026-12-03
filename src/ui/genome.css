@@ -14,6 +14,8 @@
 .genome ul, .genome ol { list-style: none; margin: 0; padding: 0; }
 .genome h1, .genome h2, .genome h3, .genome h4, .genome h5, .genome p { margin: 0; font-weight: 500; }
 .gn-stage { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
+/* the game HUD stays hidden under the genome even if a story beat re-shows it */
+#ui:has(.genome:not(.gone)) .hud, #ui:has(.genome:not(.gone)) > .centercard { visibility: hidden !important; }
 .genome.gone .gn-stage, .genome.gone > :not(.gn-fade) { pointer-events: none !important; visibility: hidden; }
 
 /* shared pixel surfaces */
@@ -34,7 +36,7 @@
 @keyframes gn-flash-dn { 0%, 50% { background: #111; color: #fff; } 100% { background: #fff; } }
 
 /* ---------------------------------------------------------------- hint + close tag */
-.gn-hint { position: absolute; left: 50%; bottom: calc(var(--dh) + var(--g) + 28px); transform: translateX(-50%); white-space: nowrap; pointer-events: none;
+.gn-hint { position: absolute; right: var(--g); bottom: calc(var(--dh) + var(--g) + 16px); white-space: nowrap; pointer-events: none;
   font: 500 16px/1 var(--disp); color: #fff; text-shadow: var(--out); display: flex; align-items: center; gap: 10px; letter-spacing: 1px; animation: gn-blink 1.6s steps(2) infinite; }
 .gn-hint b { font-weight: 700; color: var(--hi); }
 .gn-hint i { width: 4px; height: 4px; background: #fff; margin: 0 4px; box-shadow: 2px 0 0 #000, -2px 0 0 #000, 0 2px 0 #000, 0 -2px 0 #000; }
@@ -59,6 +61,7 @@
 .gn-head { display: grid; grid-template-columns: 88px 1fr; gap: 16px; align-items: start; padding-right: 32px; }
 .gn-ico { width: 88px; height: 88px; display: grid; place-items: center; background: var(--dark); box-shadow: inset 0 0 0 4px var(--c, #a77bff), inset 0 0 0 8px #000; }
 .gn-ico img { width: 80px; height: 80px; }
+.gn-ico img.nat { width: 66px; height: 72px; }
 .gn-ht { min-width: 0; display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
 .gn-ht small { font: 500 16px/1 var(--disp); color: var(--mute); text-transform: uppercase; letter-spacing: 1px; display: flex; align-items: center; gap: 8px; }
 .gn-sw { flex: none; width: 12px; height: 12px; background: var(--c, #111); box-shadow: 0 0 0 2px #000; display: inline-block; }
@@ -68,6 +71,8 @@
 .gn-st.avail { background: var(--hi); color: #111; }
 .gn-st.lock { background: #111; color: #fff; }
 .gn-st img { width: 9px; height: 10px; }
+.gn-st.tier { background: #fff; color: #111; }
+.gn-chipsr { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
 .gn-desc { margin-top: 16px !important; font: 500 16px/1.3 var(--body); color: #2a2533; }
 .genome h5 { display: flex; align-items: center; gap: 8px; margin: 20px 0 10px; font: 500 16px/1 var(--disp); color: var(--mute); letter-spacing: 1px; text-transform: uppercase; white-space: nowrap; }
 .genome h5::after { content: ''; flex: 1; height: 4px; background: var(--line); }
