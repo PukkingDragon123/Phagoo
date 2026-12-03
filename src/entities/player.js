@@ -56,7 +56,7 @@ export class Player extends Entity {
     if (this.forceMove) { mx = this.forceMove[0]; my = this.forceMove[1]; }
     this.moveDir = [mx, my];
     const fast = ctrl && input.key('ShiftLeft') || input.key('ShiftRight');
-    let speed = 6.4 * st.speed * (fast && ctrl ? 1.6 : 1) * this.speedMul;
+    let speed = 6.4 * st.speed * (fast && ctrl ? 1.6 * (1 + st.sprint) : 1) * this.speedMul * (this.boostT > 0 ? 1.35 : 1) * (this.slowT > 0 ? 0.65 : 1);
     if (this.shield.up) speed *= 0.55; if (this.charging) speed *= 0.6; if (this.engulf) speed *= 0.35; if (this.poison > 0) speed *= 0.85;
     const acc = 30;
     if (this.dashT <= 0 && this.drillT <= 0) {
@@ -152,14 +152,20 @@ export class Player extends Entity {
         this.game.sfx(p.heavy ? 'punch_heavy' : 'punch_hit', { pitch: rand(0.9, 1.1) });
         this.vx -= p.dir[0] * (p.heavy ? 6 : 2.5); this.vy -= p.dir[1] * (p.heavy ? 6 : 2.5);
         const arm = this.model.arms[p.arm]; if (arm) arm.grow = 1.45;
+        if (p.heavy && this.st.shards) this.degranulate(h.x, h.y, p.dir);
         if (p.double) setTimeout(() => { for (const e of hits) if (e.alive) e.takeHit?.({ dmg: p.dmg * 0.6, kx: p.dir[0], ky: p.dir[1], knock: 3, stun: 0.1, type: 'punch', from: [this.x, this.y] }, this); particles.impact(h.x, h.y, 0, 0.7, 0xc8f0ff); this.game.sfx('punch_hit', { pitch: 1.3 }); }, 70);
       }
     }
   }
+  // Degranulate node: enzyme shards spray out of a charged-punch impact
+  degranulate(x, y, dir) {
+    const n = this.st.shards, a0 = Math.atan2(dir[1], dir[0]); this.game.sfx('glucose_break', { pitch: 1.8, vol: 0.5 });
+    for (let i = 0; i < n; i++) { const a = a0 + (i - (n - 1) / 2) * 0.55 + rand(-0.1, 0.1), sp = rand(10, 13); this.game.spawnProjectile(this, x - dir[0] * 0.3, y - dir[1] * 0.3, Math.cos(a) * sp, Math.sin(a) * sp, { dmg: 6 * this.st.dmg, kind: 'shard', r: 0.18, drag: 1.5, life: 0.7, poison: this.st.venom ? 2 : 0 }); }
+  }
   releaseSpin() {
     const c = this.spinC, st = this.st; this.spinCd = 0.45;
     const r = 2 + 1.9 * c;
-    this.game.attack(this, { x: this.x, y: this.y, r }, { id: Symbol('s'), dmg: (6 + 14 * c) * st.dmg, radial: true, knock: (9 + 15 * c) * (0.8 + st.spin * 0.2), stun: 0.3 + c * 0.4, type: 'spin', from: [this.x, this.y] });
+    this.game.attack(this, { x: this.x, y: this.y, r }, { id: Symbol('s'), dmg: (6 + 14 * c) * st.dmg, radial: true, knock: (9 + 15 * c) * (0.8 + st.spin * 0.2), stun: 0.3 + c * 0.4, type: 'spin', poison: st.spinPoison || 0, from: [this.x, this.y] });
     this.game.blastRBC(this.x, this.y, r * 1.3, 40 + 40 * c);
     shockwave(this.game.scene, this.x, this.y, 0.4, r * 1.15, 0.4, 0xe6f7ff); if (c > 0.5) shockwave(this.game.scene, this.x, this.y, 0.2, r * 0.8, 0.3, 0xffffff, 0.3);
     particles.burst('bubble', this.x, this.y, 14 + c * 14, { speed: [4, 10], life: 0.6, size: 0.3, drag: 3 });
@@ -259,8 +265,8 @@ export class Player extends Entity {
     const heal = v === 'rotten' ? -0.1 : (0.1 + (d.digest || 2) * 0.02) * this.st.eatHeal; this.hp = clamp(this.hp + this.maxHp * heal, 1, this.maxHp);
     lines.push(heal > 0 ? { icon: 'regen', text: `+${Math.round(heal * 100)}% health` } : { icon: 'poison_spit', text: `Rotten! ${Math.round(heal * 100)}% health`, bad: true });
     const exp = Math.round((d.exp || 5) * mult); addExp(exp); lines.push({ icon: 'part_nucleus', text: `+${exp} EXP` });
-    const glu = addGlucose((d.glucose || 2) * mult); lines.push({ icon: 'glucose', text: `+${glu} glucose` });
-    const mats = {}; for (const k in d.mats || {}) mats[k] = Math.max(v === 'rotten' ? 0 : 1, Math.round(d.mats[k] * mult)); addMats(mats); for (const k in mats) if (mats[k]) lines.push({ icon: k, text: `+${mats[k]} ${k}` });
+    const glu = addGlucose((d.glucose || 2) * mult * (1 + this.st.digestGlu)); lines.push({ icon: 'glucose', text: `+${glu} glucose` });
+    const mats = {}; for (const k in d.mats || {}) mats[k] = Math.max(v === 'rotten' ? 0 : 1, Math.round(d.mats[k] * mult)); if (this.st.bonusMat && v !== 'rotten') mats.protein = (mats.protein || 0) + this.st.bonusMat; addMats(mats); for (const k in mats) if (mats[k]) lines.push({ icon: k, text: `+${mats[k]} ${k}` });
     S.size = Math.min(1.35, S.size + (d.digest || 2) * 0.003); this.refreshStats(); lines.push({ icon: 'part_membrane', text: 'Size +' });
     S.eaten[e.type] = (S.eaten[e.type] || 0) + 1;
     let mut = null; if (d.mutation && v !== 'rotten' && (v === 'glow' || Math.random() < d.mutChance || !S.mutations[d.mutation])) mut = addMutation(d.mutation);
@@ -276,20 +282,22 @@ export class Player extends Entity {
     if (this.cds[id] > 0) { this.game.sfx('ui_error'); return; }
     const lv = Math.max(1, S.mutations[id]?.lv ?? 1), def = MUTATIONS[id];
     const ok = this.game.abilities?.[id]?.(this, lv); if (ok === false) return;
-    this.cds[id] = def.cd;
+    this.cds[id] = def.cd * (1 - this.st.cdr);
   }
   updateStatus(dt) {
     const st = this.st;
-    if (this.poison > 0) { this.poison -= dt; this.hp = Math.max(1, this.hp - this.maxHp * 0.02 * dt); this.model.u.uTintC.value.set(0x8cff6a); this.model.u.uTintA.value = 0.5; if (Math.random() < dt * 6) particles.spawn('poison', { x: this.x + rand(-0.4, 0.4), y: this.y + this.R, vy: 1, life: 0.6, size: 0.3 }); }
+    if (this.poison > 0) { this.poison -= dt / (1 - st.poisonRes); this.hp = Math.max(1, this.hp - this.maxHp * 0.02 * dt * (1 - st.toxRes)); this.model.u.uTintC.value.set(0x8cff6a); this.model.u.uTintA.value = 0.5; if (Math.random() < dt * 6) particles.spawn('poison', { x: this.x + rand(-0.4, 0.4), y: this.y + this.R, vy: 1, life: 0.6, size: 0.3 }); }
     else this.model.u.uTintA.value = damp(this.model.u.uTintA.value, 0, 5, dt);
     if (st.regen && this.lastHitT > 3) this.hp = Math.min(this.maxHp, this.hp + this.maxHp * st.regen * dt);
+    if (st.lowRegen && this.hpPct < 0.3) { this.hp = Math.min(this.maxHp, this.hp + this.maxHp * st.lowRegen * dt); if (Math.random() < dt * 4) particles.spawn('heart', { x: this.x + rand(-0.5, 0.5), y: this.y + this.R, vy: 1, life: 0.6, size: 0.25 }); }
+    this.slowT = Math.max(0, (this.slowT || 0) - dt); if (this.boostT > 0) { this.boostT -= dt; if (Math.random() < dt * 14) particles.spawn('bubble', { x: this.x + rand(-0.4, 0.4), y: this.y + rand(-0.4, 0.4), vx: -this.vx * 0.3, vy: -this.vy * 0.3 + 0.5, life: 0.5, size: 0.2 }); }
     if (this.stun > 0 && Math.random() < dt * 8) particles.spawn('dizzy', { x: this.x + Math.cos(engine.time * 6) * this.R, y: this.y + this.R * 1.4, life: 0.3, size: 0.35, add: true, anim: 'loop' });
     if (this.bulkT > 0) {
       this.bulkT -= dt; this.flexT = Math.max(0, (this.flexT || 0) - dt);
       const m = this.model; m.bulk = damp(m.bulk, 1, 6, dt);
       if (this.bulkT <= 0) this.endBulk();
     } else if (this.model.bulk > 0.001) this.model.bulk = damp(this.model.bulk, 0, 6, dt);
-    const b = this.model.bulk; this.model.arms.forEach((a) => { a.u.uR0.value = 0.17 * (this.R / 0.55) * (1 + b * 1.9); a.u.uR1.value = 0.13 * (this.R / 0.55) * (1 + b * 1.2); a.handScale = (this.R / 0.55) * this.st.fist * (1 + b * 0.9); });
+    const b = this.model.bulk; this.model.arms.forEach((a) => { a.u.uR0.value = 0.071 * (this.R / 0.55) * (1 + b * 2.6); a.u.uR1.value = 0.061 * (this.R / 0.55) * (1 + b * 1.8); a.handScale = (this.R / 0.55) * this.st.fist * (1 + b * 0.9); });
     this.model.bodyScale.scale.set(this.R * (1 + b * 0.22), this.R * (1 + b * 0.12), this.R * (1 + b * 0.18));
     if (this.pecs) this.pecs.visible = b > 0.05, this.pecs.scale.setScalar(Math.max(0.01, b));
   }
@@ -319,12 +327,13 @@ export class Player extends Entity {
         s.val -= h.dmg * 2.2; s.delay = 0.8; this.vx -= dx / l * 3; this.vy -= dy / l * 3;
         particles.impact(this.x + this.aim[0] * this.R * 1.3, this.y + this.aim[1] * this.R * 1.3, Math.atan2(this.aim[1], this.aim[0]), 0.8, 0x9fe8ff);
         this.game.sfx('shield_block'); engine.freeze(0.04); engine.shake(0.1); bus.emit('blocked');
-        if (s.val <= 0) { s.val = 0; s.broken = true; s.up = false; this.stun = 1.4; this.game.sfx('shield_break'); this.game.floatText(this.x, this.y + 1.3, 'SHIELD BROKEN!', '#ff6a6a'); particles.burst('shard', this.x, this.y, 16, { speed: [3, 9], life: 0.7, size: 0.35, color: 0xbfe8ff, spin: true }); engine.shake(0.4); }
+        if (s.val <= 0) { s.val = 0; s.broken = true; s.up = false; this.stun = this.st.secondWind ? 0 : 1.4; if (this.st.secondWind) { this.hp = Math.min(this.maxHp, this.hp + 30); this.game.floatText(this.x, this.y + 1.8, 'SECOND WIND!', '#9fffb0'); } this.game.sfx('shield_break'); this.game.floatText(this.x, this.y + 1.3, 'SHIELD BROKEN!', '#ff6a6a'); particles.burst('shard', this.x, this.y, 16, { speed: [3, 9], life: 0.7, size: 0.35, color: 0xbfe8ff, spin: true }); engine.shake(0.4); }
         return true;
       }
     }
     let dmg = h.dmg * (1 - this.st.armor) * (this.bulkT > 0 ? 1 / 1.5 : 1);
     this.hp -= dmg; this.iframes = h.iframes ?? 0.7; this.lastHitT = 0; this.hurtT = 0.5; this.model.flash = 1;
+    if (this.st.thorns && src && src !== this && src.team === 'enemy' && src.alive && src.takeHit) src.takeHit({ dmg: 5, poison: 3, type: 'poison', knock: 6, kx: src.x - this.x, ky: src.y - this.y, from: [this.x, this.y] }, this);
     const kx = h.kx ?? Math.sign(this.x - (src?.x ?? this.x)), ky = h.ky ?? 0.3, kl = Math.hypot(kx, ky) || 1;
     this.vx += (kx / kl) * (h.knock ?? 8); this.vy += (ky / kl) * (h.knock ?? 8);
     this.model.squash(-0.45, Math.atan2(ky, kx));

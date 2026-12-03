@@ -28,9 +28,9 @@ export function newGame() { S = freshState(); }
 export function nodeFx(key) { let v = 0; for (const p of Object.values(PARTS)) for (const n of p.nodes) if (S.nodes[n.id] && n.fx[key]) v += n.fx[key]; return v; }
 export function mutLv(id) { return S.mutations[id]?.lv ?? 0; }
 export function equippedPassive(id) { return S.equipped.passive.includes(id) ? mutLv(id) : 0; }
-export function slots() { return { active: 1 + nodeFx('aslot') + (S.flags.bossSlot ? 1 : 0) > 3 ? 3 : 1 + nodeFx('aslot') + (S.flags.bossSlot ? 1 : 0), passive: Math.min(3, 1 + nodeFx('pslot')) }; }
+export function slots() { return { active: 1 + nodeFx('aslot') + (S.flags.bossSlot ? 1 : 0) > 3 ? 3 : 1 + nodeFx('aslot') + (S.flags.bossSlot ? 1 : 0), passive: Math.min(3, 1 + nodeFx('pslot') + (S.flags.boss2Slot ? 1 : 0)) }; }
 export function stats() {
-  const thick = equippedPassive('thick_membrane'), chain = equippedPassive('chain_combo'), flag = equippedPassive('flagella_boost'), crab = equippedPassive('crab_claw'), regen = equippedPassive('regen'), sticky = equippedPassive('sticky_membrane'), sense = equippedPassive('glucose_sense');
+  const thick = equippedPassive('thick_membrane'), chain = equippedPassive('chain_combo'), flag = equippedPassive('flagella_boost'), crab = equippedPassive('crab_claw'), regen = equippedPassive('regen'), sticky = equippedPassive('sticky_membrane'), sense = equippedPassive('glucose_sense'), acid = equippedPassive('acid_blood');
   const lvl = S.level - 1;
   const maxHp = Math.round((100 + lvl * 6 + nodeFx('hp')) * (1 + thick * 0.15));
   return {
@@ -39,8 +39,12 @@ export function stats() {
     speed: 1 + nodeFx('speed') + [0, 0.15, 0.25, 0.35][flag], currentRes: flag >= 3 ? 0.6 : flag ? 0.2 : 0,
     shieldMax: 100 * (1 + nodeFx('shield')), shieldRegen: 22 * (1 + nodeFx('shieldRegen')), parry: nodeFx('parry') > 0,
     digest: 1 + nodeFx('digest'), stomach: 1 + nodeFx('stomach'), eatHeal: 1 + nodeFx('eatHeal'), exp: 1 + nodeFx('exp'),
-    regen: nodeFx('regen') + [0, 0.006, 0.01, 0.015][regen], engulf: 1 + [0, 0.3, 0.6, 1][sticky], glucoseMult: 1 + [0, 0.3, 0.5, 0.7][sense],
+    regen: nodeFx('regen') + [0, 0.006, 0.01, 0.015][regen], engulf: 1 + [0, 0.3, 0.6, 1][sticky] + nodeFx('engulf'), glucoseMult: 1 + [0, 0.3, 0.5, 0.7][sense],
     spin: 1 + nodeFx('spin'), dash: 1 + nodeFx('dash'), size: S.size, armorBreak: crab >= 3,
+    // chapter II parts (granules / lysosome / mitochondria) + acid blood
+    venom: nodeFx('venom'), shards: nodeFx('shards'), spinPoison: nodeFx('spinPoison'), bonusMat: nodeFx('bonusMat'), weakT: nodeFx('weakT'),
+    acidRes: acid ? 1 : nodeFx('acidRes'), toxRes: nodeFx('acidRes'), poisonRes: acid >= 2 ? 0.4 : 0, thorns: acid >= 3, digestGlu: nodeFx('digestGlu'), lowRegen: nodeFx('lowRegen'),
+    cdr: Math.min(0.5, nodeFx('cdr')), sprint: nodeFx('sprint'), secondWind: nodeFx('secondWind') > 0,
   };
 }
 export const expFor = (lv) => Math.round(40 * Math.pow(lv, 1.45));
