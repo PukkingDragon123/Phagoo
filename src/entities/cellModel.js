@@ -130,7 +130,7 @@ export class CellModel {
     this.body = new THREE.Mesh(furry ? plushGeo() : neutro ? neutroGeo() : sm.geometry, this.mat); this.body.castShadow = true; this.body.receiveShadow = true; this.body.renderOrder = 3;
     this.bodyScale.add(this.body);
     if (furry) { const fo = typeof fur === 'object' ? fur : {}; this.fur = makeFur(plushGeo(), this.u, { root: 0xcbbdf0, ...fo }); this.bodyScale.add(this.fur); this.furU = this.fur.material.userData.u; }
-    if (nucleus && neutro) { this.nucleus = makeNucleus(); this.nucleus.position.set(0, 0.05, -0.1); this.bodyScale.add(this.nucleus); this.gran = new Granules(64, 0.78); this.bodyScale.add(this.gran.mesh); }
+    if (nucleus && neutro) { this.nucleus = makeNucleus(); this.nucleus.position.set(0.04, -0.3, -0.3); this.nucleus.scale.setScalar(0.85); this.bodyScale.add(this.nucleus); this.gran = new Granules(64, 0.78); this.bodyScale.add(this.gran.mesh); }
     else if (nucleus) {
       const n = part(bodyFile, 'nucleus', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.45, 3)));
       n.traverse((o) => { if (o.isMesh) { o.material = cellMaterial({ color: 0xb59cdc, sheen: 0x8a60c0, opacity: 0.85, core: 0.8, wobble: 0.05, map: o.material?.map }); o.renderOrder = 1; o.material.depthWrite = false; } });
