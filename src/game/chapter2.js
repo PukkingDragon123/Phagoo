@@ -7,7 +7,8 @@ import { shockwave } from '../gfx/fx.js';
 import { cellMaterial, fleshMaterial } from '../gfx/materials.js';
 import { CellNPC } from '../entities/npc.js';
 import { Boss } from '../entities/boss.js';
-import { S, save, trophy, bus } from './state.js';
+import { S, save, trophy, bus, autoEquip } from './state.js';
+import { MUTATIONS } from './data.js';
 import { rand, TAU, ease, clamp, pick } from '../core/math.js';
 
 let G = null;
@@ -250,7 +251,7 @@ async function smogPhase2(g) {
   await cam.to(room.W / 2 - 6, 8, 20, 0.8, room.W / 2 - 6, 7.5);
   squad.forEach((c, i) => c.moveTo(room.W - 8, 3 + i * 4, 16).then(() => g.removeEntity(c)));
   const clear = engine.on((dt) => { for (const c of squad) if (c.alive && Math.random() < 0.6) particles.spawn('ring', { x: c.x, y: c.y, life: 0.4, size: 0.4, size1: 3, add: true, color: 0xd8e8ff }); g.scene.fog.density = Math.max(fog0 + 0.012, g.scene.fog.density - dt * 0.03); });
-  g.sfx('current_whoosh', { pitch: 1.2 }); await wait(2.2); clear();
+  g.sfx('current_whoosh', { pitch: 1.2 }); await wait(2.2); clear(); thick(); g.scene.fog.density = fog0 + 0.012;
   await cam.to(P.x + 2, P.y + 0.5, 13, 0.8, P.x + 1, P.y);
   await say(phagoo(), 'Thanks, Warden! ...Okay, smog-breath. ROUND TWO!', { expr: 'determined', big: true });
   cam.release(19); await cut(false); if (g.room !== room) return; B.phase = 2; B.active = true; B.transitioning = false; g.music('boss2'); B.enrage();
@@ -268,7 +269,7 @@ async function smogDefeated(g, room) {
   g.scene.remove(bubble); bubble.geometry.dispose(); g.removeEntity(B); g.sfx('burp', { pitch: 0.55 }); g.sfx('digest_done'); P.model.squash(0.8); engine.shake(0.5);
   particles.burst('smoke', P.x, P.y + 0.6, 14, { speed: [1, 3], life: 1.2, size: 0.6, size1: 1.4, color: 0x3a3034, alpha: 0.5 }); particles.burst('sparkle', P.x, P.y, 40, { add: true, speed: [3, 10], life: 1, size: 0.5, color: 0xffc080 });
   // rewards: third passive slot, size, mats, glucose
-  S.flags.boss2 = true; S.flags.boss2Slot = true; S.size = Math.min(1.45, S.size + 0.05);
+  S.flags.boss2 = true; S.flags.boss2Slot = true; S.size = Math.min(1.45, S.size + 0.05); for (const id of Object.keys(S.mutations)) if (MUTATIONS[id]?.type === 'passive') autoEquip(id);
   for (const [k, v] of Object.entries({ protein: 12, lipid: 8, enzyme: 6 })) S.mats[k] = (S.mats[k] || 0) + v; g.dropGlucose(P.x, P.y + 1, 340);
   bus.emit('stats'); bus.emit('equip'); P.refreshStats(); P.hp = P.maxHp; trophy('boss2');
   g.hud?.unlockCard('part_lysosome', 'MAJOR UPGRADE', 'GENE SLOT III', 'Smoggorath\'s tarry DNA unlocked an extra PASSIVE mutation slot! +Size, +Health, +340 glucose & rare enzymes.');
