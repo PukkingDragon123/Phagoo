@@ -180,7 +180,7 @@ body:not(.aiming) .xhair { display: none !important; }
 .cutin .cplate { display: flex; align-items: center; gap: calc(var(--px) * 5); padding: calc(var(--px) * 4) calc(var(--px) * 9) calc(var(--px) * 4) calc(var(--px) * 5); }
 .cwin, .uwin, .mwin, .swin, .ofwin { flex: none; padding: var(--px); background: #121315; border: var(--px) solid var(--void); box-shadow: 0 var(--px) 0 #5f656a, 0 calc(var(--px) * -1) 0 #16181a; }
 .cwin canvas, .uwin canvas, .mwin canvas, .swin canvas, .ofwin canvas { display: block; }
-.ctxt b { display: block; font: calc(var(--u-head) * var(--z2)) / calc(var(--px) * 9) var(--f-head); color: var(--ink); white-space: nowrap; }
+.ctxt b { display: block; font: calc(var(--u-head) * var(--z4)) / calc(var(--px) * 16) var(--f-head); color: var(--ink); text-shadow: 0 var(--px) 0 #0c0d0e; white-space: nowrap; }
 .ctxt small { display: block; margin-top: calc(var(--px) * 2); font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); color: var(--ink2); letter-spacing: var(--px); }
 
 /* ---------- centre cards ---------- */
