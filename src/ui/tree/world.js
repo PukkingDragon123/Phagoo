@@ -56,13 +56,21 @@ export const secRole = (pk) => LOOK[pk]?.role || 'AUXILIARY';
 function layout(pk) {
   const nodes = PARTS[pk]?.nodes || [], ids = new Set(nodes.map((n) => n.id)), depth = {};
   const d = (n, seen = new Set()) => { if (depth[n.id] != null) return depth[n.id]; if (seen.has(n.id)) return 0; seen.add(n.id); const rs = (n.req || []).filter((r) => ids.has(r)).map((r) => nodes.find((q) => q.id === r)); return (depth[n.id] = rs.length ? 1 + Math.max(...rs.map((q) => d(q, seen))) : 0); };
-  nodes.forEach((n) => d(n)); const cols = []; for (const n of nodes) (cols[depth[n.id]] ||= []).push(n);
+  nodes.forEach((n) => d(n)); const col = { ...depth }, roots = nodes.filter((n) => !(n.req || []).some((r) => ids.has(r)));
+  // a tall, narrow branch (2 tiers, 4+ deep) slides its biggest root subtree one tier right so the room reads wide, not a tower
+  const per = (c) => nodes.filter((n) => col[n.id] === c).length, maxD = Math.max(0, ...nodes.map((n) => col[n.id]));
+  if (maxD < 2 && Math.max(per(0), per(1)) >= 4) {
+    const sub = (id, set = new Set()) => { for (const k of nodes) if ((k.req || []).includes(id) && !set.has(k.id)) { set.add(k.id); sub(k.id, set); } return set; };
+    const [r, s] = roots.map((q) => [q, sub(q.id)]).sort((a, b) => b[1].size - a[1].size)[0] || [];
+    if (s?.size) { col[r.id]++; for (const id of s) col[id]++; }
+  }
+  const cols = []; for (const n of nodes) (cols[col[n.id]] ||= []).push(n);
   const C = cols.filter(Boolean), nr = Math.max(1, ...C.map((c) => c.length)), pos = {};
   C.forEach((col, ci) => {
     if (ci) col.sort((a, b) => { const m = (n) => { const r = (n.req || []).filter((q) => pos[q]); return r.length ? r.reduce((s, q) => s + pos[q][1], 0) / r.length : 0; }; return m(b) - m(a); });
     col.forEach((n, i) => (pos[n.id] = [(ci - (C.length - 1) / 2) * SP, ((col.length - 1) / 2 - i) * SP * (col.length < nr ? Math.min(1.25, (nr - 1) / Math.max(1, col.length - 1)) : 1)]));
   });
-  return { nodes, cols: C, nc: C.length, nr, pos, depth };
+  return { nodes, cols: C, nc: C.length, nr, pos, depth, roots };
 }
 // the material set a section's parts are built from
 function matsFor(L) {
@@ -258,8 +266,8 @@ export class TreeWorld {
     // stencil plate
     const pl = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), new THREE.MeshStandardMaterial({ map: stencilTex([`${sec.no} ${L.name}`, L.role], { w: 256, h: 64, size: 17, seed: sec.no * 7 }), roughness: 0.55, metalness: 0.35, envMapIntensity: 0.6 }));
     pl.position.set(...sec.plateAt); fr.add(pl); for (const s of [-1, 1]) k.add(M.brass, prism(6, 0.07, 0.06), [sec.plateAt[0] + s * 1.95, sec.plateAt[1], sec.plateAt[2] + 0.02], RX);
-    // header manifold: the section's feed (sockets of tier 0 hang off it)
-    const xs = lay.cols[0].map((n) => lay.pos[n.id][1]), hx = -gw / 2 - 0.55, y0 = Math.min(...xs), y1 = Math.max(...xs); sec.hx = hx;
+    // header manifold: the section's feed (every root socket hangs off it)
+    const xs = lay.roots.map((n) => lay.pos[n.id][1]), hx = -gw / 2 - 0.55, y0 = Math.min(...xs), y1 = Math.max(...xs); sec.hx = hx;
     k.add(M.brass, prism(10, 0.17, y1 - y0 + 0.7), [hx, (y0 + y1) / 2, mz + 0.12]); for (const y of [y0 - 0.35, y1 + 0.35]) k.add(M.steel, prism(10, 0.22, 0.12), [hx, y, mz + 0.12]);
     k.add(M.red, new THREE.TorusGeometry(0.2, 0.04, 4, 12), [hx, y1 + 0.55, mz + 0.12], RX);
     const hm = k.mesh({ shadow: true, receive: true }); fr.add(hm); sec.housing = hm;
@@ -285,7 +293,7 @@ export class TreeWorld {
       sk.add(sec.M.glass, new THREE.TubeGeometry(path, seg2, 0.13, 7, false)); const core = new THREE.Mesh(new THREE.TubeGeometry(path, seg2, 0.085, 6, false), pipeFluid(L.fluid)); core.material.uniforms.uLen.value = len;
       fr.add(core); const p = { from, to, core, u: core.material.uniforms, fill: 1, sec }; sec.pipes.push(p); this.pipes.push(p); this.slots.get(to)?.pipesIn.push(p); if (from) this.slots.get(from)?.pipesOut.push(p);
       for (const q of [pts[0], pts[pts.length - 1]]) sk.add(sec.M.brass, prism(8, 0.17, 0.12), q.toArray(), [0, 0, PI / 2]); };
-    for (const n of lay.cols[0]) { const [px, py] = lay.pos[n.id]; vein(null, n.id, [V3(hx, py, zp), V3(px - 0.62, py, zp)]); }
+    for (const n of lay.roots) { const [px, py] = lay.pos[n.id]; vein(null, n.id, [V3(hx, py, zp), V3(px - 0.62, py, zp)]); }
     let ei = 0; for (const n of lay.nodes) for (const r of n.req || []) { if (!ids.has(r)) continue; const [ax, ay] = lay.pos[r], [bx, by] = lay.pos[n.id];
       const xm = (ax + bx) / 2 + ((ei++ % 3) - 1) * 0.16; vein(r, n.id, Math.abs(ay - by) < 0.01 ? [V3(ax + 0.62, ay, zp), V3(bx - 0.62, by, zp)] : [V3(ax + 0.62, ay, zp), V3(xm, ay, zp), V3(xm, by, zp), V3(bx - 0.62, by, zp)]); }
     if (sk.parts.length) fr.add(sk.mesh({ shadow: false, receive: true }));
