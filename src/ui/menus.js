@@ -118,7 +118,7 @@ export class UI {
   // ================= PANELS =================
   panel(title, cls = '', o = {}) {
     const back = h('div', 'panelwrap ' + cls); const p = h('div', 'panel'); back.appendChild(p);
-    p.innerHTML = `<header><span class="ptape">${title}</span><em class="pser">FORM ${o.code || 'BX'}-${serial(title)}</em><button class="pclose"><kbd>ESC</kbd><span>BACK</span></button></header><div class="pbody"></div>`;
+    p.innerHTML = `<header><span class="ptape">${title}</span><em class="pser"><span>FORM </span>${o.code || 'BX'}-${serial(title)}</em><button class="pclose"><kbd>ESC</kbd><span>BACK</span></button></header><div class="pbody"></div>`;
     this.layer.appendChild(back); skin(p, o.kind || 'steel', { seed: 'p' + title, inset: 4 }); requestAnimationFrame(() => back.classList.add('on')); sfx('ui_open');
     const ent = { back };
     const close = () => { if (ent.closed) return; ent.closed = true; back.classList.remove('on'); sfx('ui_close'); setTimeout(() => back.remove(), 250); const i = this.stack.indexOf(ent); if (i >= 0) this.stack.splice(i, 1); this.open = this.stack[this.stack.length - 1] || null; ent.onClose?.(); };

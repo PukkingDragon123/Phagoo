@@ -225,7 +225,8 @@ body:not(.aiming) .xhair { display: none !important; }
 .death .ekg { display: block; }
 .death .mon b { margin-top: calc(var(--px) * 4); font: calc(var(--u-head) * var(--z4)) / calc(var(--px) * 16) var(--f-head); color: #e86a5a; animation: blink .5s steps(2) 3; }
 .death .mon small { margin-top: calc(var(--px) * 2); font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); color: var(--crt-dim); letter-spacing: var(--px); }
-.death .dfoot { display: flex; align-items: center; gap: calc(var(--px) * 4); margin-top: calc(var(--px) * 5); font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); color: var(--ink2); letter-spacing: var(--px); }
+.centercard.death { background: rgba(12,13,14,.62); }
+.death .dfoot { display: flex; align-items: center; gap: calc(var(--px) * 4); margin-top: calc(var(--px) * 3); padding: calc(var(--px) * 3) calc(var(--px) * 5); background: #1b1d20; box-shadow: 0 0 0 var(--px) var(--void), inset 0 var(--px) 0 #3a3f44; font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); color: var(--ink2); letter-spacing: var(--px); }
 .dbar { display: flex; gap: var(--px); padding: var(--px); background: var(--void); box-shadow: 0 0 0 var(--px) #43484d; }
 .dbar i { width: calc(var(--px) * 3); height: calc(var(--px) * 5); background: #1a1c1f; }
 .dbar i.on { background: var(--amber); }
@@ -304,7 +305,8 @@ body:not(.aiming) .xhair { display: none !important; }
 .panelwrap.on .panel { animation: panel-in .22s steps(4); }
 .panel { position: relative; display: flex; flex-direction: column; width: calc(var(--px) * 300); max-width: 94vw; max-height: 92vh; padding: calc(var(--px) * 8) calc(var(--px) * 9) calc(var(--px) * 9); }
 .panel > header { display: flex; align-items: center; gap: calc(var(--px) * 4); margin-bottom: calc(var(--px) * 5); }
-.pser { margin-right: auto; font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); font-style: normal; color: var(--ink3); letter-spacing: var(--px); }
+.pser { margin-right: auto; font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); font-style: normal; color: var(--ink3); letter-spacing: var(--px); white-space: nowrap; }
+.small .pser span { display: none; }
 .pclose { display: flex; align-items: center; gap: var(--px); font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); color: var(--ink2); letter-spacing: var(--px); }
 .pclose:hover { color: var(--amber); }
 .pbody { position: relative; flex: 1; min-height: 0; overflow: auto; padding: calc(var(--px) * 5); border: calc(var(--px) * 3) solid transparent; border-image: var(--fr-slot) 3 / calc(var(--px) * 3) stretch; background: #1b1d20 padding-box; }

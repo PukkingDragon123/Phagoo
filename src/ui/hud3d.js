@@ -454,7 +454,8 @@ class VialRack {
   paint() {
     const f = this.shF, g = f.g, W = 36; g.clearRect(0, 0, W, 9); g.drawImage(paintPlate(W, 9, 'steel', 51, { screws: false }), 0, 0);
     const keys = ['Q', '2', '3'];
-    this.vials.forEach((V, i) => { if (V.locked) return; const x = 6 + i * 12, t = pxText(keys[i], C.ink, 'RuneMono', 12), tw = 7; g.fillStyle = C.void; g.fillRect(x - 4, 2, tw + 2, 7); g.fillStyle = C.tape; g.fillRect(x - 3, 3, tw, 5); g.fillStyle = '#f6f1df'; g.fillRect(x - 3, 3, tw, 1); g.drawImage(t, x - 3 + Math.floor((tw - t.width) / 2), 3 + Math.floor((5 - t.height) / 2)); });
+    // label-maker tape with the key stamped in the 3×5 instrument font (crisp at any size)
+    this.vials.forEach((V, i) => { if (V.locked) return; const x = 6 + i * 12, tw = 7; g.fillStyle = C.void; g.fillRect(x - 4, 1, tw + 2, 8); g.fillStyle = C.tape; g.fillRect(x - 3, 2, tw, 6); g.fillStyle = '#f6f1df'; g.fillRect(x - 3, 2, tw, 1); drawDigits(g, keys[i], x - 1, 3, C.ink, DIG3, 1); });
     f.done();
     const r = this.rlF, rg = r.g; rg.clearRect(0, 0, W, 5); rg.drawImage(paintPlate(W, 5, 'light', 53, { screws: false, cham: 1 }), 0, 0);
     this.vials.forEach((V, i) => { const x = 6 + i * 12; rg.fillStyle = C.void; rg.fillRect(x - 1, 1, 3, 3); const s = V.st || 'c', on = V.id && !V.locked && (s === 'r' || s === 'f0' || s === 'on0'); rg.fillStyle = !V.id || V.locked ? '#2a2d31' : s.startsWith('on') ? (on ? C.amber : '#5a3a12') : on ? '#8fd65a' : s === 'f1' ? '#2a3a1e' : '#3a2a12'; rg.fillRect(x, 2, 1, 1); });

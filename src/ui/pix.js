@@ -84,8 +84,8 @@ export const cssUrl = (c) => `url("${url(c)}")`;
 export function artPx() { const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--px')); return v > 0 ? v : 2; }
 
 // ---------------------------------------------------------------- fonts + crisp text
-export const FONT = { narrow: ['NarrowPixel', 15], wide: ['Superwide', 10], mono: ['RuneMono', 12], sans: ['PixelSans', 11], quest: ['QuestSquare', 15], bold: ['NanoPlus', 13] };
-const FONT_FILES = { NarrowPixel: new URL('./fonts/NarrowPixel.ttf', import.meta.url), Superwide: new URL('./fonts/Superwide.ttf', import.meta.url), RuneMono: new URL('./fonts/RuneMono.ttf', import.meta.url), PixelSans: new URL('./fonts/PixelSans.ttf', import.meta.url), QuestSquare: new URL('./fonts/QuestSquare.ttf', import.meta.url), NanoPlus: new URL('./fonts/NanoPlus.ttf', import.meta.url) };
+export const FONT = { narrow: ['NarrowPixel', 15], wide: ['Superwide', 10], mono: ['RuneMono', 12], sans: ['PixelSans', 11], quest: ['QuestSquare', 15] };
+const FONT_FILES = { NarrowPixel: new URL('./fonts/NarrowPixel.ttf', import.meta.url), Superwide: new URL('./fonts/Superwide.ttf', import.meta.url), RuneMono: new URL('./fonts/RuneMono.ttf', import.meta.url), PixelSans: new URL('./fonts/PixelSans.ttf', import.meta.url), QuestSquare: new URL('./fonts/QuestSquare.ttf', import.meta.url) };
 /** resolves once every UI font is usable on canvas (registers the faces itself, independent of CSS load order) */
 export const fontsReady = (async () => {
   try { await Promise.all(Object.entries(FONT_FILES).map(async ([fam, u]) => { if (document.fonts.check(`10px "${fam}"`) && [...document.fonts].some((f) => f.family.replace(/"/g, '') === fam && f.status === 'loaded')) return; const f = new FontFace(fam, `url(${u.href})`); await f.load(); document.fonts.add(f); })); } catch (e) { console.warn('fonts', e); }
