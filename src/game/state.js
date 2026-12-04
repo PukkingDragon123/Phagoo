@@ -14,6 +14,7 @@ export function freshState() {
     hp: 100, nodes: {}, mutations: {}, equipped: { active: [null, null, null], passive: [null, null, null] },
     flags: {}, visited: {}, eaten: {}, kills: 0, eatCount: 0, collect: {}, trophies: {}, deaths: 0, playTime: 0,
     // soldier arsenal (see arsenal.js)
+    skills: {}, // permanent movement/utility skills (grantSkill): dash, breaker, acid, pressure, phase
     arsenal: { ab_rifle: true, enz_pistol: true }, loadout: { primary: 'ab_rifle', secondary: 'enz_pistol', slot: 0 }, ammo: {},
     look: { helmet: 'helmet', camo: 'olive', vest: 'vest', gloves: 'tactical', paint: 'stripes', tint: 'white' },
   };
@@ -25,7 +26,7 @@ function lsGet(k) { try { return localStorage.getItem(k); } catch { return null;
 export function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch {} }
 export function hasSave() { try { return !!localStorage.getItem(KEY); } catch { return false; } }
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); bus.emit('saved'); return true; } catch { return false; } }
-export function load() { const d = safeParse(lsGet(KEY)); if (!d || !d.room) return false; const f = freshState(); S = Object.assign(freshState(), d); for (const k of ['look', 'loadout', 'arsenal']) S[k] = Object.assign(f[k], d[k]); bus.emit('loaded'); return true; }
+export function load() { const d = safeParse(lsGet(KEY)); if (!d || !d.room) return false; const f = freshState(); S = Object.assign(freshState(), d); for (const k of ['look', 'loadout', 'arsenal', 'skills']) S[k] = Object.assign(f[k], d[k]); bus.emit('loaded'); return true; }
 export function resetSave() { try { localStorage.removeItem(KEY); } catch {} S = freshState(); bus.emit('reset'); }
 export function newGame() { S = freshState(); }
 
@@ -81,5 +82,8 @@ export function buyNode(part, id) {
   if (n.req && !n.req.every((r) => S.nodes[r])) return false; if (!canAfford(n.cost)) return false;
   pay(n.cost); S.nodes[id] = true; bus.emit('node', n); bus.emit('stats'); return true;
 }
+export const SKILLS = ['dash', 'breaker', 'acid', 'pressure', 'phase'];
+export function hasSkill(id) { return !!S.skills?.[id]; }
+export function grantSkill(id) { if (!SKILLS.includes(id) || hasSkill(id)) return false; (S.skills ||= {})[id] = true; bus.emit('skill', id); return true; }
 export function trophy(id) { if (S.trophies[id] || !TROPHIES[id]) return; S.trophies[id] = Date.now(); bus.emit('trophy', id); try { const t = safeParse(lsGet('phagoo_trophies')); t[id] = 1; localStorage.setItem('phagoo_trophies', JSON.stringify(t)); } catch {} }
 export function allTrophies() { return Object.assign(safeParse(lsGet('phagoo_trophies')), S.trophies); }

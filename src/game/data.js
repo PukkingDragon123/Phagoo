@@ -100,6 +100,16 @@ export const PARTS = {
     { id: 'mi3', icon: 'enzyme', name: 'ATP Overdrive', desc: 'Mutation cooldowns a further 13% shorter', cost: { glucose: 200, protein: 3, enzyme: 2 }, req: ['mi1'], fx: { cdr: 0.13 } },
     { id: 'mi4', icon: 'regen', name: 'Second Wind', desc: 'A broken shield no longer stuns you, and heals 30', cost: { glucose: 160, lipid: 3, enzyme: 1 }, req: ['mi2'], fx: { secondWind: 1 } },
   ] },
+  // single sidearm, upgraded here instead of swapping weapons (fx read by gun.js)
+  gun: { name: 'Antibody Blaster', icon: 'wpn_ab_rifle', desc: 'Your one and only gun. Upgrade it, never replace it.', nodes: [
+    { id: 'gn1', icon: 'wpn_ab_rifle', name: 'Hardened Rounds', desc: 'Shots deal 25% more damage', cost: { glucose: 50, protein: 2 }, fx: { gunDmg: 0.25 } },
+    { id: 'gn2', icon: 'ammo', name: 'Extended Mag', desc: '+8 rounds per magazine', cost: { glucose: 70, protein: 2, lipid: 1 }, req: ['gn1'], fx: { gunMag: 8 } },
+    { id: 'gn3', icon: 'chain_combo', name: 'Rapid Cycler', desc: 'Fire 25% faster', cost: { glucose: 90, protein: 3 }, req: ['gn1'], fx: { gunRate: 0.25 } },
+    { id: 'gn4', icon: 'swim_boost', name: 'Speed Loader', desc: 'Reload 35% faster', cost: { glucose: 110, lipid: 2, enzyme: 1 }, req: ['gn2'], fx: { gunReload: 0.35 } },
+    { id: 'gn5', icon: 'phage_swarm', name: 'Split Antibodies', desc: 'Every shot fans out into 3 rounds', cost: { glucose: 180, protein: 4, enzyme: 2 }, req: ['gn3'], fx: { gunSplit: 1 } },
+    { id: 'gn6', icon: 'corkscrew_drill', name: 'Piercing Tips', desc: 'Rounds punch through every germ in a line', cost: { glucose: 200, protein: 4, lipid: 2 }, req: ['gn4'], fx: { gunPierce: 1 } },
+    { id: 'gn7', icon: 'acid_blood', name: 'Oxidizer Core', desc: 'Rounds burst on impact, splashing nearby germs', cost: { glucose: 320, enzyme: 5, lipid: 3 }, req: ['gn5', 'gn6'], fx: { gunBlast: 1 } },
+  ] },
 };
 export const TROPHIES = {
   first_bite: { name: 'First Bite', desc: 'Engulf your very first germ.', icon: 'trophy_first_bite' },
