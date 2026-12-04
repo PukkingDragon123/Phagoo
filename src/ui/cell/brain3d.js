@@ -37,8 +37,8 @@ function hemisphere(side) {
 function cortexCol(x, y, z) {
   const gr = groove(x / RX, y / RY, z / RZ);
   const n = hash(Math.round(x * 2), Math.round(y * 2), Math.round(z * 2));
-  let c = gr > 0.4 ? 8792138 : gr > 0.14 ? 12607610 : n > 0.75 ? 16301254 : 15638190;
-  if (y < -RY * 0.2) c = mix(c, 12084344, 0.35);
+  let c = gr > 0.4 ? 4861066 : gr > 0.14 ? 8150216 : n > 0.75 ? 14866175 : 12100850;
+  if (y < -RY * 0.2) c = mix(c, 9072840, 0.35);
   return c;
 }
 function gearMold(r, teeth, th, col) {
@@ -68,7 +68,7 @@ class Brain3D {
     this.cortexMat = st.surf("rubber", { color: 16777215 });
     const cx = new Mold();
     for (const side of [-1, 1]) cx.add(hemisphere(side), M(side * 0.35, 0, 0), (x, y, z) => cortexCol(x, y, z), RUBBER);
-    cx.add(new THREE.IcosahedronGeometry(1, 2), M(0, -RY * 0.55, -RZ * 0.62, 0, 0, 0, RX * 0.62, RY * 0.38, RZ * 0.34), (_x, y) => Math.round(y * 3) & 1 ? 13136008 : 14716576, RUBBER);
+    cx.add(new THREE.IcosahedronGeometry(1, 2), M(0, -RY * 0.55, -RZ * 0.62, 0, 0, 0, RX * 0.62, RY * 0.38, RZ * 0.34), (_x, y) => Math.round(y * 3) & 1 ? 9466064 : 11573992, RUBBER);
     C.add(new THREE.Mesh(cx.build(), this.cortexMat));
     const mech = new Mold();
     const arc = (plane, n) => {
@@ -167,7 +167,7 @@ class Brain3D {
       B.add(gl);
     }
     B.add(solidMesh(st, rack, { wear: 0.5 }));
-    const fix = new Mold().add(fcyl(2.4, 6, 8, 3, 0.3), M(0, 7, 0), 13136008, RUBBER).add(fcyl(3.6, 3.6, 8, 4, 0.3), M(0, 1.8, 0), (_x, _y, _z, nx) => nx < -0.2 ? 15265522 : 9080984, CHROME);
+    const fix = new Mold().add(fcyl(2.4, 6, 8, 3, 0.3), M(0, 7, 0), 9466064, RUBBER).add(fcyl(3.6, 3.6, 8, 4, 0.3), M(0, 1.8, 0), (_x, _y, _z, nx) => nx < -0.2 ? 15265522 : 9080984, CHROME);
     for (const ry of [0.8, 2, 3.2]) fix.add(fring(3.9, 0.35, 8, 4), M(0, ry, 0, R90, 0, 0), 6976120, STEEL);
     const jb = boxL.clone();
     jb.y += BY;

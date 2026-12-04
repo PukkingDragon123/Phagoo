@@ -331,5 +331,5 @@ function checkTrophies() {
   if (CACHES.every(([r, k]) => S.flags['gone_' + r]?.[k])) trophy('caches');
 }
 // debug/test hooks (eval): __ch3.CACHES, __ch3.win()
-export const debug = { CACHES, SECRETS, win() { const B = G?.boss; if (!B || B.dead) return false; B.active = true; B.phase = 3; B.invT = 0; B.hp = 1; B.cancelAct(); return B.takeHit({ dmg: 999, type: 'punch' }); } };
+export const debug = { CACHES, SECRETS, win() { const B = G?.boss; if (!B || B.dead) return false; B.active = true; B.phase = 3; B.invT = 0; B.hp = 1; B.cloakOn = false; B.driftT = 0; B.shieldT = 0; B.invuln = false; B.cancelAct(); return B.takeHit({ dmg: 999, type: 'punch' }); } };
 try { window.__ch3 = debug; } catch {}

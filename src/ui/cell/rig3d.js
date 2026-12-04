@@ -4,16 +4,17 @@ import { Mold, M, STEEL, BRASS, PAINT, CLOTH, PLASTIC, CHROME, RUBBER, R90, soli
 import { face as polyFace, clipRect, frod, ftaper } from "./facet.js";
 import { hash, mix } from "./pix.js";
 import { CON_H, FRONT } from "./lung3d.js";
-const SW = 174, SH = 92;
-const CON_TOP = -70, CON_X0 = 4, CON_X1 = 170, CON_D = 16;
+const SW = 198, SH = 92;
+const CON_TOP = -70, CON_X0 = 4, CON_X1 = 194, CON_D = 16;
 const BRAIN_AT = [22, CON_TOP];
 const HEART_AT = [60, CON_TOP];
 const PUMP_AT = [101, CON_TOP];
 const JAR_AT = [139, CON_TOP];
-const PACK_AT = [161, CON_TOP];
+const PACK_AT = [184, CON_TOP];
+const CART_AT = [162.5, CON_TOP];
 const TIE_AT = [PUMP_AT[0], CON_TOP + 36.5];
-const LABEL_X = { mind: BRAIN_AT[0] - 2, heart: HEART_AT[0] + 7, food: JAR_AT[0] - 2 };
-const OLIVE = 6054976, OLIVE_D = 4080688, OLIVE_L = 8029270;
+const LABEL_X = { glu: BRAIN_AT[0] - 1, atp: HEART_AT[0] + 7, vac: JAR_AT[0] - 1, ammo: CART_AT[0] };
+const OLIVE = 0x86a68c, OLIVE_D = 0x5c7a64, OLIVE_L = 0xb4d0b6;
 class Rig3D {
   constructor(st) {
     this.st = st;
@@ -47,7 +48,7 @@ class Rig3D {
     fm.position.set(ccx, ccy, CON_D / 2 + 0.05);
     g.add(fm);
     const hang = new Mold();
-    for (const hx of [30, 146]) hang.add(fbox(5, 2.6, 6, 0.3), M(hx, CON_TOP - CON_H - 2.2, 0), 3817008, STEEL).add(fcyl(0.9, 1, 6, 0.9, 0.3), M(hx, CON_TOP - CON_H - 3.6, 0), 9080984, STEEL);
+    for (const hx of [30, 170]) hang.add(fbox(5, 2.6, 6, 0.3), M(hx, CON_TOP - CON_H - 2.2, 0), 3817008, STEEL).add(fcyl(0.9, 1, 6, 0.9, 0.3), M(hx, CON_TOP - CON_H - 3.6, 0), 9080984, STEEL);
     g.add(solidMesh(st, hang));
     const cabX = [[48, 1710616, 6], [56, 9050642, 4], [112, 1710616, 7], [118, 13148192, 4.5]];
     for (const [x0, col, len] of cabX) {
@@ -97,12 +98,12 @@ class Rig3D {
   /** a small corporate rucksack: charcoal ballistic nylon, olive panels, a top flap with two cam buckles,
    *  a zipped front pocket with a reflective bar and a stamped brass Meridian tab, side compression straps */
   buildPack() {
-    const nylon = (x, y, z) => hash(Math.round(x * 3), Math.round(y * 3), Math.round(z * 3)) > 0.86 ? 4869694 : 5922632;
-    const m = new Mold().add(jitter(ftaper(11, 6.4, 10, 5.4, 13, 0.18), 0.18, 4), M(0, 6.5, 0), nylon, CLOTH).add(jitter(fbox(1.2, 11, 5.4, 0.3), 0.1, 2), M(-5.6, 6, 0), 2895402, CLOTH).add(jitter(fbox(1.2, 11, 5.4, 0.3), 0.1, 3), M(5.6, 6, 0), 2895402, CLOTH).add(fbox(11.4, 1.4, 6.6, 0.4), M(0, 0.7, 0), 1974302, RUBBER).add(jitter(fbox(8.4, 6.4, 1.8, 0.4), 0.12, 5), M(0, 4.4, 3.4), 6975570, CLOTH).add(fbox(7.8, 0.35, 0.3, 0.2), M(0, 7.3, 4.35), 10134186, STEEL).add(fbox(1, 1.4, 0.4, 0.3), M(2.6, 6.8, 4.5), 12107974, CHROME).add(fbox(6.4, 0.9, 0.3, 0.2), M(0, 3.2, 4.4), 13160632, PAINT).add(fbox(2.4, 1.6, 0.4, 0.3), M(0, 5.2, 4.45), 12619822, BRASS).add(jitter(ftaper(11.6, 7, 10.6, 6.2, 2.4, 0.25), 0.15, 6), M(0, 12.6, 0.3, 0.12, 0, 0), 4606520, CLOTH).add(fbox(1.2, 6, 0.4, 0.2), M(-3, 10.6, 3.6, 0.2, 0, 0), 1711130, CLOTH).add(fbox(1.2, 6, 0.4, 0.2), M(3, 10.6, 3.6, 0.2, 0, 0), 1711130, CLOTH).add(fbox(1.8, 1.2, 0.6, 0.3), M(-3, 8.6, 4), 9080984, STEEL).add(fbox(1.8, 1.2, 0.6, 0.3), M(3, 8.6, 4), 9080984, STEEL).add(fbox(0.4, 0.9, 6, 0.2), M(-6.3, 5, 0), 1711130, CLOTH).add(fbox(0.4, 0.9, 6, 0.2), M(6.3, 5, 0), 1711130, CLOTH).add(fring(1.8, 0.4, 6, 4, Math.PI), M(0, 13.6, -1.4), 1711130, CLOTH);
+    const nylon = (x, y, z) => hash(Math.round(x * 3), Math.round(y * 3), Math.round(z * 3)) > 0.86 ? 0xcfc6aa : 0xe2dac2;
+    const m = new Mold().add(jitter(ftaper(11, 6.4, 10, 5.4, 13, 0.18), 0.18, 4), M(0, 6.5, 0), nylon, CLOTH).add(jitter(fbox(1.2, 11, 5.4, 0.3), 0.1, 2), M(-5.6, 6, 0), 0xb4ab90, CLOTH).add(jitter(fbox(1.2, 11, 5.4, 0.3), 0.1, 3), M(5.6, 6, 0), 0xb4ab90, CLOTH).add(fbox(11.4, 1.4, 6.6, 0.4), M(0, 0.7, 0), 1974302, RUBBER).add(jitter(fbox(8.4, 6.4, 1.8, 0.4), 0.12, 5), M(0, 4.4, 3.4), 0xa8c2aa, CLOTH).add(fbox(7.8, 0.35, 0.3, 0.2), M(0, 7.3, 4.35), 10134186, STEEL).add(fbox(1, 1.4, 0.4, 0.3), M(2.6, 6.8, 4.5), 12107974, CHROME).add(fbox(6.4, 0.9, 0.3, 0.2), M(0, 3.2, 4.4), 13160632, PAINT).add(fbox(3.2, 1, 0.4, 0.2), M(0, 4.6, 4.5), 0xe8604c, PAINT).add(fbox(1, 3.2, 0.4, 0.2), M(0, 4.6, 4.5), 0xe8604c, PAINT).add(jitter(ftaper(11.6, 7, 10.6, 6.2, 2.4, 0.25), 0.15, 6), M(0, 12.6, 0.3, 0.12, 0, 0), 0x7e9e86, CLOTH).add(fbox(1.2, 6, 0.4, 0.2), M(-3, 10.6, 3.6, 0.2, 0, 0), 0x5a6a5e, CLOTH).add(fbox(1.2, 6, 0.4, 0.2), M(3, 10.6, 3.6, 0.2, 0, 0), 0x5a6a5e, CLOTH).add(fbox(1.8, 1.2, 0.6, 0.3), M(-3, 8.6, 4), 9080984, STEEL).add(fbox(1.8, 1.2, 0.6, 0.3), M(3, 8.6, 4), 9080984, STEEL).add(fbox(0.4, 0.9, 6, 0.2), M(-6.3, 5, 0), 0x5a6a5e, CLOTH).add(fbox(0.4, 0.9, 6, 0.2), M(6.3, 5, 0), 0x5a6a5e, CLOTH).add(fring(1.8, 0.4, 6, 4, Math.PI), M(0, 13.6, -1.4), 0x5a6a5e, CLOTH);
     const mesh = solidMesh(this.st, m, { wear: 0.8 });
     this.pack.add(mesh);
     this.pack.rotation.set(0, -0.35, 0.12);
-    this.pack.scale.setScalar(1.12);
+    this.pack.scale.setScalar(0.94);
   }
   paintFront() {
     const T = this.front, P = T.pix, W = (CON_X1 - CON_X0) * 2, H = CON_H * 2;
@@ -110,25 +111,25 @@ class Rig3D {
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const n = hash(x, y, 21);
       let c = n > 0.93 ? mix(OLIVE, 16777215, 0.08) : n < 0.05 ? OLIVE_D : OLIVE;
-      if (y < 2) c = y === 0 ? 9081958 : 7107664;
+      if (y < 2) c = y === 0 ? 0xd8ecd8 : 0xa4c2a8;
       if (y >= H - 5) c = (x + y >> 2) % 2 ? 1709584 : 13672488;
       if (y === H - 6) c = 2303514;
       if (hash(x >> 1, y >> 1, 4) > 0.965) c = 9079418;
       if ((x < 3 || x > W - 4) && hash(x, y, 8) > 0.6) c = 6961694;
       P.set(x, y, c);
     }
-    for (const sx of [X(41), X(80), X(120), X(152)]) {
+    for (const sx of [X(41), X(80), X(120), X(152), X(173)]) {
       P.vline(sx, 2, H - 7, 2764318);
-      P.vline(sx + 1, 2, H - 7, 8029270);
+      P.vline(sx + 1, 2, H - 7, 0xc4dcc4);
       for (let y = 4; y < H - 7; y += 6) {
         P.set(sx - 2, y, 13159608);
         P.set(sx - 2, y + 1, 2764318);
       }
     }
     for (let i = 0; i < 5; i++) {
-      const vx = X(152) + 6 + i * 4;
+      const vx = X(173) + 6 + i * 4;
       P.rect(vx, 5, 2, 9, 1053192);
-      P.vline(vx + 2, 5, 13, 8029270);
+      P.vline(vx + 2, 5, 13, 0xc4dcc4);
     }
     for (let y = 2; y < H - 6; y++) if (hash(1, y, 3) > 0.3) P.blend(X(HEART_AT[0] + 12) + Math.round(Math.sin(y * 0.6) * 1.5), y, 2761744, 0.4);
     T.commit();
@@ -186,6 +187,7 @@ class Rig3D {
 }
 export {
   BRAIN_AT,
+  CART_AT,
   CON_D,
   CON_TOP,
   CON_X0,

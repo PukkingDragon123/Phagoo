@@ -46,7 +46,7 @@ export class Player extends Entity {
     this.cds = {}; this.hurtT = 0; this.dead = false; this.lastHitT = 99; this.speedMul = 1; this.talkTarget = null; this.forceMove = null;
     // HK vitals state
     this.focusing = false; this.focusP = 0; this.focusWant = false; this.focusHealed = 0; this.focusSpent = 0;
-    this.dashing = 0; this.dashCd = 0; this.dashDir = [1, 0]; this.dashBuf = 0; this.phasing = false; this.ghostT = 0;
+    this.dashing = 0; this.dashCd = 0; this.dashCdMax = DASH_CD + DASH_T; this.dashDir = [1, 0]; this.dashBuf = 0; this.phasing = false; this.ghostT = 0;
     this.hitstunT = 0; this.hurtFlick = 0; this.regenT = 0; this.lowMask = false; this.beatT = 0; this.beatK = 0; this._vis = true;
     this.shieldMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 7, 0, TAU, 0, 0.75), cellMaterial({ color: 0xe8f6ff, sheen: 0x9fd8ff, opacity: 0.7, core: 0.35, wobble: 0.02 }));
     this.shieldMesh.material.side = THREE.DoubleSide; this.shieldMesh.renderOrder = 7; this.shieldMesh.visible = false; this.model.root.add(this.shieldMesh);

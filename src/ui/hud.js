@@ -10,7 +10,9 @@ import * as THREE from 'three';
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
 import { getIconArt, getIconSprite, ICONS } from './icons3d.js';
-import { Vitals, gunSprite, hudDigits } from './hud3d.js';
+import { gunSprite, hudDigits } from './hud3d.js';
+import { CellHud } from './cell/cellHud.js';
+import { Hotbar } from './cell/hotbar.js';
 import { C, cv, artPx, skin, SPRITES, DIG4, DIG3, outline } from './pix.js';
 import { Face } from '../gfx/face.js';
 import * as ST from '../game/state.js';
@@ -120,10 +122,10 @@ export class HUD {
     this.boss = add(h('div', 'bossbar'), el);
     this.boss.innerHTML = `<div class="bhead"><b class="bname"></b><small class="btitle"></small></div><div class="btrack"><span class="segs"></span></div><div class="bpips"></div>`;
     this.talkEl = add(h('div', 'talkp', '<kbd>E</kbd><span>TALK</span>'));
-    this.mashEl = add(h('div', 'mashp', '<kbd>E</kbd><div class="mbar"></div>')); this.mBar = this.mashEl.querySelector('.mbar'); this.mBar.innerHTML = '<i></i>'.repeat(10); this.mSegs = [...this.mBar.children];
+    this.mashEl = add(h('div', 'mashp', '<kbd>E</kbd><div class="mbar"></div>')); this.mBar = this.mashEl.querySelector('.mbar'); this.mBar.innerHTML = '<i></i>';
     this.cut = add(h('div', 'cutin')); this.center = add(h('div', 'centercard')); this.radioEl = add(h('div', 'radio'));
     // vitals (granules / vacuole / glucose) + reticle
-    this.rig = this.vitals = new Vitals(this, el); this.xh = new Crosshair(this, root); this.nodes.push(this.xh.el);
+    this.rig = this.vitals = new CellHud(this, el); this.hotbar = new Hotbar(el); this.xh = new Crosshair(this, root); this.nodes.push(this.xh.el);
     this.prompt = null; this.objText = null; this.shade = null;
     this.unsub = [
       bus.on('digested', (d) => this.noteDigest(d)), bus.on('mutation', (m) => this.noteMutation(m)), bus.on('levelup', (l) => this.levelUp(l)),
@@ -137,7 +139,7 @@ export class HUD {
     this.offTick = engine.on((dt, raw) => this.tick(raw));
   }
   measure() {
-    const px = (this.px = artPx()); this.vitals.layout(px); this.xh.layout(px);
+    const px = (this.px = artPx()); this.vitals.layout(px); this.hotbar.layout(); this.xh.layout(px);
     this.wipe.width = Math.ceil(innerWidth / (px * 2)); this.wipe.height = Math.ceil(innerHeight / (px * 2)); this.slCan.width = Math.ceil(innerWidth / (px * 2)); this.slCan.height = Math.ceil(innerHeight / (px * 2));
     this.drawVig();
   }
@@ -150,12 +152,12 @@ export class HUD {
     if (near || P.shield?.broken || P.shield?.up || P.gun?.reloading || P.focusing || Object.values(P.cds || {}).some((v) => v > 0)) this.combatT = Math.max(this.combatT, near ? 3 : 1.2);
     const masks = P.masks ?? Math.ceil((P.hp / (P.maxHp || 1)) * 5 - 1e-6), lowHp = masks <= 1 && !P.dead; if (lowHp !== this._lowHp) { this._lowHp = lowHp; this.el.classList.toggle('lowhp', lowHp); } // the engine pulses its own vignette (player.lowMaskFx); no second overlay
     this.combatT -= dt; const calm = this.combatT <= 0; if (calm !== this._calm) { this._calm = calm; this.el.classList.toggle('calm', calm); }
-    if (this.visible) this.vitals.update(dt, P, calm);
+    if (this.visible) { this.vitals.update(dt, P, calm); this.hotbar.update(dt, P); }
     if (this.bossRef) {
       const b = this.bossRef, p = clamp(b.hp / b.maxHp), n = this.bossSegs.length, lit = Math.ceil(p * n - 1e-6);
       this.bossChip = Math.max(p, damp(this.bossChip ?? p, p, 2.5, dt)); const chip = Math.ceil(this.bossChip * n - 1e-6);
       if (lit !== this._bl || chip !== this._bc) { this._bl = lit; this._bc = chip; this.bossSegs.forEach((s, i) => { s.className = i < lit ? 'on' : i < chip ? 'chip' : ''; }); }
-      const pl = b.plates || [], a = pl.filter((x) => x.alive).length; if (a !== this._arm || pl.length !== this._pl) { this._arm = a; this._pl = pl.length; this.bossPips.innerHTML = pl.length ? `<span>ARMOR</span>` + pl.map((x) => `<i class="${x.alive ? 'on' : ''}"></i>`).join('') : ''; }
+      const pl = b.plates || [], a = pl.filter((x) => x.alive).length; if (a !== this._arm || pl.length !== this._pl) { this._arm = a; this._pl = pl.length; this.bossPips.innerHTML = pl.length ? `<span>ARMOR</span><b>${a}</b>` : ''; }
       this.boss.classList.toggle('p2', b.phase === 2); this.boss.classList.toggle('low', p < 0.25);
     }
     this.slA = damp(this.slA, 0, 3, dt); this.drawSpeed();
@@ -174,7 +176,7 @@ export class HUD {
   updatePrompts() {
     const p = this.prompt; if (!p) return; const P = this.game.player, e = p.target; if (!e || !P.engulf) { this.setPrompt(null); return; }
     const [x, y] = this.project(e.x, e.y + e.r + 0.9); this.mashEl.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,-100%)`; const m = clamp(P.engulf.meter); this.mashEl.classList.toggle('hot', m > 0.75);
-    const lit = Math.round(m * 10); if (lit !== this._ml) { this._ml = lit; this.mSegs.forEach((s, i) => s.classList.toggle('on', i < lit)); }
+    const lit = Math.round(m * 40); if (lit !== this._ml) { this._ml = lit; this.mBar.style.setProperty('--p', (lit / 40).toFixed(3)); }
   }
   speedLines(a) { this.slA = Math.max(this.slA, a); }
   drawSpeed() {
@@ -330,7 +332,7 @@ export class HUD {
     if (!m) return; const def = MUTATIONS[m.id]; if (!def) return;
     if (m.isNew) { this.unlockCard(def.icon, `NEW ${def.type.toUpperCase()} MUTATION`, def.name, def.desc + (def.type === 'active' ? ' (Equip in the GENOME · use with Q/2/3)' : '')); }
     else if (m.upgraded) this.unlockCard(def.icon, 'MUTATION EVOLVED', `${def.name} Lv.${m.lv}`, def.lv[m.lv - 1]);
-    else { const n = this.card('mut', `<header><div><span>DNA SAMPLE</span><b>${esc(def.name)}</b></div></header><div class="prog">${Array.from({ length: 10 }, (_, i) => `<i class="${i < Math.round((m.progress || 0) * 10) ? 'on' : ''}"></i>`).join('')}</div>`); n.querySelector('header').prepend(this.tagIcon(def.icon)); }
+    else { const n = this.card('mut', `<header><div><span>DNA SAMPLE</span><b>${esc(def.name)}</b></div></header><div class="prog" style="--p:${Math.max(0, Math.min(1, m.progress || 0)).toFixed(3)}"><i></i></div>`); n.querySelector('header').prepend(this.tagIcon(def.icon)); }
   }
   noteWeapon(id) { const w = ARS.WEAPONS?.[id]; if (!w) return; const n = this.card('gunnote', `<header><div><span>WEAPON ISSUED</span><b>${esc(w.name)}</b></div></header><p>${w.mag} RDS</p>`, 4.5); const g = gunSprite(id, S.look, { w: 40, h: 15, yaw: 0.3 }), c = h('canvas', 'ngun'); c.width = g.width; c.height = g.height; c.getContext('2d').drawImage(g, 0, 0); c.style.width = g.width * this.px + 'px'; const wr = h('div', 'tico gun'); wr.appendChild(c); n.querySelector('header').prepend(wr); }
   levelUp(l) { const n = this.card('lvl', `<header><div><span>PROMOTION</span><b>LEVEL ${l}</b></div></header>`, 3.5); n.querySelector('header').prepend(this.tagIcon('part_nucleus')); this.game.sfx?.('levelup'); }
@@ -344,18 +346,18 @@ export class HUD {
   // death: the screen frosts to bone, the trace goes flat in ink, "MEMBRANE RUPTURED"
   async deathScreen() {
     const c = this.center; c.className = 'centercard death'; const shade = !!(this.shade || S.shade);
-    c.innerHTML = `<canvas class="ekg"></canvas><b>MEMBRANE RUPTURED</b><i class="crule"></i><small>${shade ? 'YOUR GLUCOSE DRIFTS WHERE YOU FELL · RECLAIM IT' : 'THE NURSE IS ON HER WAY'}</small><div class="dbar">${'<i></i>'.repeat(16)}</div>`;
-    const cvs = c.querySelector('.ekg'), W = 140, H = 26; cvs.width = W; cvs.height = H; cvs.style.width = W * this.px + 'px'; cvs.style.height = H * this.px + 'px'; const g = cvs.getContext('2d'), segs = [...c.querySelectorAll('.dbar i')];
+    c.innerHTML = `<canvas class="ekg"></canvas><b>MEMBRANE RUPTURED</b><i class="crule"></i><small>${shade ? 'YOUR GLUCOSE DRIFTS WHERE YOU FELL · RECLAIM IT' : 'THE NURSE IS ON HER WAY'}</small><div class="dbar"><i></i></div>`;
+    const cvs = c.querySelector('.ekg'), W = 140, H = 26; cvs.width = W; cvs.height = H; cvs.style.width = W * this.px + 'px'; cvs.style.height = H * this.px + 'px'; const g = cvs.getContext('2d'), dbar = c.querySelector('.dbar');
     this.show(false); void c.offsetWidth; c.classList.add('on'); this.game.sfx?.('death_sting');
     let t = 0; const off = engine.on((dt, raw) => {
       t += raw; g.clearRect(0, 0, W, H); const head = Math.min(W, Math.floor(t * 100));
       for (let x = 0; x < head; x++) { const beat = x < 60 ? ((x % 30) >= 12 && (x % 30) < 16 ? [-3, -9, 7, 1][(x % 30) - 12] : 0) : 0; const y = Math.round(H / 2 + beat); g.fillStyle = x > head - 3 ? '#e8604c' : x < 60 ? '#22282c' : '#a8362b'; g.fillRect(x, y, 1, 1); if (x < 60) { g.fillStyle = 'rgba(34,40,44,0.25)'; g.fillRect(x, y + 1, 1, 1); } }
-      const p = clamp((t - 0.6) / 1.9); segs.forEach((s, i) => s.classList.toggle('on', i < Math.floor(p * 16))); if (t > 2.6) off();
+      const p = clamp((t - 0.6) / 1.9); dbar.style.setProperty('--p', p.toFixed(3)); if (t > 2.6) off();
     });
     await sleep(2600); off(); c.classList.remove('on'); await sleep(200); this.show(true);
   }
   dispose() {
-    this.offTick?.(); this._radioOff?.(); this.unsub.forEach((f) => f()); this.vitals.dispose(); this.xh.dispose(); removeEventListener('resize', this._rs);
+    this.offTick?.(); this._radioOff?.(); this.unsub.forEach((f) => f()); this.vitals.dispose(); this.hotbar.dispose(); this.xh.dispose(); removeEventListener('resize', this._rs);
     document.body.classList.remove('aiming', 'cine'); this.el.remove(); for (const n of this.nodes) n.remove();
   }
 }

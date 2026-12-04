@@ -387,6 +387,8 @@ const SPR = {
   skull: () => outline(sprite(['.wwwww.', 'wwwwwww', 'wKKwKKw', 'wKKwKKw', 'wwwKwww', '.wwwww.', '.wKwKw.'], { w: '#fbf8ef', K: '#9c2a22' }), K),
   chev: () => outline(sprite(['w...', 'ww..', '.ww.', '..ww', '.ww.', 'ww..', 'w...'], { w: '#e8a42a' }), K),
   // menu / choice pointer: a small coral granule-arrow (9×7), and the dialogue "more" pip (7×4)
+  // quest tracker mark: a little specimen flask with a coral germ in it (top-centre objective)
+  quest: () => sprite(['..KKKKK..', '..KwwwK..', '...KwK...', '...KwK...', '..KwwwK..', '.KwcwwwK.', 'KwwwccwwK', 'KwcwwwcdK', 'KwwccwwdK', '.KddddddK', '..KKKKKK.'], { K, w: '#e6f4f2', c: '#e8604c', d: '#9fc8c0' }),
   ptr: () => sprite(['KKK......', 'KhcKK....', 'KccccKK..', 'KcccccdK.', 'KccccKK..', 'KcdKK....', 'KKK......'], { K, h: '#f6a38f', c: '#e8604c', d: '#a8362b' }),
   pip: () => sprite(['KKKKKKK', 'KwwwwwK', '.KwwwK.', '..KKK..'], { K, w: '#fbf8ef' }),
   screw: () => { const c = cv(5, 5); screw(c.getContext('2d'), 0, 0, rng(3), 5); return c; },

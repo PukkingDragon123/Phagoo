@@ -32,7 +32,7 @@ export class MenuScene {
     const scene = (this.scene = engine.scene); this.t = 0; this.objs = [];
     const def = { id: 'menu', theme: 'blood', open: true, openEdges: true, noBackdrop: true, map: menuMap(), flow: [0, 0], rough: 1 };
     const room = (this.room = new Room(def)); room.build(scene); if (room.group) room.group.position.y = -OFF;
-    const T = THEMES.blood; scene.fog.color.set(0xf3d8ce); scene.fog.density = 0.0125; scene.background.set(0xf7e5dc);
+    const T = THEMES.blood; scene.fog.color.set(0xf3d8ce); scene.fog.density = 0.0062; scene.background.set(0xf7e5dc);
     engine.hemi.color.set(0xfff4ee); engine.hemi.groundColor.set(0xb05060); engine.key.color.set(0xfff2e8); engine.rim.color.set(0xffd0c4); engine.hemi.intensity = 1.5; engine.key.intensity = 3.0;
     // PHAGOO hero pose
     const m = (this.hero = new CellModel({ R: 0.62, face: { teeth: true, eyeSize: 1.05 }, scene, opacity: 0.9, core: 0.45 }));
@@ -42,8 +42,8 @@ export class MenuScene {
     // vessel dome far behind
     const dome = new THREE.IcosahedronGeometry(110, 1); const p = dome.attributes.position, v = new THREE.Vector3();
     for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); const n = noise3(v.x * 0.03, v.y * 0.03, v.z * 0.03) * 14 + noise3(v.x * 0.1, v.y * 0.1, v.z * 0.1) * 4; v.multiplyScalar(1 + n / 110); p.setXYZ(i, v.x, v.y, v.z); }
-    dome.computeVertexNormals(); const dm = tissueMaterial({ ...T, haze: 0.35 }); dm.side = THREE.BackSide;
-    const dmesh = new THREE.Mesh(dome, dm); dmesh.position.set(40, 10, -60); dmesh.scale.set(1.6, 0.7, 1); dmesh.visible = false; scene.add(dmesh); this.add(dmesh); // the bright fog is the backdrop
+    dome.computeVertexNormals(); const dm = tissueMaterial({ ...T, haze: 0.12 }); dm.side = THREE.BackSide;
+    const dmesh = new THREE.Mesh(dome, dm); dmesh.position.set(40, 10, -60); dmesh.scale.set(1.6, 0.7, 1); dmesh.visible = true; scene.add(dmesh); this.add(dmesh); // the bright fog is the backdrop
     // heart glow far away
     const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffffff, transparent: true, depthWrite: false, fog: false }));
     glow.position.set(70, 18, -120); glow.scale.setScalar(90); glow.visible = false; scene.add(glow); this.add(glow); this.glow = glow; // no halo in the bright haze
@@ -61,7 +61,7 @@ export class MenuScene {
     this.nearInst = new THREE.InstancedMesh(geo, mat, this.near.length); this.nearInst.frustumCulled = false; scene.add(this.nearInst); this.add(this.nearInst);
     particles.init(scene);
     // camera
-    this.base = { x: 6, y: 17.5, z: 11.5, lx: 24, ly: 4, lz: -22 }; this.push = 0; this.dive = 0; this.par = [0, 0]; window.__menu = this;
+    this.base = { x: 5, y: 14.6, z: 12, lx: 26, ly: 10.2, lz: -24 }; this.push = 0; this.dive = 0; this.par = [0, 0]; window.__menu = this;
     this.onMove = (e) => { this.mouse = [e.clientX / innerWidth - 0.5, e.clientY / innerHeight - 0.5]; }; addEventListener('mousemove', this.onMove); this.mouse = [0, 0];
     engine.rig.follow = null; engine.rig.bounds = null; engine.rig.override = { ...this.base }; engine.snapCamera?.();
     engine.focusZ = 0; this.off = engine.on((dt, raw) => this.update(raw));

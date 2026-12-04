@@ -22,7 +22,7 @@ function inst(g, geo, mat, list, shadow = false) {
 }
 // beat-pulsing material (heart): emissive throbs with shared.beat
 function beatMat(color, emissive) {
-  const m = flat(color, { emissive, ei: 0.15 });
+  const m = flat(color, { emissive, ei: 0.08 });
   m.onBeforeCompile = (s) => { s.uniforms.uBeat = shared.beat; s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uBeat;').replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance *= 0.5 + uBeat * 2.2;'); };
   return m;
 }
@@ -55,8 +55,8 @@ const BUILD = {
   },
   marrow(room, g, rnd) {
     // bone trabeculae: long tapered struts crossing the back wall
-    const strut = new THREE.CylinderGeometry(0.22, 0.4, 1, 5, 1), B = spots(room, rnd, 'back', 26, { gap: 4 });
-    inst(g, strut, flat(0xfff2dc), B.map((p) => { const a = rnd() * Math.PI; return { p: [p.x, p.y, p.z + 0.3], dir: [Math.cos(a), Math.sin(a), (rnd() - 0.5) * 0.4], s: [1 + rnd() * 0.6, 4 + rnd() * 5, 1 + rnd() * 0.6] }; }), true);
+    const strut = new THREE.CylinderGeometry(0.22, 0.4, 1, 5, 1), B = spots(room, rnd, 'back', 16, { gap: 5 });
+    inst(g, strut, flat(0xdccab0, { rough: 0.8 }), B.map((p) => { const a = rnd() * Math.PI; return { p: [p.x, p.y, p.z + 0.1], dir: [Math.cos(a), Math.sin(a), 0], s: [0.9 + rnd() * 0.4, 3 + rnd() * 3, 0.6] }; }), true); // flat against the back wall: never reads as a play-plane obstacle
     // yellow marrow fat cells (adipocytes) in clusters
     const fat = new THREE.IcosahedronGeometry(0.5, 1), Fp = spots(room, rnd, 'back', 16, { gap: 5 }), FA = [];
     for (const p of Fp) for (let k = 0; k < 5; k++) FA.push({ p: [p.x + (rnd() - 0.5) * 2, p.y + (rnd() - 0.5) * 2, p.z + 0.5 + rnd() * 0.3], s: 0.7 + rnd() * 0.6 });
@@ -82,11 +82,11 @@ const BUILD = {
   },
   heart(room, g, rnd) {
     // trabeculae carneae: thick muscle ridges, pulsing on the beat
-    const ridge = new THREE.CapsuleGeometry(0.45, 3, 2, 6), B = spots(room, rnd, 'back', 24, { gap: 4 });
-    inst(g, ridge, beatMat(0xc8504a, 0xff6040), B.map((p) => { const a = (rnd() - 0.5) * 0.9; return { p: [p.x, p.y, p.z + 0.25], dir: [Math.cos(a), Math.sin(a), 0], s: [1 + rnd() * 0.5, 1 + rnd() * 1.2, 0.6] }; }), true);
+    const ridge = new THREE.CapsuleGeometry(0.45, 3, 2, 6), B = spots(room, rnd, 'back', 14, { gap: 5 });
+    inst(g, ridge, beatMat(0x9a4640, 0xc05040), B.map((p) => { const a = (rnd() - 0.5) * 0.9; return { p: [p.x, p.y, p.z - 0.1], dir: [Math.cos(a), Math.sin(a), 0], s: [0.9 + rnd() * 0.4, 0.9 + rnd() * 0.8, 0.45] }; }), true);
     // chordae tendineae: thin white tendon cords angled across the back wall
-    const cord = new THREE.CylinderGeometry(0.06, 0.06, 1, 4, 1), C = spots(room, rnd, 'back', 18, { gap: 5 });
-    inst(g, cord, flat(0xfff6ee, { rough: 0.4 }), C.map((p) => { const a = Math.PI / 2 + (rnd() - 0.5) * 0.8; return { p: [p.x, p.y, p.z + 0.6], dir: [Math.cos(a), Math.sin(a), 0.1], s: [1, 5 + rnd() * 4, 1] }; }));
+    const cord = new THREE.CylinderGeometry(0.06, 0.06, 1, 4, 1), C = spots(room, rnd, 'back', 8, { gap: 7 });
+    inst(g, cord, flat(0xd8c8c0, { rough: 0.5 }), C.map((p) => { const a = Math.PI / 2 + (rnd() - 0.5) * 0.8; return { p: [p.x, p.y, p.z + 0.6], dir: [Math.cos(a), Math.sin(a), 0.1], s: [1, 5 + rnd() * 4, 1] }; }));
     // papillary muscle cones growing out of the tissue edge
     const cone = new THREE.ConeGeometry(0.5, 1.6, 6, 1), E = spots(room, rnd, 'edge', 20, { gap: 5 });
     inst(g, cone, beatMat(0xd86058, 0xff5040), E.map((e) => ({ p: [e.x + e.nx * 0.4, e.y + e.ny * 0.4, e.z], dir: [e.nx, e.ny, 0.2], s: 0.8 + rnd() * 0.6 })));

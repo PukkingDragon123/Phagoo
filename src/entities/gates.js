@@ -75,6 +75,19 @@ export class Gate extends Entity {
     else if (this.kind === 'phase') { this.sheet.material.userData.u.uTime.value += dt * (P?.phasing && near ? 6 : 1); this.seams.forEach((s, i) => (s.scale.y = 1 + Math.sin(this.t * 3 + i) * 0.08)); if (P?.phasing && near && Math.random() < 0.6) particles.spawn('ring', { x: this.x, y: this.y, life: 0.3, size: 0.3, size1: 1.6, color: 0xc8e4ff, alpha: 0.6 }); }
     else if (this.kind === 'fat') this.globs.forEach((m, i) => { m.position.y += Math.sin(this.t * 2 + i) * dt * 0.05; });
     else if (this.kind === 'clot' && this.core) this.core.rotation.x = Math.sin(this.t * 0.8) * 0.06;
+    this.antiTunnel(P);
+  }
+  // a 26 u/s dash at a low frame rate moves ~1.3 units per frame: never let the player hop across a closed gate's line
+  antiTunnel(P) {
+    if (!P || P.dead) { this.pside = 0; return; }
+    const v = this.vert, along = v ? P.y : P.x, lo = (v ? this.y0 : this.x0) - P.r * 0.5, hi = (v ? this.y1 : this.x1) + P.r * 0.5, line = v ? this.x0 : this.y0;
+    const d = (v ? P.x : P.y) - line, side = Math.abs(d) < 1e-4 ? this.pside || 0 : Math.sign(d);
+    const pass = this.solid === false || (this.kind === 'phase' && P.phasing);
+    if (!pass && this.pside && side && side !== this.pside && along > lo && along < hi) {
+      const back = line + this.pside * (this.r + P.r); if (v) { P.x = back; P.vx = 0; } else { P.y = back; P.vy = 0; }
+      return;
+    }
+    this.pside = side;
   }
   hint() { const g = this.game; if (engine.time - (this._hT ?? -9) < 3.5 || !HINT[this.kind]) return; this._hT = engine.time; g.floatText(this.x, this.y + 1.2, HINT[this.kind](), '#ffe8b8'); }
   // valve rhythm: shut -> warn (shiver + amber glow, 0.6s) -> open (0.45s, dash only) -> snap shut (hurts anyone inside)

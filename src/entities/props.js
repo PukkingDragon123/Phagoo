@@ -85,9 +85,9 @@ export class Blocker extends Entity {
 export class MemoryBubble extends Entity {
   constructor(game, x, y, o) {
     super(game, x, y, 0.6); this.team = 'pickup'; this.o = o; this.flowK = 0; this.t = 0;
-    const m = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 7), cellMaterial({ color: 0xdff6ff, sheen: 0xffc0f0, opacity: 0.45, core: 0.15, wobble: 0.05 })); m.material.userData.u.uGlow.value = 0.6; m.material.userData.u.uGlowC.value.set(0xffb8e8);
-    const heart = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), new THREE.MeshBasicMaterial({ color: 0xffa0d0, toneMapped: false })); m.add(heart); this.heart = heart;
-    this.m = m; this.obj.add(m); this.light = new THREE.PointLight(0xffb0e0, 5, 5); this.obj.add(this.light); game.scene.add(this.obj); this.sync();
+    const m = new THREE.Mesh(new THREE.SphereGeometry(0.6, 10, 7), cellMaterial({ color: 0xfff6e8, sheen: 0xffd8a8, opacity: 0.45, core: 0.15, wobble: 0.05 })); m.material.userData.u.uGlow.value = 0.25; m.material.userData.u.uGlowC.value.set(0xffe0b0);
+    const heart = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), new THREE.MeshBasicMaterial({ color: 0xe8705a })); m.add(heart); this.heart = heart;
+    this.m = m; this.obj.add(m); this.light = new THREE.PointLight(0xffe0b0, 4, 5); this.obj.add(this.light); game.scene.add(this.obj); this.sync();
   }
   update(dt) { this.t += dt; this.m.position.y = Math.sin(this.t * 1.5) * 0.2; this.heart.rotation.y += dt * 2; this.m.material.userData.u.uTime.value += dt; const P = this.game.player; if (P && this.dist(P) < P.r + this.r) { this.game.collectMemory?.(this.o); this.game.sfx('mutation'); particles.burst('heart', this.x, this.y, 10, { speed: [2, 5], life: 0.9, size: 0.4 }); this.game.removeEntity(this); } if (Math.random() < dt * 3) particles.spawn('sparkle', { x: this.x + rand(-0.8, 0.8), y: this.y + rand(-0.8, 0.8), life: 0.6, size: 0.3, add: true, color: 0xffc0f0 }); this.sync(); }
 }

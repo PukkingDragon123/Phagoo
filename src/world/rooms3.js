@@ -8,10 +8,10 @@ import { MAPS3, ZONES3 } from './maps3.js';
 
 const enter = (g, f, o) => ch3.enter(g, f, o), update = (g, dt) => ch3.update(g, dt);
 const STAGE = {
-  lymph: { region: 'lymph', regionName: 'CHAPTER III · LYMPH NODE BARRACKS', theme: 'lymphnode', music: 'explore', amb: 'deep', flow: [0.45, 0], rbc: { back: 70, mid: 16, front: 4, color: 0xf2eedc } },
+  lymph: { region: 'lymph', regionName: 'CHAPTER III · LYMPH NODE BARRACKS', theme: 'lymphnode', music: 'explore', amb: 'deep', flow: [0.45, 0], rbc: { back: 26, mid: 6, front: 1, color: 0xf6e6dc } },
   marrow: { region: 'marrow', regionName: 'CHAPTER IV · MARROW FOUNDRY', theme: 'marrowfoundry', music: 'explore', amb: 'wound', flow: [0.25, 0.1], rbc: { back: 90, mid: 26, front: 6, color: 0xd02a2a } },
   liver: { region: 'liver', regionName: 'CHAPTER V · HEPATIC FILTRATION WORKS', theme: 'liver', music: 'explore', amb: 'bloodstream', flow: [0.6, 0], rbc: { back: 80, mid: 22, front: 5, color: 0xb8202a } },
-  heart: { region: 'heart', regionName: 'CHAPTER VI · CARDIAC PUMPWORKS', theme: 'cardiac', music: 'explore', amb: 'bloodstream', flow: [0.9, 0], bpm: 84, rbc: { back: 120, mid: 36, front: 9, color: 0xd0182c } },
+  heart: { region: 'heart', regionName: 'CHAPTER VI · CARDIAC PUMPWORKS', theme: 'cardiac', music: 'explore', amb: 'bloodstream', flow: [0.9, 0], bpm: 84, rbc: { back: 80, mid: 20, front: 3, color: 0xd0182c } },
   brain: { region: 'brain', regionName: 'CHAPTER VII · BLOOD-BRAIN BARRIER', theme: 'brain', music: 'explore', amb: 'deep', flow: [0.2, 0], rbc: { back: 30, mid: 6, front: 2, color: 0xd0182c } },
 };
 // [id, stage, name, exits, extra]

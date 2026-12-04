@@ -103,7 +103,7 @@ function spawnBullet(game, P, o) {
   Object.assign(b, {
     on: true, dying: 0, _mercy: null, x: o.x, y: o.y, ox: o.x, oy: o.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, sp, dist: 0, range: o.range, age: 0, def: o.def, feel: o.feel, cls: o.def.cls, pierce: !!(o.pierce ?? o.def.pierce),
     r: o.r ?? 0.07, len: o.len, w: o.w, head: o.head, bright: o.bright ?? 1, dmgMul: o.dmgMul, spin: rand(0, TAU), hits: 0, color: (b.color || new THREE.Color()).set(o.color ?? o.def.color), blast: !!o.blast, blasted: false,
-    hit: { id: 'g' + gid++, dmg: o.def.dmg, kx: Math.cos(a), ky: Math.sin(a), knock: o.feel.knock, stun: o.feel.stun, type: 'bullet', from: [P.x, P.y], weapon: o.def.id, acid: !!o.acid },
+    hit: { id: 'g' + gid++, dmg: o.def.dmg, kx: Math.cos(a), ky: Math.sin(a), knock: o.feel.knock * (1 + (o.def.knockMul || 0)), stun: o.feel.stun * (1 + (o.def.knockMul || 0)), type: 'bullet', from: [P.x, P.y], weapon: o.def.id, acid: !!o.acid, poison: o.def.poison || 0 },
   });
   return b;
 }
@@ -114,7 +114,7 @@ function bulletPre(b, e, h, game) {
   if (e.invuln) { clank(game, e, b); return 'block'; }
   if (e.solidBlock) { if (h.acid) return { ...h, dmg: h.dmg * b.dmgMul }; if (engine.time - (e._gunHintT ?? -9) > 1.6) { e._gunHintT = engine.time; return h; } return 'block'; } // fat/membrane/clot: one hint, then just sparks (acid rounds always land: they corrode fat)
   let dmg = h.dmg * b.dmgMul; const fr = b.dist / b.range; if (fr > 0.55) dmg *= 1 - (fr - 0.55) * 0.9;
-  const crit = Math.random() < b.feel.crit; if (crit) dmg *= CRIT;
+  const crit = Math.random() < b.feel.crit + (b.def.critAdd || 0); if (crit) dmg *= CRIT; // Hollow Points (gn8)
   if (e.isBoss) dmg *= 0.8;
   if (e.team === 'enemy' && !e.isBoss && e.def?.digest && !e.o?.noWeak) {
     if (e.weakened) { mercy(game, e, b); return 'skip'; } // dizzy germs are dinner: rounds pass through them (eat or punch them instead)
@@ -360,7 +360,8 @@ export class Gun {
   // effective stats = AB-47 base + PARTS.gun node fx (state.stats(): gunDmg / gunMag / gunRate / gunReload / gunSplit / gunPierce / gunBlast)
   refreshDef(init) {
     const st = stats(), b = WEAPONS.ab_rifle, prev = this.def?.mag;
-    this.def = { ...b, dmg: b.dmg * (1 + st.gunDmg), mag: Math.round(b.mag + st.gunMag), rpm: b.rpm * (1 + st.gunRate), reload: b.reload * (1 - st.gunReload), pierce: st.gunPierce, split: st.gunSplit, blast: st.gunBlast, reserveMax: Infinity };
+    this.def = { ...b, dmg: b.dmg * (1 + st.gunDmg), mag: Math.round(b.mag + st.gunMag), rpm: b.rpm * (1 + st.gunRate), reload: b.reload * (1 - st.gunReload), pierce: st.gunPierce, split: st.gunSplit, blast: st.gunBlast, reserveMax: Infinity,
+      spread: b.spread * (1 - st.gunSteady), steady: st.gunSteady, critAdd: st.gunCrit, knockMul: st.gunKnock, lastMul: st.gunLast, poison: st.gunPoison }; // gn8 crit · gn9 steady · gn10 heavy · gn11 final rounds · gr5 toxic rounds
     const a = this.ammoState;
     if (!init && prev && this.def.mag > prev) a.mag += this.def.mag - prev; // a bigger magazine arrives loaded
     a.mag = clamp(Math.round(a.mag ?? this.def.mag), 0, this.def.mag);
@@ -422,14 +423,14 @@ export class Gun {
     const blockT = g.room?.field.ray(P.x, P.y, mx, my, 0.03) ?? -1; if (blockT >= 0) { mx = P.x + (mx - P.x) * blockT * 0.9; my = P.y + (my - P.y) * blockT * 0.9; }
     // aim from the muzzle at the cursor (parallax-correct) unless the cursor is too close
     let a0 = Math.atan2(P.aim[1], P.aim[0]); const cx = P.aimW[0] - mx, cy = P.aimW[1] - my; if (Math.hypot(cx, cy) > 2 && cx * P.aim[0] + cy * P.aim[1] > 0) a0 = Math.atan2(cy, cx);
-    const ax = Math.cos(a0), ay = Math.sin(a0), dmgMul = (1 + (S.level - 1) * 0.04) * (P.bulkT > 0 ? 1.5 : 1) * (d.split ? 0.6 : 1);
+    const last = d.lastMul && this.mag < 3, ax = Math.cos(a0), ay = Math.sin(a0), dmgMul = (1 + (S.level - 1) * 0.04) * (P.bulkT > 0 ? 1.5 : 1) * (d.split ? 0.6 : 1) * (P.rageMul?.() ?? 1) * (last ? 1 + d.lastMul : 1);
     const acid = hasSkill('acid'), tr = F.tracer, bright = this.shots % 3 === 0 ? 1.6 : 1, offs = d.split ? SPLIT : [0];
     for (const off of offs) {
       const a = a0 + off + (Math.random() + Math.random() - 1) * this.bloom, side = off !== 0;
-      const b = spawnBullet(g, P, { x: mx, y: my, a, speed: d.speed * (side ? 0.95 : 1), range: d.range * (side ? 0.85 : 1), def: d, feel: F, len: tr[1] * (side ? 0.75 : 1), w: tr[0], head: F.head, bright: side ? 1 : bright, dmgMul, r: 0.08, pierce: d.pierce, blast: d.blast, acid, color: acid ? ACID_COL : undefined });
+      const b = spawnBullet(g, P, { x: mx, y: my, a, speed: d.speed * (side ? 0.95 : 1), range: d.range * (side ? 0.85 : 1), def: d, feel: F, len: tr[1] * (side ? 0.75 : 1), w: tr[0], head: F.head, bright: (side ? 1 : bright) * (last ? 1.8 : 1), dmgMul, r: 0.08, pierce: d.pierce, blast: d.blast, acid, color: acid ? ACID_COL : undefined });
       if (d.pierce) b.r = 0.09;
     }
-    this.bloom = Math.min(this.baseBloom + F.bloomMax, this.bloom + F.bloomAdd);
+    this.bloom = Math.min(this.baseBloom + F.bloomMax * (1 - (d.steady || 0)), this.bloom + F.bloomAdd * (1 - (d.steady || 0)));
     // recoil: shove the body, kick the gun & camera
     const kick = d.kick * (d.split ? 1.35 : 1), push = F.push * (P.bulkT > 0 ? 0.4 : 1) * (d.split ? 1.3 : 1); P.vx -= ax * push; P.vy -= ay * push;
     m.gunKick?.(kick); if (kick >= 1) m.squash?.(-0.08 * kick, a0);

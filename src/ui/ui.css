@@ -551,3 +551,182 @@ body:not(.aiming) .xhair { display: none !important; }
 @keyframes ptr-nudge { 0% { transform: none; } 100% { transform: translateX(var(--px)); } }
 @keyframes ptr-poke { 0% { transform: translateX(calc(var(--px) * 3)); } 100% { transform: none; } }
 @keyframes skill-pop { 0% { transform: scale(.5); opacity: 0; } 60% { transform: scale(1.1); opacity: 1; } 100% { transform: none; } }
+
+/* ================================================================ CELL CONSOLE (src/ui/cell: the Limbo-style body rig) */
+.cell-cv, .cell-tray { position: absolute; left: 0; top: 0; z-index: 2; pointer-events: none; image-rendering: pixelated; image-rendering: crisp-edges; }
+.cell-lab { position: absolute; left: 0; top: 0; z-index: 3; pointer-events: none; white-space: nowrap;
+  font: var(--cell-lab, 16px) / 1 var(--font-new); letter-spacing: .02em; color: #f2eedc; text-shadow: var(--text-ink); }
+.cell-lab b { font-weight: normal; color: #ffffff; }
+.cell-lab b.low { color: #ffc46a; }
+.cell-lab b.crit { color: #ff6a50; animation: cl-blink .8s steps(2) infinite; }
+.cell-lab.hot { color: #fffbe6; filter: drop-shadow(0 0 3px rgba(255, 226, 150, .9)); }
+@keyframes cl-blink { 50% { color: #ffd8c8; } }
+
+/* ================================================================ ALAGARD TYPE LAYER (round 4b, the Limbo Phobia look)
+   Every HUD word in Alagard on its 16px grid (16 / 32 / 48 / 64px), cream on an 8-way ink outline, floating free: no cards, no
+   boxed keys (a key reads as a bracketed saffron glyph), no pip rows (fills are continuous), no rotated stamps. Later rules here
+   override the older pixel-font rules above. --t1 / --t2 / --t3 = small / medium / large step (doubles on tall screens). */
+:root { --t1: 16px; --t2: 32px; --t3: 48px; --t-cream: #f4efdc; --t-warm: #ffd27a; }
+@media (min-height: 1000px) { :root { --t1: 32px; --t2: 48px; --t3: 64px; } }
+#ui kbd { all: unset; display: inline; font: inherit; color: var(--t-warm); text-shadow: var(--text-ink); white-space: nowrap; }
+#ui kbd::before { content: '['; } #ui kbd::after { content: ']'; }
+.hint { bottom: calc(var(--px) * 46); }
+.hint span, .hint span.bench { font: var(--t1) / 1 var(--font-new); letter-spacing: .02em; color: var(--t-cream); text-shadow: var(--text-ink); background: none; border: 0; padding: 0; gap: 0 6px; }
+@media (min-height: 1000px) { .hint span, .caption, .objective span, .talkp span { text-shadow: var(--text-ink-2); } }
+.caption { font: var(--t1) / 1.25 var(--font-new); color: var(--t-cream); text-shadow: var(--text-ink); background: none; border: 0; }
+/* quest tracker: an icon and Alagard text at the top centre */
+.objective { left: 50%; top: 10px; transform: translateX(-50%); max-width: 70vw; gap: 8px; align-items: center; }
+.objective span { font: var(--t1) / 1 var(--font-new); color: var(--t-cream); text-shadow: var(--text-ink); white-space: nowrap; }
+.objective .omark { top: 0; width: 18px; height: 16px; background: var(--sp-quest, none) 0 0 / 100% 100% no-repeat; box-shadow: none; }
+.objective.on { animation: obj-in .35s steps(5) both; }
+.objective.done span { color: #bfe8c8; }
+@keyframes obj-in { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+/* pickup notes: free-floating lines with their icon, no card */
+.note { background: none !important; border: 0 !important; border-image: none !important; box-shadow: none !important; padding: 0; color: #fbf2dc; }
+.note::before { display: none; }
+.note header span { font: var(--t1) / 1 var(--font-new); color: #c8e8d4; text-shadow: var(--text-ink); letter-spacing: .02em; }
+.note header b { font: var(--t1) / 1 var(--font-new); color: var(--t-cream); text-shadow: var(--text-ink); text-transform: none; }
+.note p, .note li, .note em { font: var(--t1) / 1.1 var(--font-new); color: var(--t-cream); text-shadow: var(--text-ink); }
+.note ul { border: 0; }
+.note li.bad { color: #ffb4a0; }
+.note .prog { display: block; height: 6px; padding: 0; background: #1c2420; box-shadow: 0 0 0 1px #0c100e, inset 0 1px 0 #000; }
+.note .prog i { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: linear-gradient(#ffb4a0, #e8604c 60%, #a8362b); }
+.note.toast span { font: var(--t1) / 1 var(--font-new); color: var(--t-cream); text-shadow: var(--text-ink); }
+.note.toast span::before { display: none; }
+/* area title */
+.area small { font: var(--t1) / 1 var(--font-new); color: #c8ecd8; letter-spacing: .1em; text-shadow: var(--text-ink); }
+.area b, .area:not(.big) b { font: var(--t3) / 1 var(--font-new); color: var(--t-cream); text-shadow: 2px 2px 0 #3a3226, 4px 4px 0 #1c1812, var(--text-ink-2); letter-spacing: .02em; }
+.area:not(.big) b { font-size: var(--t2); }
+.area em { font: var(--t1) / 1 var(--font-new); color: #ffb4a0; text-shadow: var(--text-ink); }
+.area .rule { height: 2px; background: #f4efdc; box-shadow: 0 0 0 1px #14181b; }
+.area .rule::after { display: none; }
+/* talk / mash prompts */
+.talkp span, .mashp span { font: var(--t1) / 1 var(--font-new); color: var(--t-cream); text-shadow: var(--text-ink); letter-spacing: .02em; }
+.mashp .mbar { display: block; width: 72px; height: 6px; padding: 0; background: #1c2420; box-shadow: 0 0 0 1px #0c100e; border: 0; }
+.mashp .mbar i { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: linear-gradient(#fff0b8, #f6c05a 55%, #c9780f); }
+/* boss bar: name in Alagard, one continuous fill in a riveted steel track; armour as a count */
+.bossbar .bname { font: var(--t2) / 1 var(--font-new); color: var(--t-cream); text-shadow: 2px 2px 0 #3a1c18, var(--text-ink-2); letter-spacing: .02em; }
+.bossbar .btitle { font: var(--t1) / 1 var(--font-new); color: #ffc8b8; text-shadow: var(--text-ink); }
+.bossbar .bpips { font: var(--t1) / 1 var(--font-new); color: var(--t-cream); text-shadow: var(--text-ink); display: flex; gap: 6px; }
+.bossbar .bpips b { font-weight: normal; color: var(--t-warm); }
+.bossbar .bpips i { display: none; }
+/* cards and the death screen in Alagard; no rotated stamps anywhere */
+.stamp, .sheet .stamp, .ofid .stamp { transform: none !important; rotate: none !important; }
+.centercard b, .centercard small, .centercard p, .centercard span, .cutin * { font-family: var(--font-new) !important; }
+.centercard.death b { font: var(--t3) / 1 var(--font-new); color: #fff4ec; text-shadow: 2px 2px 0 #5a1c16, 4px 4px 0 #2a0c0a, var(--text-ink-2); letter-spacing: .02em; }
+.centercard.death small { font: var(--t1) / 1.2 var(--font-new); color: #ffe0d6; text-shadow: var(--text-ink); }
+.centercard.death .dbar { display: block; width: min(60vw, 420px); height: 6px; padding: 0; gap: 0; background: #2a1c1a; box-shadow: 0 0 0 1px #0c0606; }
+.centercard.death .dbar i { display: block; height: 100%; width: calc(var(--p, 0) * 100%); background: linear-gradient(#ffb4a0, #e8604c 55%, #a8362b); }
+/* hotbar (src/ui/cell/hotbar.js): bottom centre, the cooldown seconds float over the sockets */
+.hb { position: absolute; left: 50%; bottom: 8px; transform: translateX(-50%); z-index: 3; pointer-events: none; }
+.hb canvas { display: block; image-rendering: pixelated; image-rendering: crisp-edges; }
+.hb-cd { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); font: 16px / 1 var(--font-new); color: #fff6dc; text-shadow: var(--text-ink); font-weight: normal; }
+@media (min-height: 1000px) { .hb-cd { font-size: 32px; text-shadow: var(--text-ink-2); } }
+/* boss bar: under the quest line; a riveted steel rail round a glass tube of coral fluid (one continuous column) */
+.bossbar { top: calc(var(--t1) + 22px); }
+.btrack { padding: 3px 10px; background: linear-gradient(#c8d2d4, #8e9a9e 45%, #5e686c); box-shadow: 0 0 0 2px #14181b, 0 4px 0 1px rgba(20, 24, 27, .45), inset 0 1px 0 #eef4f4, inset 0 -1px 0 #3d4549; }
+.btrack::before, .btrack::after { content: ''; position: absolute; top: 50%; width: 4px; height: 4px; margin-top: -2px; background: #f0f4f6; box-shadow: 1px 1px 0 #3d4549, -1px -1px 0 #ffffff; }
+.btrack::before { left: 3px; } .btrack::after { right: 3px; }
+.btrack .segs { background: #241a1a; box-shadow: inset 0 2px 0 #0c0808, 0 0 0 1px #14181b; }
+.btrack .segs i { height: 8px; background: transparent; }
+.btrack .segs i.on { background: linear-gradient(#ffc0b0, #e8604c 40%, #b8402e 80%, #8a2a20); box-shadow: none; }
+.btrack .segs i.chip { background: linear-gradient(#fff0c8, #f6c05a); }
+.bossbar.p2 .btrack .segs i.on { background: linear-gradient(#ffd0a0, #e0683a 40%, #b84a22); box-shadow: none; }
+@media (min-height: 1000px) { .btrack .segs i { height: 12px; } }
+/* ================================================================ TITLE + PAUSE: floating Alagard words (Limbo Phobia float.css)
+   No logo, no panel: cream words with a stepped dark extrusion over the vista, the chosen one grows, slides in and gets a
+   glowing underline; letterbox bars top and bottom; items drift in one after another. */
+.tlb { position: absolute; left: 0; right: 0; height: 8.5vh; background: #0e1012; z-index: 1; pointer-events: none; }
+.tlb.top { top: 0; } .tlb.bot { bottom: 0; }
+.screen.title .tcol, .pcol { left: 8.5vw; top: 8.5vh; bottom: 8.5vh; justify-content: center; z-index: 2; }
+.screen.title .tmenu { margin-top: 26vh; gap: 4px; }
+.tmenu .titem { height: auto; min-height: 0; padding: 0; gap: 12px; flex-direction: column; align-items: flex-start; background: none; border: 0; color: #e9e2cf; }
+.tmenu .titem b { font: var(--t2) / 1.2 var(--font-new); letter-spacing: 0; text-transform: none; color: #e9e2cf; white-space: nowrap;
+  text-shadow: 1px 1px 0 #26302a, 2px 2px 0 #1a221d, 3px 3px 0 #10160f, var(--text-ink), 4px 7px 10px rgba(0, 0, 0, .5);
+  transform-origin: 0 60%; transition: transform .14s steps(3), color .1s; }
+.tmenu .titem.on b { color: #fff4cf; transform: translateX(10px) scale(1.5); text-shadow: 1px 1px 0 #3a2c18, 2px 2px 0 #261c10, 3px 3px 0 #140e08, var(--text-ink), 0 0 12px rgba(255, 214, 140, .55), 4px 8px 10px rgba(0, 0, 0, .5); }
+.tmenu .titem b::after { left: 0; bottom: -3px; height: 2px; width: 0; background: linear-gradient(90deg, #f2c46a, #f2c46a 55%, rgba(242, 196, 106, 0)); box-shadow: 0 0 6px rgba(242, 196, 106, .8); }
+.tmenu .titem.on b::after { width: 110%; }
+.tmenu .titem .tptr { display: none; }
+.tmenu .titem small { font: var(--t1) / 1 var(--font-new); color: #d8cfb4; letter-spacing: .02em; text-shadow: var(--text-ink); margin: 6px 0 4px 10px; display: none; }
+.tmenu .titem.on small { display: block; }
+.tmenu .titem.on + .titem { margin-top: calc(var(--t2) * .5); }
+.tmenu .titem.danger.on b { color: #ffc8b8; }
+.tmenu .titem.press b { color: #f2c46a; }
+.screen.title.on .titem, .panelwrap.pause.on .titem { animation: ft-in .5s steps(6) both; animation-delay: calc(var(--n) * 90ms + .2s); }
+.screen.title.on .titem.on b span, .panelwrap.pause.on .titem.on b span { animation: none; }
+@keyframes ft-in { from { opacity: 0; transform: translateX(-24px); } to { opacity: 1; transform: none; } }
+/* pause: the game stays visible under a warm vignette; the words float on the left */
+.panelwrap.pause { background: radial-gradient(ellipse at 70% 50%, rgba(20, 14, 12, .12), rgba(12, 10, 10, .62) 75%); }
+.pcol .phead { display: flex; flex-direction: column; gap: 6px; font: inherit; }
+.pcol .phead small { font: var(--t1) / 1 var(--font-new); color: #c8ecd8; text-shadow: var(--text-ink); letter-spacing: .06em; }
+.pcol .phead span { font: var(--t3) / 1 var(--font-new); color: #f4efdc; text-shadow: 2px 2px 0 #26302a, 4px 4px 0 #10160f, var(--text-ink-2); }
+.pcol .tmenu { margin-top: 5vh; gap: 2px; }
+/* ================================================================ DIALOGUE: cineText + floatChoices (ported from Limbo Phobia src/ui/holo)
+   Alagard letters drop and turn in from the lens trailing the voice's glow, settle on a stepped dark extrusion, the line
+   drifts in 3D and dissolves letter by letter. --glow / --ctc per voice. */
+.wt-layer { perspective: 820px; perspective-origin: 50% 40%; overflow: hidden; }
+:root { --ct-fs: 24px; --fc-fs: 24px; }
+@media (min-height: 1000px) { :root { --ct-fs: 32px; --fc-fs: 32px; } }
+.wt.ct-line { max-width: min(46vw, 620px); text-align: center; transform-style: preserve-3d; font: var(--ct-fs) / 1.12 var(--font-new); color: var(--ctc, #f6f1e2); --glow: #ffe6b0; --ctc: #fbf4e6; transition: none; }
+.wt.ct-line.out, .wt.ct-line.out-fast { opacity: 1; }
+.ct-line.big { font-size: calc(var(--ct-fs) * 1.34); }
+.ct-line.whisper { font-size: calc(var(--ct-fs) * .75); }
+.ct-line.shake .ct-body { animation: ct-drift var(--life, 4s) ease-in-out both, ct-shake .12s steps(2) infinite; }
+.ct-body { display: inline-block; transform-style: preserve-3d; animation: ct-drift var(--life, 4s) ease-in-out both; }
+.ct-w { display: inline-block; white-space: nowrap; transform-style: preserve-3d; }
+.ct-g { display: inline-block; transform-style: preserve-3d; opacity: 0; white-space: pre;
+  text-shadow: 1px 1px 0 #26302a, 2px 2px 0 #1a221d, 3px 3px 0 #10160f, 0 0 2px #000, 4px 8px 10px rgba(0, 0, 0, .55);
+  animation: ct-in .62s cubic-bezier(.2, .9, .3, 1.15) var(--d, 0ms) forwards; }
+.ct-now .ct-g { animation-delay: 0ms !important; animation-duration: .25s; }
+.ct-name { display: block; font: calc(var(--ct-fs) * .67) / 1 var(--font-new); letter-spacing: .12em; color: var(--glow); opacity: 0; margin-bottom: 12px; white-space: nowrap;
+  text-shadow: 0 0 6px var(--glow), 1px 1px 0 #000, var(--text-ink); animation: ct-name .4s ease-out forwards; }
+@keyframes ct-in {
+  0% { opacity: 0; transform: translate3d(0, -1.1em, 2.4em) rotateX(-78deg) rotateZ(var(--r, 0deg)) scale(1.5); filter: blur(3px); text-shadow: 0 .5em 10px var(--glow), 0 .9em 16px var(--glow), 0 0 12px var(--glow); }
+  45% { opacity: 1; filter: blur(0); }
+  70% { transform: translate3d(0, .08em, 0) rotateX(10deg) rotateZ(0deg) scale(1); text-shadow: 0 .2em 8px var(--glow), 0 0 10px var(--glow), 1px 1px 0 #26302a, 2px 2px 0 #1a221d; }
+  100% { opacity: 1; transform: none; filter: none; text-shadow: 1px 1px 0 #26302a, 2px 2px 0 #1a221d, 3px 3px 0 #10160f, 0 0 2px #000, 0 0 9px color-mix(in srgb, var(--glow) 45%, transparent), 4px 8px 10px rgba(0, 0, 0, .55); }
+}
+@keyframes ct-name { to { opacity: .95; } }
+@keyframes ct-drift { 0% { transform: translate3d(0, 4px, 0) rotateY(-5deg) rotateX(6deg); } 100% { transform: translate3d(0, -10px, 18px) rotateY(4deg) rotateX(2deg); } }
+@keyframes ct-shake { 50% { translate: 1px -1px; } }
+.ct-line.out .ct-g { animation: ct-out .5s ease-in var(--o, 0ms) forwards; opacity: 1; }
+.ct-line.out-fast .ct-g { animation: ct-out .26s ease-in forwards; opacity: 1; }
+.ct-line.out .ct-name, .ct-line.out-fast .ct-name { transition: opacity .3s; opacity: 0 !important; animation: none; }
+@keyframes ct-out { from { opacity: 1; transform: none; filter: none; } to { opacity: 0; transform: translate3d(0, -.7em, 1.2em) rotateX(40deg) scale(1.15); filter: blur(4px); text-shadow: 0 0 14px var(--glow); } }
+.ct-npc, .ct-mom, .ct-dad, .ct-firefighter { --glow: #ffe6b0; --ctc: #fbf4e6; }
+.ct-nurse { --glow: #9ff0c4; --ctc: #effbf2; }
+.ct-boss, .ct-crab, .ct-villain { --glow: #ff9a80; --ctc: #fff0ea; }
+.ct-phagoo, .ct-player { --glow: #b8dcff; --ctc: #f4f8ff; }
+.ct-radio { --glow: #ffcf6a; --ctc: #f8f0d8; }
+/* floatChoices */
+.wt.fc-list { display: flex; flex-direction: column; align-items: flex-start; gap: 10px; transform-style: preserve-3d; transition: none; }
+.wt.fc-list.out, .wt.fc-list.out-fast { opacity: 1; }
+.fc-c { position: relative; all: unset; pointer-events: auto; cursor: pointer; white-space: nowrap; transform-style: preserve-3d; font: var(--fc-fs) / 1 var(--font-new); color: #f4f0e2;
+  --glow: #ffd27a; transform: translate3d(0, 0, var(--z, 0)) rotateY(var(--ry, -10deg)); transition: transform .35s cubic-bezier(.2, .9, .3, 1.15), filter .25s;
+  animation: fc-float 5.5s ease-in-out var(--ph, 0s) infinite alternate; filter: brightness(.86); }
+.fc-c .fc-t { display: inline-block; transform-style: preserve-3d; filter: drop-shadow(0 0 6px rgba(0, 0, 0, .55)); }
+.fc-c .fc-n { display: inline-block; margin-right: .45em; font: calc(var(--fc-fs) * .67) / 1 var(--font-new); font-style: normal; color: var(--glow); opacity: .9; vertical-align: .2em; text-shadow: 0 0 6px var(--glow), 1px 1px 0 #10160f, 2px 2px 0 #0a0e0a; }
+@keyframes fc-float { from { translate: 0 -4px; rotate: 0 1 0 -2deg; } to { translate: 0 5px; rotate: 0 1 0 3deg; } }
+.fc-c.hot { transform: translate3d(14px, 0, calc(var(--z, 0px) + 90px)) rotateY(calc(var(--ry, -10deg) * .4)); filter: brightness(1.18); }
+.fc-c.hot .ct-g { text-shadow: 1px 1px 0 #26302a, 2px 2px 0 #1a221d, 3px 3px 0 #10160f, 0 0 2px #000, 0 0 14px var(--glow), 0 0 26px color-mix(in srgb, var(--glow) 55%, transparent); }
+.fc-thread { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; opacity: 0; transition: opacity .2s; pointer-events: none; }
+.fc-thread.on { opacity: 1; }
+.fc-thread polyline { fill: none; stroke: #fff0c8; stroke-width: 2.2; stroke-dasharray: 3 5; filter: drop-shadow(0 0 5px #ffd27a) drop-shadow(0 0 2px #000); animation: fc-spark .6s linear infinite; }
+@keyframes fc-spark { to { stroke-dashoffset: -14; } }
+.fc-c.out .ct-g { animation: ct-out .5s ease-in var(--o, 0ms) forwards; opacity: 1; }
+.fc-c.out .fc-n { transition: opacity .3s; opacity: 0; }
+.fc-c.fly { animation: none; transition: transform .65s cubic-bezier(.5, 0, .8, .4), opacity .65s, filter .65s; transform: translate3d(var(--fx, -200px), var(--fy, 0), -140px) rotateY(30deg) scale(.4); opacity: 0; filter: brightness(1.6) blur(1px); }
+.fc-fuse { display: block; height: 2px; width: calc(var(--k, 1) * 160px); margin-left: 2px; background: linear-gradient(90deg, #ffd27a, #fff4cf); box-shadow: 0 0 6px #ffd27a, 0 1px 0 #10160f; }
+.fc-fuse.hurry { background: linear-gradient(90deg, #ff8a6a, #ffd0c0); box-shadow: 0 0 6px #ff8a6a, 0 1px 0 #10160f; }
+.fc-fuse.gone { opacity: 0; transition: opacity .3s; }
+/* barks, float text, damage numbers: Alagard on the ink outline */
+.wt-bark span, .wt-float b, .wt-num b { font-family: var(--font-new) !important; text-shadow: var(--text-ink); }
+.wt-bark { font-size: var(--t1); line-height: 1.1; }
+.wt-float b, .wt-float.big b { font-size: var(--t1); text-transform: none; }
+.wt-float.big b { font-size: var(--t2); }
+.wt-num b { font-size: var(--t1); } .wt-num.crit b { font-size: var(--t2); }
+.pcol { top: 30vh; bottom: auto; justify-content: flex-start; }
+/* panels (settings, manual, medals, credits, confirm) and the map: their type in Alagard too */
+.panelwrap .panel, .panelwrap .panel *:not(svg):not(svg *), .mapview, .mapview *:not(svg):not(svg *), .confirm * { font-family: var(--font-new) !important; letter-spacing: .02em; }
+.mapview .ptitle, .panelwrap .ptitle { text-shadow: var(--text-ink); color: #fbf2dc; }

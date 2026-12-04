@@ -1,161 +1,222 @@
-// GENOME RIG — the 3D skill tree the LOADOUT screen bolts onto the lab wall around PHAGOO (no screen of its own).
-// A bright enamel wall panel with the specimen in a mint well at its heart. Every body part (PARTS, data-driven) is a BRANCH:
-// a steel junction box with the part's icon next to the cell, wired to it by an electrode lead, then GENE MODULES that grow
-// outward tier by tier on concentric octagonal TIER RINGS painted on the board (inner ring = tier I). Prerequisites are steel
-// conduits with a coloured power strip. A module is a chunky low-poly octagonal cartridge: steel housing, a state-coloured
-// bezel, a glass face that fills with the branch's fluid and the part's hand-pixeled icon big on it, and a lamp on top.
-//   owned  = face full of fluid, bezel in branch colour, green lamp, conduit lit
-//   ready  = clean white face, amber bezel, blinking amber lamp      (can buy now)
-//   poor   = clean white face, steel bezel, slow red lamp            (prereqs met, materials short)
-//   locked = sunk into the board, grey glass, icon in silhouette, dark (a prior gene is missing)
-//   sealed = hazard shutter bolted over the face (chapter-II branches until the Gum Breach is cleared)
-// The NUCLEUS branch ends in the gene-socket bank (3 active + 3 passive mutation sockets). Rendered through the game's own
-// pixel pass; one board texel = one icon sprite pixel at zoom 1, so the camera can rest on whole-pixel scales. Owner: SKILLTREE.
+// GENE LATTICE — the 3D skill tree the LOADOUT screen bolts onto the lab wall around PHAGOO (ported from Limbo Phobia's research
+// lattice, research/lattice.ts, re-lit for a bright lab). The specimen floats in a petri well at the heart of a pale phosphor board
+// framed in worn steel. Every body part (PARTS, data-driven) is a BRANCH block grown out of a steel bus: wing rows left and right of
+// the specimen, a lit bus conduit along each row's header band, a branch HUB drum dropping off it, then the genes in tier columns.
+// A gene is a SOCKET: a bolted worn-steel plate, a cut-corner frame and a shelf strip lit by state, a brass turntable on the shelf
+// and a slowly turning 3D model of what it unlocks (a voxel extrusion of the gene's hand-pixeled icon).
+//   locked = dark exhibit behind a steel cage with a brass padlock (a prior gene or skill is missing)
+//   poor   = cage gone, dim exhibit, brown frame (affordable later)
+//   ready  = amber frame + strip pulsing, lit exhibit                         (can express now)
+//   owned  = green frame + strip, lit exhibit, green beads in its conduit
+//   sealed = cage + hazard strap (chapter-II branches until the Gum Breach is cleared)
+// Prerequisites are square steel conduits with a core strip (dead / fed / open / owned) and beads flowing in them; expressing a
+// gene sends a charge from the specimen down the bus to the socket. A READER GANTRY (an XY plotter: rails top and bottom, a
+// truss beam, a head with a CRT demo monitor, an LCD readout and an EXPRESS lever) drives to the inspected gene; the demo screen
+// shows PHAGOO using it (genomeDemo.js renders into setScreen()). Owner: SKILLTREE.
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as IC from './icons3d.js';
-import { S, slots, canAfford } from '../game/state.js';
+import { S, slots, canAfford, hasSkill } from '../game/state.js';
 import { PARTS, MUTATIONS } from '../game/data.js';
-import { clamp, lerp, ease, rand, TAU } from '../core/math.js';
+import { clamp, lerp, rand, TAU } from '../core/math.js';
 
-// ---------------------------------------------------------------- scale + layout (rig-local units; the cell sits at 0,0)
-export const TEX = 40;                       // board texels per rig unit = icon sprite px per unit at zoom 1
-const ICON = 0.5;                            // icon quad: 20 sprite px
-const APO = 0.4;                             // module octagon apothem (flat-to-flat 0.8)
-const PITCH = 1.0, TIER = 1.25;              // arc spacing between modules on a ring, ring-to-ring spacing
-export const Z_BOARD = -1.6;
-const DEPTH = 0.44;                          // module stands this far off the board (deep enough for the ink outline pass)
-export const Z_FACE = Z_BOARD + DEPTH + 0.02; // icon plane (the camera rests on whole-pixel scales of this plane)
-const Z_PIPE = Z_BOARD + 0.07;
-const SOCK_DX = 0.66;
-// known parts: order around the rings (counter-clockwise from the gun at 3 o'clock) + branch colour. Anything appended to
-// PARTS later is placed after these with a colour from the cycle; ch2 = sealed behind hazard shutters until chapter II.
-// Deep branches (3+ tiers) sit on the sides and diagonal corners, shallow ones on the top / bottom flats, so the whole
-// tree stays ~16:8 and the overview rests at a whole-pixel zoom: gun → right, nucleus + socket bank → left, CH-II below.
+// ---------------------------------------------------------------- scale (rig-local units; the cell sits at 0,0,0)
+export const TEX = 40;                        // board texels per rig unit = icon sprite px per unit at zoom 1
+export const Z_BOARD = -1.6;                  // the phosphor glass
+export const Z_FACE = Z_BOARD + 0.4;          // exhibit plane: the camera rests on whole-pixel scales of it
+const PLATE = 0.92, COL = 1.4, ROW = 1.3, HB = 0.95, SPINE = 2.05, BGAP = 0.6, RGAP = 0.4;
+const VOX = 1 / TEX;                          // one icon pixel = one board texel
+const Z_PIPE = Z_BOARD + 0.075;               // conduit centre
+export const READ_K = 2;                      // the reader's screens are pixel-exact at this zoom
+export const HEAD = { w: 2.8, h: 3.5, scrW: 2.4, scrH: 1.8, scrY: 0.71, roW: 2.4, roH: 0.88, roY: -0.79, z: Z_BOARD + 1.0, d: 0.3 };
+export const RO_PX = [Math.round(HEAD.roW * TEX * READ_K), Math.round(HEAD.roH * TEX * READ_K)]; // readout canvas (192 x 70)
+export const SCR_PX = [Math.round(HEAD.scrW * TEX * READ_K), Math.round(HEAD.scrH * TEX * READ_K)]; // demo screen (192 x 144)
+
+// ---------------------------------------------------------------- branches (data-driven from PARTS; known ones get their colours)
 const KNOWN = [
-  ['gun', '#e0903e'], ['arms', '#da7758'], ['shield', '#6fa3c6'], ['stomach', '#89bd5a'], ['membrane', '#d9ab4c'],
-  ['nucleus', '#b9a46a'], ['flagella', '#4fb09c'], ['mito', '#d7848f', 'ch2'], ['lysosome', '#8fbf62', 'ch2'], ['granules', '#cd6c4a', 'ch2'],
+  ['gun', '#e0903e'], ['arms', '#da7758'], ['shield', '#6fa3c6'], ['membrane', '#d9ab4c'], ['vessel', '#62b8a6'], ['nucleus', '#b9a46a'],
+  ['stomach', '#89bd5a'], ['flagella', '#4fb09c'], ['mito', '#d7848f', 'ch2'], ['lysosome', '#8fbf62', 'ch2'], ['granules', '#cd6c4a', 'ch2'],
 ];
 const CYCLE = ['#6fa3c6', '#da7758', '#4fb09c', '#d9ab4c', '#89bd5a', '#cd6c4a'];
-const NAMES = { membrane: 'MEMBRANE', arms: 'PSEUDOPODS', flagella: 'FLAGELLA', stomach: 'VACUOLE', nucleus: 'NUCLEUS', shield: 'SHIELD', granules: 'GRANULES', lysosome: 'LYSOSOME', mito: 'MITOCHONDRIA', gun: 'AB-47 BLASTER' };
+const NAMES = { membrane: 'MEMBRANE', arms: 'PSEUDOPODS', flagella: 'FLAGELLA', stomach: 'VACUOLE', nucleus: 'NUCLEUS', shield: 'SHIELD', granules: 'GRANULES', lysosome: 'LYSOSOME', mito: 'MITOCHONDRIA', gun: 'AB-47 BLASTER', vessel: 'SOUL VESSEL' };
 export const partName = (pk) => NAMES[pk] || String(PARTS[pk]?.name || pk).toUpperCase();
-export const BAYS = []; // [{ pk, col, ch2, no }] in ring order (rebuilt from PARTS on every build)
-export const BAY = {};
+export const BAYS = []; export const BAY = {};
 function readBays() {
   BAYS.length = 0; for (const k of Object.keys(BAY)) delete BAY[k];
-  const seen = new Set(), add = (pk, col, ch2) => { if (!PARTS[pk] || seen.has(pk)) return; seen.add(pk); const b = { pk, col, ch2: !!ch2 || !!PARTS[pk].ch2, no: String(BAYS.length + 1).padStart(2, '0') }; BAYS.push(b); BAY[pk] = b; };
+  const seen = new Set(), add = (pk, col, ch2) => { if (!PARTS[pk] || seen.has(pk)) return; seen.add(pk); const b = { pk, col: PARTS[pk].color || col, ch2: !!ch2 || !!PARTS[pk].ch2, no: String(BAYS.length + 1).padStart(2, '0') }; BAYS.push(b); BAY[pk] = b; };
   for (const [pk, col, f] of KNOWN) add(pk, col, f === 'ch2');
-  let i = 0; for (const pk of Object.keys(PARTS)) if (!seen.has(pk)) add(pk, PARTS[pk].color || CYCLE[i++ % CYCLE.length]);
+  let i = 0; for (const pk of Object.keys(PARTS)) if (!seen.has(pk)) add(pk, CYCLE[i++ % CYCLE.length]);
 }
 readBays();
 export const SOCK_KEYS = { active: ['Q', '2', '3'], passive: ['I', 'II', 'III'] };
 export const ch2Open = () => !!(S.flags?.ch2 || S.flags?.boss1 || (S.chapter || 0) >= 2);
 export const ch2Seen = () => BAYS.some((b) => b.ch2 && (PARTS[b.pk]?.nodes || []).some((n) => S.nodes?.[n.id]));
 export const hatchShut = () => !ch2Open() && !ch2Seen();
+const hasIcon = (n) => !!(n && IC.ICONS?.[n]);
+export const nodeIconName = (pk, n) => [n?.icon, PARTS[pk]?.icon, pk === 'gun' ? 'wpn_ab_rifle' : null, 'part_' + pk].find(hasIcon) || n?.icon || PARTS[pk]?.icon;
+export const partIconName = (pk) => [PARTS[pk]?.icon, 'part_' + pk, pk === 'gun' ? 'wpn_ab_rifle' : null].find(hasIcon) || PARTS[pk]?.icon;
+export function findNode(id) { for (const pk of Object.keys(PARTS)) { const n = PARTS[pk].nodes?.find((q) => q.id === id); if (n) return { pk, n }; } return null; }
 
 // ---------------------------------------------------------------- small utils
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const cvs = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c; };
-const snap = (v) => Math.round(v * TEX) / TEX; // onto the board texel grid
 const mixHex = (a, b, k) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString();
 let _grad = null;
-function gradMap() { if (!_grad) { _grad = new THREE.DataTexture(new Uint8Array([70, 120, 180, 255]), 4, 1, THREE.RedFormat); _grad.magFilter = _grad.minFilter = THREE.NearestFilter; _grad.generateMipmaps = false; _grad.needsUpdate = true; } return _grad; }
-function toon(color, o = {}) { const m = new THREE.MeshToonMaterial({ color, gradientMap: gradMap(), ...o }); m.flatShading = true; m.fog = false; return m; }
+function gradMap() { if (!_grad) { _grad = new THREE.DataTexture(new Uint8Array([84, 150, 205, 255]), 4, 1, THREE.RedFormat); _grad.magFilter = _grad.minFilter = THREE.NearestFilter; _grad.generateMipmaps = false; _grad.needsUpdate = true; } return _grad; }
+function toon(color, o = {}) { const m = new THREE.MeshToonMaterial({ color, gradientMap: gradMap(), ...o }); m.fog = false; return m; }
 const basic = (color, o = {}) => new THREE.MeshBasicMaterial({ color, fog: false, ...o });
-function tex(c) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; }
+function tex(c, rep = false) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; if (rep) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-// octagonal prism along z, flats on the axes (apothem a), spanning z0..z1
-const octZ = (a, z0, z1) => new THREE.CylinderGeometry(a / Math.cos(Math.PI / 8), a / Math.cos(Math.PI / 8), z1 - z0, 8, 1).rotateX(Math.PI / 2).rotateZ(Math.PI / 8).translate(0, 0, (z0 + z1) / 2);
-function octRingGeo(a0, a1) { // flat octagonal frame (outline collar) between apothems a0 < a1
-  const s = new THREE.Shape(), r1 = a1 / Math.cos(Math.PI / 8), r0 = a0 / Math.cos(Math.PI / 8);
-  for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + (k * TAU) / 8; k ? s.lineTo(Math.cos(a) * r1, Math.sin(a) * r1) : s.moveTo(Math.cos(a) * r1, Math.sin(a) * r1); }
-  const h = new THREE.Path(); for (let k = 7; k >= 0; k--) { const a = Math.PI / 8 + (k * TAU) / 8; k === 7 ? h.moveTo(Math.cos(a) * r0, Math.sin(a) * r0) : h.lineTo(Math.cos(a) * r0, Math.sin(a) * r0); }
-  s.holes.push(h); return new THREE.ShapeGeometry(s);
+const cylZ = (r, h, seg, x = 0, y = 0, z = 0, rot = 0) => new THREE.CylinderGeometry(r, r, h, seg).rotateX(Math.PI / 2).rotateZ(rot).translate(x, y, z);
+const merge = (list) => { const g = list.length ? mergeGeometries(list.map((q) => (q.index ? q.toNonIndexed() : q)), false) : null; return g || new THREE.BufferGeometry(); };
+function mesh(geo, mat) { const m = new THREE.Mesh(geo, mat); m.castShadow = m.receiveShadow = false; return m; }
+let seed = 11; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+const ease = (u) => (u < 0.5 ? 2 * u * u : 1 - Math.pow(-2 * u + 2, 2) / 2);
+const outBack = (u) => { const c1 = 1.70158, c3 = c1 + 1; return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2); };
+// a square frame with cut corners (never rounded), s across, bar thickness t (Limbo's squareRing)
+function squareRing(s, t) {
+  const o = s / 2, i = o - t, c = t * 1.2;
+  const sh = new THREE.Shape([[-o + c, -o], [o - c, -o], [o, -o + c], [o, o - c], [o - c, o], [-o + c, o], [-o, o - c], [-o, -o + c]].map(([x, y]) => new THREE.Vector2(x, y)));
+  sh.holes.push(new THREE.Path([[-i, -i], [-i, i], [i, i], [i, -i]].map(([x, y]) => new THREE.Vector2(x, y))));
+  return new THREE.ShapeGeometry(sh);
 }
-function mesh(geo, mat, cast = false) { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = false; return m; }
+// the lock cage: top + bottom rail, five bars, anchored at its foot (it sinks into the shelf when the gene unlocks)
+function cageGeo(w, h) {
+  const p = [box(w, 0.04, 0.05, 0, 0.02, 0), box(w, 0.04, 0.05, 0, h - 0.02, 0), box(0.045, h, 0.05, -w / 2 + 0.022, h / 2, 0), box(0.045, h, 0.05, w / 2 - 0.022, h / 2, 0)];
+  for (let i = 1; i < 5; i++) p.push(box(0.022, h - 0.06, 0.022, -w / 2 + (i * w) / 5, h / 2, 0.004));
+  return merge(p);
+}
+function padlockGeo() { return merge([box(0.12, 0.1, 0.05, 0, 0, 0), box(0.022, 0.07, 0.02, -0.035, 0.075, 0), box(0.022, 0.07, 0.02, 0.035, 0.075, 0), box(0.092, 0.022, 0.02, 0, 0.1, 0), box(0.02, 0.035, 0.012, 0, -0.008, 0.028)]); }
 
-// ---------------------------------------------------------------- icons (icons3d native sprites, 20 px) + silhouettes
-const _itex = new Map();
-const hasIcon = (n) => !!(n && IC.ICONS?.[n]);
-function iconCanvas(name) { try { const s = IC.getIconSprite?.(name, 0); if (s?.width) return s; } catch {} return null; }
-function iconTex(name, mode = '') { // mode '' = colour, 'sil' = locked silhouette
-  const key = name + '|' + mode; if (_itex.has(key)) return _itex.get(key);
-  let t = null; const src = hasIcon(name) ? iconCanvas(name) : null;
-  if (src) {
-    let c = src;
-    if (mode === 'sil') { c = cvs(src.width, src.height); const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
-      for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 100) { d[i + 3] = 0; continue; } const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255, v = l < 0.3 ? [86, 95, 98] : l < 0.62 ? [112, 121, 124] : [134, 143, 146]; d[i] = v[0]; d[i + 1] = v[1]; d[i + 2] = v[2]; d[i + 3] = 255; }
-      g.putImageData(id, 0, 0); }
-    t = tex(c);
+// ---------------------------------------------------------------- painted textures (one texel = one board texel at zoom 1)
+const PALX = { glass: '#e4f0e7', glass2: '#dbeadf', grid: '#d2e4d8', grid2: '#c2d9ca', ink: '#23282a', ink2: '#4a5356', ink3: '#7e8a85' };
+function steelCanvas(w, h, { base = [197, 203, 204], bevel = true, wear = 1, seedK = 1 } = {}) {
+  const c = cvs(w, h), g = c.getContext('2d'), id = g.createImageData(w, h), d = id.data; seed = 31 * seedK + w * 7 + h;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    let k = 1 + (rnd() - 0.5) * 0.05 * wear; const i = (y * w + x) * 4;
+    if (bevel) { if (x === 0 || y === 0) k = 1.12; else if (x === w - 1 || y === h - 1) k = 0.7; else if (x === 1 || y === 1) k *= 1.04; else if (x === w - 2 || y === h - 2) k *= 0.9; }
+    d[i] = clamp(base[0] * k, 0, 255); d[i + 1] = clamp(base[1] * k, 0, 255); d[i + 2] = clamp(base[2] * k, 0, 255); d[i + 3] = 255;
   }
-  _itex.set(key, t); return t;
+  // scratches and grime
+  for (let s = 0; s < (w * h) / 90 * wear; s++) { let x = 2 + rnd() * (w - 4), y = 2 + rnd() * (h - 4); const a = rnd() * TAU, L = 2 + rnd() * 6, light = rnd() < 0.6; for (let j = 0; j < L; j++) { const X = Math.round(x), Y = Math.round(y), i = (Y * w + X) * 4; if (X > 1 && Y > 1 && X < w - 2 && Y < h - 2) { const f = light ? 1.1 : 0.84; d[i] = clamp(d[i] * f, 0, 255); d[i + 1] = clamp(d[i + 1] * f, 0, 255); d[i + 2] = clamp(d[i + 2] * f, 0, 255); } x += Math.cos(a); y += Math.sin(a); } }
+  for (let s = 0; s < (w * h) / 260 * wear; s++) { const X = 2 + Math.floor(rnd() * (w - 4)), Y = 2 + Math.floor(rnd() * (h - 4)), i = (Y * w + X) * 4; d[i] = 168; d[i + 1] = 132; d[i + 2] = 96; } // rust specks
+  g.putImageData(id, 0, 0); return c;
 }
-export const nodeIconName = (pk, n) => [n?.icon, PARTS[pk]?.icon, pk === 'gun' ? 'wpn_ab_rifle' : null, 'part_' + pk].find(hasIcon) || n?.icon || PARTS[pk]?.icon;
-export const partIconName = (pk) => [PARTS[pk]?.icon, 'part_' + pk, pk === 'gun' ? 'wpn_ab_rifle' : null].find(hasIcon) || PARTS[pk]?.icon;
-function hazardCanvas(w = 29, h = 8) { const c = cvs(w, h), g = c.getContext('2d'); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { g.fillStyle = y === 0 || y === h - 1 ? '#4a5356' : (((x + y) / 3) | 0) % 2 ? '#4a5356' : '#ebbd4e'; g.fillRect(x, y, 1, 1); } return c; } // hazard tape: one texel per board texel
+function hazardCanvas(w, h) { const c = cvs(w, h), g = c.getContext('2d'); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { g.fillStyle = y === 0 || y === h - 1 ? '#3d4549' : (((x + y) / 4) | 0) % 2 ? '#3d4549' : '#ebb43c'; g.fillRect(x, y, 1, 1); } return c; }
+// crisp pixel text: draw, then threshold the alpha (Alagard / PixelSans are pixel faces; no grey fringes)
+function pixText(g, s, x, y, font, col, { align = 'left', outline = null, maxW = 0 } = {}) {
+  s = String(s ?? ''); if (!s) return 0;
+  const tc = cvs(4, 4), t = tc.getContext('2d'); t.font = font;
+  if (maxW && t.measureText(s).width > maxW) { while (s.length > 1 && t.measureText(s + '.').width > maxW) s = s.slice(0, -1); s += '.'; }
+  const w = Math.ceil(t.measureText(s).width) + 4, fs = parseInt(font.match(/(\d+)px/)?.[1] || 16, 10), h = Math.ceil(fs * 1.5) + 4;
+  tc.width = w; tc.height = h; t.font = font; t.textBaseline = 'top'; t.fillStyle = '#000'; t.fillText(s, 2, 2);
+  const d = t.getImageData(0, 0, w, h).data, on = new Uint8Array(w * h); for (let i = 0; i < w * h; i++) on[i] = d[i * 4 + 3] > 110 ? 1 : 0;
+  const x0 = Math.round(align === 'center' ? x - (w - 4) / 2 : align === 'right' ? x - (w - 4) : x) - 2, y0 = Math.round(y) - 2;
+  const W = g.canvas.width, H = g.canvas.height, rx = Math.max(0, x0), ry = Math.max(0, y0), rw = Math.min(W, x0 + w) - rx, rh = Math.min(H, y0 + h) - ry; if (rw <= 0 || rh <= 0) return w - 4;
+  const out = g.getImageData(rx, ry, rw, rh), od = out.data, cc = new THREE.Color(col), oc = outline && new THREE.Color(outline);
+  const put = (X, Y, c) => { X -= rx; Y -= ry; if (X < 0 || Y < 0 || X >= rw || Y >= rh) return; const i = (Y * rw + X) * 4; od[i] = c.r * 255; od[i + 1] = c.g * 255; od[i + 2] = c.b * 255; od[i + 3] = 255; };
+  if (oc) for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) { if (on[yy * w + xx]) continue; let n = 0; for (let k = 0; k < 8 && !n; k++) { const ax = xx + [1, -1, 0, 0, 1, 1, -1, -1][k], ay = yy + [0, 0, 1, -1, 1, -1, 1, -1][k]; if (ax >= 0 && ay >= 0 && ax < w && ay < h && on[ay * w + ax]) n = 1; } if (n) put(x0 + xx, y0 + yy, oc); }
+  for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) if (on[yy * w + xx]) put(x0 + xx, y0 + yy, cc);
+  g.putImageData(out, rx, ry); return w - 4;
+}
+function textW(s, font) { const t = cvs(2, 2).getContext('2d'); t.font = font; return Math.ceil(t.measureText(s).width); }
+export const FONT_T = "16px 'Alagard', 'NarrowPixel', monospace", FONT_S = "11px 'PixelSans', 'QuestSquare', monospace";
+let fontsReady = false; const fontWait = [];
+if (typeof document !== 'undefined' && document.fonts?.load) Promise.all([document.fonts.load(FONT_T), document.fonts.load(FONT_S)]).then(() => { fontsReady = true; fontWait.splice(0).forEach((f) => f()); }, () => {});
+const onFonts = (f) => (fontsReady ? f() : fontWait.push(f));
 
-// ---------------------------------------------------------------- tier rings: parallel octagons, parametrised by arc length (CCW from 3 o'clock)
-class Ring {
-  constructor(W, H, c) {
-    this.W = W; this.H = H; this.c = c;
-    const v = [[W, 0], [W, H - c], [W - c, H], [-(W - c), H], [-W, H - c], [-W, -(H - c)], [-(W - c), -H], [W - c, -H], [W, -(H - c)], [W, 0]];
-    this.seg = []; let s = 0;
-    for (let i = 0; i < v.length - 1; i++) { const [ax, ay] = v[i], [bx, by] = v[i + 1], l = Math.hypot(bx - ax, by - ay); if (l < 1e-6) continue; const tx = (bx - ax) / l, ty = (by - ay) / l; this.seg.push({ ax, ay, tx, ty, nx: ty, ny: -tx, l, s }); s += l; }
-    this.P = s;
+// ---------------------------------------------------------------- exhibits: voxel extrusions of the 20 px icons (cached per icon)
+const _vox = new Map();
+export function voxelGeo(name) {
+  if (_vox.has(name)) return _vox.get(name);
+  let src = null; try { src = hasIcon(name) ? IC.getIconSprite(name, 0) : null; } catch {}
+  if (!src?.width) { _vox.set(name, null); return null; }
+  const N = src.width, M = src.height, g = cvs(N, M).getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); const px = g.getImageData(0, 0, N, M).data;
+  const op = (x, y) => x >= 0 && y >= 0 && x < N && y < M && px[(y * N + x) * 4 + 3] > 100;
+  // half-depth: 1 voxel at the silhouette, up to 3 inside (a pillowed relief that reads as a solid object when it turns)
+  const dist = new Int8Array(N * M).fill(-1), q = [];
+  for (let y = 0; y < M; y++) for (let x = 0; x < N; x++) if (op(x, y) && [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => !op(x + a, y + b))) { dist[y * N + x] = 0; q.push([x, y]); }
+  for (let h = 0; h < q.length; h++) { const [x, y] = q[h]; for (const [a, b] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + a, Y = y + b; if (op(X, Y) && dist[Y * N + X] < 0) { dist[Y * N + X] = dist[y * N + x] + 1; q.push([X, Y]); } } }
+  const H = (x, y) => (op(x, y) ? 1 + Math.min(2, Math.max(0, dist[y * N + x])) : 0);
+  const P = [], Nn = [], C = [], col = new THREE.Color();
+  const quad = (a, b, c, d, n, k) => { for (const v of [a, b, c, a, c, d]) { P.push(v[0], v[1], v[2]); Nn.push(n[0], n[1], n[2]); C.push(col.r * k, col.g * k, col.b * k); } };
+  for (let y = 0; y < M; y++) for (let x = 0; x < N; x++) {
+    const h = H(x, y); if (!h) continue; const i = (y * N + x) * 4; col.setRGB(px[i] / 255, px[i + 1] / 255, px[i + 2] / 255, THREE.SRGBColorSpace);
+    const X0 = (x - N / 2) * VOX, X1 = X0 + VOX, Y1 = (M / 2 - y) * VOX, Y0 = Y1 - VOX, Z = h * VOX;
+    quad([X0, Y0, Z], [X1, Y0, Z], [X1, Y1, Z], [X0, Y1, Z], [0, 0, 1], 1);
+    quad([X1, Y0, -Z], [X0, Y0, -Z], [X0, Y1, -Z], [X1, Y1, -Z], [0, 0, -1], 0.78);
+    const wall = (hn, a, b, n, k) => { // a, b: the edge's two xy corners (CCW seen from outside)
+      const z0 = hn * VOX; if (hn === 0) { quad([a[0], a[1], -Z], [b[0], b[1], -Z], [b[0], b[1], Z], [a[0], a[1], Z], n, k); return; }
+      quad([a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], Z], [a[0], a[1], Z], n, k); quad([a[0], a[1], -Z], [b[0], b[1], -Z], [b[0], b[1], -z0], [a[0], a[1], -z0], n, k);
+    };
+    let hn;
+    if ((hn = H(x + 1, y)) < h) wall(hn, [X1, Y0], [X1, Y1], [1, 0, 0], 0.86);
+    if ((hn = H(x - 1, y)) < h) wall(hn, [X0, Y1], [X0, Y0], [-1, 0, 0], 0.86);
+    if ((hn = H(x, y - 1)) < h) wall(hn, [X1, Y1], [X0, Y1], [0, 1, 0], 0.96);
+    if ((hn = H(x, y + 1)) < h) wall(hn, [X0, Y0], [X1, Y0], [0, -1, 0], 0.7);
   }
-  at(s, out = {}) {
-    s = ((s % this.P) + this.P) % this.P; let g = this.seg[this.seg.length - 1]; for (const q of this.seg) if (s < q.s + q.l) { g = q; break; }
-    const u = s - g.s; out.x = g.ax + g.tx * u; out.y = g.ay + g.ty * u; out.nx = g.nx; out.ny = g.ny; return out;
-  }
+  const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); geo.setAttribute('normal', new THREE.Float32BufferAttribute(Nn, 3)); geo.setAttribute('color', new THREE.Float32BufferAttribute(C, 3));
+  geo.computeBoundingBox(); const bb = geo.boundingBox; geo.userData.minY = bb.min.y; _vox.set(name, geo); return geo;
 }
-const ringFor = (L, t) => new Ring(L.W0 + t * TIER, L.H0 + t * TIER, L.C0 + t * TIER * (2 - Math.SQRT2));
 
-function tierMap(nodes) {
-  const by = Object.fromEntries(nodes.map((n) => [n.id, n])), tier = {};
-  const tf = (n, seen = new Set()) => { if (tier[n.id] != null) return tier[n.id]; if (seen.has(n.id)) return 0; seen.add(n.id); const rq = (n.req || []).map((r) => by[r]).filter(Boolean); return (tier[n.id] = rq.length ? 1 + Math.max(...rq.map((r) => tf(r, seen))) : 0); };
-  nodes.forEach((n) => tf(n)); return tier;
+// ---------------------------------------------------------------- layout: branch grids, wing rows, the centre column
+function gridOf(nodes) {
+  const by = Object.fromEntries(nodes.map((n) => [n.id, n])), dep = {};
+  const df = (n, seen = new Set()) => { if (dep[n.id] != null) return dep[n.id]; if (seen.has(n.id)) return 0; seen.add(n.id); const rq = (n.req || []).map((r) => by[r]).filter(Boolean); return (dep[n.id] = rq.length ? 1 + Math.max(...rq.map((r) => df(r, seen))) : 0); };
+  nodes.forEach((n) => df(n));
+  const cols = []; nodes.forEach((n) => (cols[dep[n.id]] ||= []).push(n)); for (let i = 0; i < cols.length; i++) cols[i] ||= [];
+  const W = Math.max(1, ...cols.map((c) => c.length)), row = {};
+  const place = (list, want) => {
+    const o = list.map((n, i) => ({ n, w: want(n, i) })).sort((a, b) => a.w - b.w); let prev = -1;
+    for (const q of o) { q.r = Math.max(Math.round(q.w), prev + 1); prev = q.r; }
+    for (let i = o.length - 1, nxt = W; i >= 0; i--) { o[i].r = Math.min(o[i].r, nxt - 1); nxt = o[i].r; }
+    for (const q of o) row[q.n.id] = Math.max(0, q.r);
+  };
+  const mid = (len, i) => (W - len) / 2 + i, par = (n) => (n.req || []).filter((r) => row[r] != null && by[r]);
+  cols.forEach((c, d) => place(c, (n, i) => { const ps = d ? par(n) : []; return ps.length ? ps.reduce((a, r) => a + row[r], 0) / ps.length : mid(c.length, i); }));
+  for (let d = cols.length - 2; d >= 0; d--) place(cols[d], (n) => { const ks = cols[d + 1].filter((k) => (k.req || []).includes(n.id)); return ks.length ? ks.reduce((a, k) => a + row[k.id], 0) / ks.length : row[n.id]; });
+  for (let d = 1; d < cols.length; d++) place(cols[d], (n) => { const ps = par(n); return ps.length ? ps.reduce((a, r) => a + row[r], 0) / ps.length : row[n.id]; });
+  return { dep, row, D: cols.length, W, cols };
 }
-// the whole tree: ring sizes, branch spans, node + hub positions (pure data; no meshes)
-function layoutTree() {
-  const br = BAYS.map((b) => { const nodes = PARTS[b.pk].nodes || [], tier = tierMap(nodes), tiers = []; nodes.forEach((n) => (tiers[tier[n.id]] ||= []).push(n)); for (let i = 0; i < tiers.length; i++) tiers[i] ||= [];
-    const w = Math.max(1, ...tiers.map((l) => l.length), b.pk === 'nucleus' ? 3 : 0); return { b, nodes, tier, tiers, w }; });
-  // ring 0: wide octagon (16:9 screens), grown until every ring holds all the modules that sit on it (appended parts grow it)
-  const maxT0 = Math.max(0, ...br.map((x) => x.tiers.length - 1)), fits = (L) => { for (let t = 0; t <= maxT0; t++) if (ringFor(L, t).P < br.reduce((a, x) => a + (x.tiers[t]?.length || 0), 0) * PITCH * 1.08) return false; return true; };
-  let k = 1; const base = { W0: 3.05, H0: 2.1, C0: 1.0 }, L = { ...base };
-  for (let i = 0; i < 60 && !fits(L); i++) { k += 0.03; L.W0 = base.W0 * k; L.H0 = base.H0 * (1 + (k - 1) * 0.6); L.C0 = base.C0 * k; }
-  const R0 = ringFor(L, 0), unit = R0.P / br.reduce((a, x) => a + x.w, 0);
-  let s = -br[0].w * unit / 2; for (const x of br) { x.s0 = s; x.s1 = s + x.w * unit; x.sc = (x.s0 + x.s1) / 2; x.frac = x.sc / R0.P; s = x.s1; }
-  const maxT = Math.max(0, ...br.map((x) => x.tiers.length - 1)), rings = []; for (let t = 0; t <= maxT + 1; t++) rings.push(ringFor(L, t));
-  const pos = {}; // id → { s, t, x, y, nx, ny }
-  for (let t = 0; t <= maxT; t++) {
-    const R = rings[t], on = [];
-    for (const x of br) {
-      const list = x.tiers[t]; if (!list?.length) continue; const sc = x.frac * R.P;
-      const want = list.map((n) => { const ps = (n.req || []).map((r) => pos[r]).filter((p) => p && p.t < t); if (!ps.length) return sc; let a = 0; for (const p of ps) { let f = p.s / rings[p.t].P; if (f - x.frac > 0.5) f -= 1; if (x.frac - f > 0.5) f += 1; a += f; } return (a / ps.length) * R.P; });
-      const ord = list.map((n, i) => i).sort((a, b) => want[a] - want[b] || a - b), mid = want.reduce((a, v) => a + v, 0) / want.length;
-      ord.forEach((i, j) => { const s = mid + (j - (list.length - 1) / 2) * PITCH; on.push({ id: list[i].id, s, want: s, x }); });
-    }
-    // relax: every pair of neighbours on the ring keeps one pitch of arc between them (circular)
-    for (let it = 0; it < 60; it++) {
-      on.sort((a, b) => a.s - b.s); let moved = false;
-      for (let i = 0; i < on.length; i++) { const a = on[i], b = on[(i + 1) % on.length]; if (a === b) break; let gap = b.s - a.s; if (i === on.length - 1) gap += R.P; const d = PITCH * 1.02 - gap; if (d > 1e-4) { a.s -= d / 2; b.s += d / 2; moved = true; } }
-      for (const q of on) q.s += (q.want - q.s) * 0.02; // drift back toward where the parents want them
-      if (!moved) break;
-    }
-    for (const q of on) { const p = R.at(q.s); pos[q.id] = { s: q.s, t, x: snap(p.x), y: snap(p.y), nx: p.nx, ny: p.ny, ring: R }; }
+function layoutLattice() {
+  const br = BAYS.map((b) => { const nodes = PARTS[b.pk].nodes || [], g = gridOf(nodes); return { b, pk: b.pk, nodes, ...g, w: 1.9 + (g.D - 1) * COL + PLATE / 2 + 0.1, h: g.W * ROW }; });
+  // 2R bins (R wing rows a side), longest-first into the narrowest row; the gun pinned to the top right. R = best overview fit.
+  let best = null;
+  for (let R = 1; R <= 6; R++) {
+    const bins = Array.from({ length: 2 * R }, (_, i) => ({ side: i < R ? 1 : -1, row: i % R, list: [], w: -BGAP }));
+    const add = (b, x) => { b.list.push(x); b.w += x.w + BGAP; };
+    const gun = br.find((x) => x.pk === 'gun'); if (gun) add(bins[0], gun);
+    for (const x of br.filter((q) => q !== gun).sort((a, b) => b.w - a.w || BAYS.indexOf(a.b) - BAYS.indexOf(b.b))) add(bins.reduce((m, b) => (b.w < m.w - 1e-6 ? b : m)), x);
+    for (const b of bins) b.list.sort((a, c) => BAYS.indexOf(a.b) - BAYS.indexOf(c.b)), b.h = HB + Math.max(ROW, ...b.list.map((x) => x.h));
+    const side = (s) => bins.filter((b) => b.side === s && b.list.length), wmax = (s) => Math.max(0, ...side(s).map((b) => b.w)), hh = (s) => side(s).reduce((a, b) => a + b.h, 0) + Math.max(0, side(s).length - 1) * RGAP;
+    const W = 2 * (SPINE + 0.4) + 2 * Math.max(wmax(1), wmax(-1)), H = Math.max(hh(1), hh(-1), 8.2), k = Math.min(16 / (W + 1.6), 9 / (H + 1.6));
+    if (!best || k > best.k + 1e-3) best = { R, bins, W, H, k };
   }
-  // hubs: a ring inside ring 0, same arc fraction as the branch centre
-  const HR = new Ring(L.W0 - 0.95, L.H0 - 0.92, Math.max(0.3, L.C0 - 0.5)), hubs = [];
-  for (const x of br) {
-    // the branch's own centre for its hub: mean fraction of its tier-0 modules (keeps the hub in front of them)
-    const t0 = (x.tiers[0] || []).map((n) => pos[n.id]).filter(Boolean); let f = x.frac;
-    if (t0.length) { let a = 0; for (const p of t0) { let g = p.s / R0.P; if (g - x.frac > 0.5) g -= 1; if (x.frac - g > 0.5) g += 1; a += g; } f = a / t0.length; }
-    hubs.push({ x, s: f * HR.P, want: f * HR.P });
+  // place: each wing's rows top-down, centred on the specimen; blocks run outward from the spine
+  const blocks = [], pos = {};
+  for (const s of [1, -1]) {
+    const rows = best.bins.filter((b) => b.side === s && b.list.length), tot = rows.reduce((a, b) => a + b.h, 0) + (rows.length - 1) * RGAP;
+    let top = tot / 2;
+    rows.forEach((rw, ri) => {
+      let u = SPINE + 0.4; const busY = top - 0.66;
+      for (const x of rw.list) {
+        const hubU = u + 0.55, c0 = hubU + 1.35, areaTop = top - HB, roots = x.cols[0] || [];
+        const rootRow = roots.length ? roots.reduce((a, n) => a + x.row[n.id], 0) / roots.length : (x.W - 1) / 2;
+        const hy = areaTop - (Math.round(rootRow * 2) / 2 + 0.5) * ROW;
+        const blk = { x, pk: x.pk, b: x.b, side: s, ri, top, bot: top - rw.h, u0: u, u1: u + x.w, busY, hub: { x: s * hubU, y: hy }, wing: rw };
+        for (const n of x.nodes) pos[n.id] = { x: s * (c0 + x.dep[n.id] * COL), y: areaTop - (x.row[n.id] + 0.5) * ROW, d: x.dep[n.id], r: x.row[n.id], pk: x.pk };
+        blk.box = { x0: Math.min(s * u, s * (u + x.w)) - 0.1, x1: Math.max(s * u, s * (u + x.w)) + 0.1, y0: top - HB - x.h - 0.15, y1: top + 0.05 };
+        blocks.push(blk); rw.hubEnd = blk.hub.x; u += x.w + BGAP;
+      }
+      rw.busY = busY; rw.top = top; rw.side = s; rw.u1 = u - BGAP; rw.ri = ri;
+      top -= rw.h + RGAP;
+    });
   }
-  for (let it = 0; it < 60; it++) { hubs.sort((a, b) => a.s - b.s); let moved = false; for (let i = 0; i < hubs.length; i++) { const a = hubs[i], b = hubs[(i + 1) % hubs.length]; if (a === b) break; let gap = b.s - a.s; if (i === hubs.length - 1) gap += HR.P; const d = 0.86 - gap; if (d > 1e-4) { a.s -= d / 2; b.s += d / 2; moved = true; } } for (const q of hubs) q.s += (q.want - q.s) * 0.03; if (!moved) break; }
-  for (const q of hubs) { const h = HR.at(q.s); q.x.hub = { x: snap(h.x), y: snap(h.y), nx: h.nx, ny: h.ny, frac: q.s / HR.P }; }
-  // the whole tree's mean module fraction per branch (socket bank placement etc.)
-  for (const x of br) { const ps = x.nodes.map((n) => pos[n.id]).filter(Boolean); let a = 0; for (const p of ps) { let g = p.s / rings[p.t].P; if (g - x.frac > 0.5) g -= 1; if (x.frac - g > 0.5) g += 1; a += g; } x.mfrac = ps.length ? a / ps.length : x.frac; }
-  return { L, rings, br, pos, maxT, R0, HR };
+  // the centre column: specimen well at 0,0, the gene sockets below, the nameplate above
+  const sock = []; for (const [kind, y] of [['active', -2.2], ['passive', -3.35]]) for (let i = 0; i < 3; i++) sock.push({ kind, i, x: (i - 1) * 1.08, y });
+  let x0 = -SPINE - 0.4, x1 = SPINE + 0.4, y0 = -4.4, y1 = 3.4;
+  for (const b of blocks) { x0 = Math.min(x0, b.box.x0); x1 = Math.max(x1, b.box.x1); y0 = Math.min(y0, b.box.y0); y1 = Math.max(y1, b.box.y1); }
+  return { blocks, pos, sock, rows: best.bins.filter((b) => b.list.length), tree: { x0, x1, y0, y1 } };
 }
 
 // ---------------------------------------------------------------- pixel particles (square points; sparks, steam)
@@ -163,7 +224,7 @@ const PFX_VS = /* glsl */`attribute float aSize; attribute float aAlpha; attribu
 void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = aAlpha > 0.0 ? max(1.0, floor(aSize * uScale / -mv.z + 0.5)) : 0.0; vC = aCol; vA = aAlpha; }`;
 const PFX_FS = /* glsl */`varying vec3 vC; varying float vA; void main(){ if (vA < 0.5) discard; gl_FragColor = vec4(vC, 1.0); }`;
 class PixFx {
-  constructor(parent, n = 360) {
+  constructor(parent, n = 420) {
     this.n = n; this.i = 0; const g = new THREE.BufferGeometry();
     this.pos = new Float32Array(n * 3); this.col = new Float32Array(n * 3); this.size = new Float32Array(n); this.alpha = new Float32Array(n);
     this.v = new Float32Array(n * 3); this.life = new Float32Array(n); this.max = new Float32Array(n); this.s0 = new Float32Array(n); this.drag = new Float32Array(n); this.grav = new Float32Array(n);
@@ -192,291 +253,380 @@ class PixFx {
   }
 }
 
-// ---------------------------------------------------------------- the board texture: painted lab panel (1 texel = 1/TEX unit)
-const PAL = {
-  board: [234, 231, 220], board2: [226, 222, 210], seam: [208, 205, 192], rivet: [182, 186, 180], rivetHi: [247, 245, 238],
-  well: [208, 229, 216], wellRim: [158, 186, 170], wellRim2: [233, 243, 236], ring: [196, 199, 190], ringHi: [244, 242, 234], sealed: [214, 210, 198],
-};
-const rgbOf = (h) => { const c = new THREE.Color(h); return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)]; };
+// ---------------------------------------------------------------- state colours (frames, strips, conduit cores, beads)
+const SC = { own: '#4fb06a', ownHi: '#7fd896', ready: '#eea22c', readyHi: '#ffd469', poor: '#a8834e', lock: '#59636a', sealed: '#59636a', deny: '#d8463a', white: '#fbfaf2' };
+const CORE = { dead: '#79858a', fed: '#a9cbb4', open: '#eea22c', own: '#4fb06a', bus: '#86c7a2' };
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = V3(), _p = V3(), _a = V3(), _b = V3(), _c = new THREE.Color(), _e = new THREE.Euler();
 
-// ---------------------------------------------------------------- the rig
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = V3(), _p = V3(), _a = V3(), _b = V3(), _zAxis = V3(0, 0, 1), _c = new THREE.Color(), _c2 = V3();
-const stepE = (k, n = 5) => Math.round(clamp(k) * n) / n; // stepped easing: mechanical, frame-by-frame
+// ================================================================ the rig
 export class GeneRig {
-  constructor() { this.built = false; this.cue = () => {}; this.hatchState = 'open'; }
+  constructor() { this.built = false; this.cue = () => {}; this.hatchState = 'open'; this.pending = new Set(); }
   build() {
     if (this.built) return; this.built = true; readBays();
-    const R = (this.root = new THREE.Group()); R.name = 'gene-rig'; this.proxies = []; this.nodes = new Map(); this.bays = new Map(); this.segs = []; this.socks = []; this.pieces = [];
-    this.mats(); this.geos();
-    this.lay = layoutTree();
-    for (const x of this.lay.br) this.buildBranch(x);
-    this.computeBoxes(); this.buildBoard(); this.buildConduits(); this.buildSockets(); this.buildLeads(); this.buildHighlights();
-    this.fx = new PixFx(R); this.packets = []; this.packetMesh = new THREE.InstancedMesh(this.G.unit, this.M.packet, 48); this.packetMesh.frustumCulled = false; this.packetMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    for (let i = 0; i < 48; i++) { this.packetMesh.setMatrixAt(i, _m.makeScale(0, 0, 0)); this.packetMesh.setColorAt(i, _c.set('#ffffff')); } R.add(this.packetMesh);
-    this.ray = new THREE.Raycaster();
+    const R = (this.root = new THREE.Group()); R.name = 'gene-lattice';
+    this.proxies = []; this.nodes = new Map(); this.bays = new Map(); this.links = []; this.socks = []; this.statics = {};
+    this.mats(); this.lay = layoutLattice(); this.tree = this.lay.tree;
+    const st = (k, g) => (this.statics[k] ||= []).push(g);
+    this.st = st;
+    for (const blk of this.lay.blocks) this.buildBlock(blk);
+    this.buildSpine(); this.buildSockets(); this.buildBoard(); this.buildFrame(); this.buildReader();
+    // statics: one merged mesh per material
+    for (const [k, list] of Object.entries(this.statics)) { const m = mesh(merge(list), this.M[k]); m.name = 'static:' + k; R.add(m); }
+    this.buildConduits(); this.buildBeads();
+    this.fx = new PixFx(R); this.ray = new THREE.Raycaster();
+    for (const nd of this.nodes.values()) nd.dist = Math.hypot(nd.p.x, nd.p.y * 1.6);
+    this.maxDist = Math.max(1, ...[...this.nodes.values()].map((q) => q.dist));
   }
   mats() {
     const M = (this.M = {});
-    M.housing = toon('#c3cacc'); M.housingD = toon('#9aa4a7'); M.hub = toon('#a7b0b3'); M.hubFace = basic('#f4f1e8'); M.bank = toon('#b4bcbf');
-    M.bz = { ready: toon('#f0b83c'), poor: toon('#c9d0d2'), lock: toon('#8e989b'), sealed: toon('#8e989b') };
-    M.bzOwn = {}; M.fluid = {}; M.faceOwn = {}; M.lead = {};
-    for (const b of BAYS) { M.bzOwn[b.pk] = toon(b.col); M.fluid[b.pk] = basic(mixHex(b.col, '#ffffff', 0.42)); M.faceOwn[b.pk] = basic(mixHex(b.col, '#ffffff', 0.72)); M.lead[b.pk] = toon(mixHex(b.col, '#3b4446', 0.15)); }
-    M.face = basic('#fbfaf5'); M.faceLock = basic('#b4bcbe'); M.faceFlash = basic('#ffffff');
-    M.lampOff = basic('#6a7477'); M.lampG = basic('#5ed17e'); M.lampGd = basic('#3d8a53'); M.lampA = basic('#ffc23d'); M.lampAd = basic('#9a6a16'); M.lampR = basic('#ec4f3a'); M.lampRd = basic('#7b2a1f');
-    M.shadow = new THREE.MeshBasicMaterial({ color: 0x1d2a2c, transparent: true, opacity: 0.16, depthWrite: false, fog: false });
-    M.hazard = basic('#ffffff', { map: tex(hazardCanvas()) }); M.hazardS = basic('#ffffff', { map: tex(hazardCanvas(21, 6)) }); M.bolt = toon('#d9dddc'); M.coverPlate = toon('#cdd3d4');
-    M.pipe = toon('#9ea8ab'); M.elbow = toon('#b3bcbf'); M.strip = basic('#ffffff'); M.packet = basic('#ffffff');
-    M.collar = basic('#27302f'); M.collarHot = basic('#27302f'); M.collarBad = basic('#d9432f');
-    M.cart = { active: toon('#e3a83a'), passive: toon('#62b07c') }; M.cartBody = toon('#59646a'); M.sockIn = basic('#3a4447');
-    M.clip = toon('#c58e52');
-    M.icon = new Map(); // name|mode → material
-  }
-  iconMat(name, mode = '') { const k = name + '|' + mode; let m = this.M.icon.get(k); if (m === undefined) { const t = iconTex(name, mode); m = t ? basic('#ffffff', { map: t, transparent: true, alphaTest: 0.5 }) : null; this.M.icon.set(k, m); } return m; }
-  geos() {
-    const G = (this.G = {});
-    G.housing = octZ(APO, 0.02, DEPTH - 0.06); G.bezel = octZ(APO + 0.005, DEPTH - 0.06, DEPTH - 0.015);
-    G.face = box(0.6, 0.6, 0.03, 0, 0, DEPTH - 0.01); G.fluid = new THREE.PlaneGeometry(0.6, 0.6).translate(0, 0.3, 0); // anchored at its bottom edge
-    G.icon = new THREE.PlaneGeometry(ICON, ICON); G.lamp = box(0.16, 0.055, 0.05, 0, APO - 0.05, DEPTH - 0.02);
-    G.shadow = new THREE.ShapeGeometry((() => { const s = new THREE.Shape(), r = APO / Math.cos(Math.PI / 8); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + (k * TAU) / 8; k ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return s; })());
-    G.shutter = box(0.725, 0.2, 0.03, 0, -0.02, DEPTH + 0.025); G.bolts = [[-0.3, -0.02], [0.3, -0.02]].map(([x, y]) => box(0.075, 0.075, 0.04, x, y, DEPTH + 0.05)); // a strap of hazard tape across the face, bolted at both ends
-    G.proxy = box(0.9, 0.9, 0.7, 0, 0, DEPTH / 2);
-    G.collar = octRingGeo(APO + 0.04, APO + 0.1);
-    G.unit = new THREE.BoxGeometry(1, 1, 1);
-    // hub: a squat steel junction box (square, chamfered) with an enamel icon window, a spout toward the cell
-    G.hubBody = box(0.66, 0.66, DEPTH - 0.04, 0, 0, (DEPTH - 0.04) / 2 + 0.02); G.hubLip = box(0.72, 0.08, DEPTH - 0.02, 0, 0.3, (DEPTH - 0.02) / 2 + 0.02);
-    G.hubFace = box(0.56, 0.5, 0.02, 0, -0.03, DEPTH); G.hubLamp = box(0.12, 0.045, 0.04, 0.2, 0.3, DEPTH + 0.01);
-    // socket + cartridge
-    G.sock = box(0.54, 0.62, 0.17, 0, 0, DEPTH - 0.085); G.sockIn = box(0.4, 0.46, 0.02, 0, -0.02, DEPTH);
-    G.sockLamp = box(0.1, 0.04, 0.04, 0, 0.27, DEPTH + 0.01); G.cover = box(0.5, 0.56, 0.03, 0, 0, DEPTH + 0.03); G.coverStrap = box(0.525, 0.15, 0.03, 0, 0, DEPTH + 0.05);
-    G.coverBolts = [[-0.19, 0.21], [0.19, 0.21], [-0.19, -0.21], [0.19, -0.21]].map(([x, y]) => box(0.06, 0.06, 0.03, x, y, DEPTH + 0.055));
-    G.cart = box(0.36, 0.42, 0.14, 0, 0, 0); G.cartBand = box(0.37, 0.08, 0.15, 0, 0.15, 0); G.cartFace = new THREE.PlaneGeometry(0.3, 0.3).translate(0, -0.03, 0.071);
+    const plateT = tex(steelCanvas(Math.round(PLATE * TEX), Math.round(PLATE * TEX), { base: [196, 202, 203] }));
+    M.plate = toon('#ffffff', { map: plateT }); M.steel = toon('#c5cbcc'); M.steelD = toon('#8f999c'); M.dark = toon('#59646a'); M.chrome = toon('#eef1f0'); M.rubber = toon('#363d41');
+    M.brass = toon('#d6a84c'); M.brassD = toon('#a87a2c'); M.enamel = toon('#efe9da'); M.enamelD = toon('#d9d1bd'); M.glassT = basic('#ffffff', { transparent: true, opacity: 0.1, depthWrite: false });
+    const frameT = tex(steelCanvas(64, 16, { base: [178, 186, 188], bevel: false, wear: 1.4, seedK: 3 }), true); frameT.repeat.set(1, 1);
+    M.frame = toon('#ffffff', { map: frameT });
+    M.hazard = basic('#ffffff', { map: tex(hazardCanvas(Math.round(0.74 * TEX), Math.round(0.14 * TEX))) });
+    M.st = {}; for (const k of Object.keys(SC)) M.st[k] = basic(SC[k]);
+    M.cage = toon('#4b555b'); M.lock = toon('#d1a043');
+    M.pipe = toon('#9aa5a8'); M.core = basic('#ffffff'); M.bead = basic('#ffffff'); M.clamp = toon('#b7c0c2');
+    // exhibit looks (vertex-coloured voxels; the material only multiplies)
+    M.look = { lit: toon('#ffffff', { vertexColors: true }), dim: toon('#bcc0bf', { vertexColors: true }), dark: toon('#4a5155', { vertexColors: true }), hot: toon('#ffffff', { vertexColors: true, emissive: 0x2a2a26 }) };
+    M.hit = basic(0, { visible: false });
+    M.hub = {}; for (const b of BAYS) M.hub[b.pk] = toon(b.col);
   }
 
-  // ---------------- one branch: hub + modules + edges
-  buildBranch(x) {
-    const { b } = x, pk = b.pk, R = this.root, M = this.M, G = this.G, h = x.hub;
-    const rec = { bay: b, pk, nodes: [], edges: [], hub: h, x }; this.bays.set(pk, rec);
-    // hub
-    const hg = new THREE.Group(); hg.position.set(h.x, h.y, Z_BOARD); R.add(hg); rec.hg = hg;
-    hg.add(mesh(G.hubBody, M.hub, true), mesh(G.hubLip, M.housingD), mesh(G.hubFace, M.hubFace));
-    const im = this.iconMat(partIconName(pk)); if (im) { const q = mesh(G.icon, im); q.position.set(0, -0.03, DEPTH + 0.012); hg.add(q); }
-    rec.hubLamp = mesh(G.hubLamp, M.lampOff); hg.add(rec.hubLamp);
-    const sh = mesh(G.shadow, M.shadow); sh.scale.setScalar(0.92); sh.position.set(0.05, -0.065, 0.004); hg.add(sh);
-    const hp = mesh(box(0.8, 0.8, 0.7, 0, 0, DEPTH / 2), basic(0, { visible: false })); hp.userData.hit = { kind: 'hub', pk }; hg.add(hp); this.proxies.push(hp);
-    this.piece(hg, 0.18 + h.frac * 0.0, 0.16, 'push');
-    // modules
-    for (const n of x.nodes) { const p = this.lay.pos[n.id]; if (!p) continue; const nd = this.buildModule(b, n, p, x.tier[n.id]); rec.nodes.push(nd); this.nodes.set(n.id, nd); }
-    // edges: hub → roots, parent → child (in-branch prerequisites only; cross-branch ones are listed in the readout)
-    const port = (nd, dir) => ({ x: nd.p.x + nd.p.nx * dir * (APO + 0.02), y: nd.p.y + nd.p.ny * dir * (APO + 0.02) });
-    const horiz = (nx, ny) => Math.abs(nx) >= Math.abs(ny) - 1e-3;
-    const route = (a, bb, nx, ny) => (horiz(nx, ny) ? routeH(a, bb) : routeV(a, bb)).map((q) => V3(q.x, q.y, Z_PIPE));
-    const hubOut = { x: h.x + h.nx * 0.34, y: h.y + h.ny * 0.34 };
+  // ---------------- one branch: header band label (painted), hub drum, sockets
+  buildBlock(blk) {
+    const R = this.root, M = this.M, st = this.st, pk = blk.pk, b = blk.b, h = blk.hub;
+    const rec = { blk, pk, bay: b, nodes: [], hub: h, links: [], box: blk.box }; this.bays.set(pk, rec);
+    // hub: an octagonal steel drum, branch-colour enamel band, brass collar, the part's model turning on its face
+    const z0 = Z_BOARD;
+    st('steelD', cylZ(0.5, 0.06, 8, h.x, h.y, z0 + 0.03, Math.PI / 8));
+    st('steel', cylZ(0.44, 0.34, 8, h.x, h.y, z0 + 0.06 + 0.17, Math.PI / 8));
+    for (let k = 0; k < 8; k++) { const a = (k / 8) * TAU + Math.PI / 8; st('chrome', cylZ(0.035, 0.04, 6, h.x + Math.cos(a) * 0.465, h.y + Math.sin(a) * 0.465, z0 + 0.075)); }
+    rec.band = mesh(cylZ(0.452, 0.1, 8, h.x, h.y, z0 + 0.3, Math.PI / 8), M.hub[pk]); R.add(rec.band);
+    st('brass', cylZ(0.4, 0.05, 8, h.x, h.y, z0 + 0.42, Math.PI / 8)); st('enamel', cylZ(0.34, 0.02, 8, h.x, h.y, z0 + 0.45, Math.PI / 8));
+    rec.lamp = mesh(box(0.16, 0.07, 0.07, h.x, h.y + 0.47, z0 + 0.3), M.st.lock); R.add(rec.lamp);
+    const hx = this.exhibit(partIconName(pk), h.x, h.y - 0.02, z0 + 0.62, 1.15); rec.ex = hx; hx.look = 'lit'; hx.ph = Math.random() * TAU;
+    const hp = mesh(box(1.0, 1.0, 0.9, h.x, h.y, z0 + 0.45), M.hit); hp.userData.hit = { kind: 'hub', pk }; R.add(hp); this.proxies.push(hp);
+    // genes
+    for (const n of blk.x.nodes) { const p = this.lay.pos[n.id]; if (p) { const nd = this.buildSocket(b, n, p); rec.nodes.push(nd); this.nodes.set(n.id, nd); } }
+    // conduits: hub → roots, parent → child (in-branch prerequisites; cross-branch ones show on the reader's readout)
+    const s = blk.side, hw = PLATE / 2 + 0.01;
     for (const nd of rec.nodes) {
       const reqs = (nd.n.req || []).map((r) => this.nodes.get(r)).filter((q) => q && q.pk === pk);
-      if (!reqs.length) rec.edges.push({ pts: route(hubOut, port(nd, -1), h.nx, h.ny), from: null, to: nd, kind: 'root' });
-      for (const rq of reqs) rec.edges.push({ pts: route(port(rq, 1), port(nd, -1), rq.p.nx, rq.p.ny), from: rq, to: nd, kind: 'req' });
+      if (!reqs.length) { const a = { x: h.x + s * 0.5, y: h.y }, e = { x: nd.p.x - s * hw, y: nd.p.y }, xm = h.x + s * 0.7; rec.links.push(this.link(rec, null, nd, Math.abs(a.y - e.y) < 1e-3 ? [a, e] : [a, { x: xm, y: a.y }, { x: xm, y: e.y }, e])); }
+      for (const rq of reqs) rec.links.push(this.link(rec, rq, nd, this.route(rq, nd, s, rec)));
     }
-    const pathTo = (nd, seen = new Set()) => { if (seen.has(nd.id)) return []; seen.add(nd.id); const e = rec.edges.find((q) => q.to === nd); if (!e) return []; const pre = e.from ? pathTo(e.from, seen) : [V3(h.x, h.y, Z_PIPE)]; return [...pre, ...e.pts.map((v) => v.clone()), V3(nd.p.x, nd.p.y, Z_PIPE + 0.1)]; };
-    for (const nd of rec.nodes) nd.path = pathTo(nd);
+    // feed: bus row → hub (vertical drop at the hub's x)
+    rec.drop = [{ x: h.x, y: blk.busY }, { x: h.x, y: h.y + 0.5 }];
   }
-  buildModule(b, n, p, t) {
-    const G = this.G, M = this.M, g = new THREE.Group(); g.position.set(p.x, p.y, Z_BOARD); this.root.add(g);
-    const nd = { id: n.id, pk: b.pk, n, bay: b, p, t, g, fill: 0, state: null, kick: 0, hov: 0, fx: null, z: 0, flash: 0, pop: 0 };
-    nd.shadow = mesh(G.shadow, M.shadow); nd.shadow.position.set(0.055, -0.07, 0.004); g.add(nd.shadow);
-    nd.body = new THREE.Group(); g.add(nd.body);
-    nd.housing = mesh(G.housing, M.housing, true); nd.bezel = mesh(G.bezel, M.bz.poor); nd.face = mesh(G.face, M.face);
-    nd.fluid = mesh(G.fluid, M.fluid[b.pk]); nd.fluid.position.set(0, -0.3, DEPTH + 0.0065);
-    const iname = nodeIconName(b.pk, n); nd.iconOn = this.iconMat(iname); nd.iconSil = this.iconMat(iname, 'sil') || nd.iconOn;
-    nd.icon = nd.iconOn ? mesh(G.icon, nd.iconOn) : new THREE.Object3D(); nd.icon.position.set(0, 0, DEPTH + 0.012);
-    nd.lamp = mesh(G.lamp, M.lampOff);
-    nd.shutter = new THREE.Group(); nd.shutter.add(mesh(G.shutter, M.hazard), ...G.bolts.map((q) => mesh(q, M.bolt))); nd.shutter.visible = false;
-    nd.body.add(nd.housing, nd.bezel, nd.face, nd.fluid, nd.icon, nd.lamp, nd.shutter);
-    const px = mesh(G.proxy, basic(0, { visible: false })); px.userData.hit = { kind: 'node', id: n.id, pk: b.pk }; g.add(px); this.proxies.push(px);
-    this.setFill(nd, 0);
-    nd.piece = this.piece(g, 0.3 + t * 0.07 + Math.random() * 0.05, 0.16, 'module');
-    return nd;
+  link(rec, from, to, pts) { const L = { rec, from, to, pts: pts.map((q) => V3(q.x, q.y, Z_PIPE)), lit: 0, ph: Math.random() }; L.len = 0; for (let i = 0; i < L.pts.length - 1; i++) L.len += L.pts[i].distanceTo(L.pts[i + 1]); this.links.push(L); return L; }
+  // orthogonal runs between tier columns (Limbo's lattice rule), detouring along a row channel when a straight run would cross a socket
+  route(a, b, s, rec) {
+    const hw = PLATE / 2 + 0.01, A = { x: a.p.x + s * hw, y: a.p.y }, B = { x: b.p.x - s * hw, y: b.p.y }, xb = b.p.x - s * COL * 0.5;
+    const span = Math.abs(b.p.d - a.p.d);
+    if (span <= 1) return Math.abs(A.y - B.y) < 1e-3 ? [A, B] : [A, { x: xb, y: A.y }, { x: xb, y: B.y }, B];
+    const blocked = (y) => rec.nodes.some((q) => q !== a && q !== b && Math.abs(q.p.y - y) < 1e-3 && (q.p.d > a.p.d && q.p.d < b.p.d));
+    if (Math.abs(A.y - B.y) < 1e-3 && !blocked(A.y)) return [A, B];
+    if (!blocked(A.y)) return [A, { x: xb, y: A.y }, { x: xb, y: B.y }, B];
+    const xa = a.p.x + s * COL * 0.5, yc = (b.p.y <= a.p.y ? a.p.y - ROW / 2 : a.p.y + ROW / 2);
+    return [A, { x: xa, y: A.y }, { x: xa, y: yc }, { x: xb, y: yc }, { x: xb, y: B.y }, B];
   }
-  setFill(nd, k) { nd.fill = k; nd.fluid.visible = k > 0.001; nd.fluid.scale.set(1, Math.max(1e-3, k), 1); }
-  piece(o, d, l, mode, extra = {}) { const p = { o, d, l, mode, p0: o.position.clone(), s0: o.scale.clone(), ...extra }; this.pieces.push(p); return p; }
+  exhibit(icon, x, y, z, sc = 1) {
+    const geo = voxelGeo(icon), g = new THREE.Group(); g.position.set(x, y, z); this.root.add(g);
+    const spin = new THREE.Group(); g.add(spin); let m = null;
+    if (geo) { m = mesh(geo, this.M.look.lit); m.scale.setScalar(sc); spin.add(m); }
+    return { g, spin, m, look: 'lit', ph: 0, sp: 0, scale: sc, base: V3(x, y, z) };
+  }
+  buildSocket(b, n, p) {
+    const M = this.M, st = this.st, R = this.root, x = p.x, y = p.y, z0 = Z_BOARD;
+    // bolted worn-steel back plate, chrome bolts, a shelf on a strut, a brass turntable (static, merged)
+    st('plate', box(PLATE, PLATE, 0.06, x, y, z0 + 0.03));
+    for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { st('chrome', cylZ(0.04, 0.035, 6, x + dx * (PLATE / 2 - 0.085), y + dy * (PLATE / 2 - 0.085), z0 + 0.075)); st('dark', cylZ(0.016, 0.04, 6, x + dx * (PLATE / 2 - 0.085), y + dy * (PLATE / 2 - 0.085), z0 + 0.08)); }
+    const shY = y - 0.3;
+    st('steel', box(0.66, 0.07, 0.5, x, shY, z0 + 0.06 + 0.25)); st('dark', box(0.07, 0.12, 0.36, x, shY - 0.09, z0 + 0.06 + 0.17));
+    st('brass', new THREE.CylinderGeometry(0.17, 0.17, 0.05, 8).translate(x, shY + 0.06, z0 + 0.4)); // a brass turntable, seen edge-on
+    st('brassD', box(0.36, 0.025, 0.36, x, shY + 0.047, z0 + 0.4));
+    // state-lit parts: the cut-corner frame on the plate + the strip on the shelf's front edge (one mesh, one material)
+    const lit = mesh(merge([squareRing(PLATE - 0.1, 0.045).translate(x, y, z0 + 0.065), box(0.5, 0.03, 0.02, x, shY - 0.005, z0 + 0.06 + 0.5 + 0.006)]), M.st.lock); R.add(lit);
+    const ex = this.exhibit(nodeIconName(b.pk, n), x, y + 0.03, Z_FACE, 1);
+    // cage (dark steel) + brass padlock, footed on the shelf; a hazard strap for sealed branches
+    const cg = new THREE.Group(); cg.position.set(x, shY + 0.035, z0 + 0.62); R.add(cg);
+    cg.add(mesh(this.geoCage ||= cageGeo(0.7, 0.66), M.cage)); const lk = mesh(this.geoLock ||= padlockGeo(), M.lock); lk.position.set(0.17, 0.42, 0.045); cg.add(lk);
+    const strap = mesh(this.geoStrap ||= box(0.74, 0.14, 0.02, 0, 0.33, 0.06), M.hazard); strap.visible = false; cg.add(strap);
+    const px = mesh(box(PLATE + 0.06, PLATE + 0.06, 0.8, x, y, z0 + 0.4), M.hit); px.userData.hit = { kind: 'node', id: n.id, pk: b.pk }; R.add(px); this.proxies.push(px);
+    const nd = { id: n.id, n, pk: b.pk, bay: b, p, lit, ex, cage: cg, strap, lock: lk, state: null, vis: 'lock', cageK: 1, hov: 0, deny: 0, pop: 0, flash: 0, lift: 0, ph: rnd() * TAU, shown: 0 };
+    ex.ph = nd.ph; return nd;
+  }
 
-  // ---------------- framing boxes
-  computeBoxes() {
-    const pad = APO + 0.12, grow = (B, x, y, r = pad) => { B.x0 = Math.min(B.x0, x - r); B.x1 = Math.max(B.x1, x + r); B.y0 = Math.min(B.y0, y - r); B.y1 = Math.max(B.y1, y + r); };
-    const T = { x0: -1.3, x1: 1.3, y0: -1.3, y1: 1.3 };
-    for (const rec of this.bays.values()) {
-      const B = { x0: rec.hub.x - 0.45, x1: rec.hub.x + 0.45, y0: rec.hub.y - 0.45, y1: rec.hub.y + 0.45 };
-      for (const nd of rec.nodes) grow(B, nd.p.x, nd.p.y);
-      rec.box = B; grow(T, B.x0, B.y0, 0); grow(T, B.x1, B.y1, 0);
+  // ---------------- the spine: specimen well ring, trunks, row buses
+  buildSpine() {
+    const st = this.st, z = Z_PIPE, T = 0.12;
+    this.bus = []; // polylines with their own lit state
+    const run = (pts, kind, extra = {}) => { const L = { kind, pts: pts.map((q) => V3(q.x, q.y, z)), lit: 1, t: T, ...extra }; L.len = 0; for (let i = 0; i < L.pts.length - 1; i++) L.len += L.pts[i].distanceTo(L.pts[i + 1]); this.bus.push(L); return L; };
+    // the petri well: a steel ring + a brass inner lip round the specimen
+    const ring = (r0, r1, zz, mat) => { const s = new THREE.Shape(); s.absarc(0, 0, r1, 0, TAU, false); const h = new THREE.Path(); h.absarc(0, 0, r0, 0, TAU, true); s.holes.push(h); st(mat, new THREE.ExtrudeGeometry(s, { depth: 0.08, bevelEnabled: false, curveSegments: 20 }).translate(0, 0, zz)); };
+    ring(1.18, 1.34, Z_BOARD + 0.01, 'steel'); ring(1.1, 1.18, Z_BOARD + 0.03, 'brass');
+    for (let k = 0; k < 12; k++) { const a = (k / 12) * TAU; st('chrome', cylZ(0.035, 0.04, 6, Math.cos(a) * 1.26, Math.sin(a) * 1.26, Z_BOARD + 0.1)); }
+    for (const s of [1, -1]) {
+      const rows = this.lay.rows.filter((r) => r.side === s); if (!rows.length) continue;
+      const ys = rows.map((r) => r.busY), top = Math.max(...ys), bot = Math.min(...ys), xs = s * SPINE;
+      run([{ x: s * 1.34, y: 0 }, { x: xs, y: 0 }], 'stub');
+      if (top > 0) run([{ x: xs, y: 0 }, { x: xs, y: top }], 'trunk'); if (bot < 0) run([{ x: xs, y: 0 }, { x: xs, y: bot }], 'trunk');
+      for (const r of rows) { const L = run([{ x: xs, y: r.busY }, { x: r.hubEnd, y: r.busY }], 'bus'); r.busL = L; st('steelD', box(0.3, 0.3, 0.16, xs, r.busY, Z_BOARD + 0.08)); }
+      st('steelD', box(0.34, 0.34, 0.18, xs, 0, Z_BOARD + 0.09));
     }
-    // the nucleus also carries the socket bank, one ring further out
-    const nu = this.bays.get('nucleus');
-    if (nu) {
-      const deep = Math.max(0, ...nu.nodes.map((q) => q.t)) + 1, R = this.lay.rings[deep] || ringFor(this.lay.L, deep);
-      const sc = nu.x.mfrac * R.P, c = R.at(sc); this.bank = { x: snap(c.x), y: snap(c.y), nx: c.nx, ny: c.ny, s: sc, R };
-      const tx = Math.abs(c.ny), ty = Math.abs(c.nx), hw = SOCK_DX * 3 + 0.2; // the bank lies along the ring tangent
-      const B = nu.box; grow(B, c.x - hw * tx - 0.5 * ty, c.y - hw * ty - 0.5 * tx, 0.1); grow(B, c.x + hw * tx + 0.5 * ty, c.y + hw * ty + 0.5 * tx, 0.1); grow(T, B.x0, B.y0, 0); grow(T, B.x1, B.y1, 0);
-    }
-    this.tree = T;
+    for (const rec of this.bays.values()) run(rec.drop, 'drop', { rec });
   }
 
-  // ---------------- the painted wall panel
+  // ---------------- conduits (instanced): square steel tube, core strip on its front, clamps + elbows
+  buildConduits() {
+    const segs = [], elbows = [], clamps = [];
+    const add = (L, t) => { L.seg0 = segs.length; for (let i = 0; i < L.pts.length - 1; i++) { const a = L.pts[i], b = L.pts[i + 1], len = a.distanceTo(b); if (len < 1e-3) continue; segs.push({ a, b, len, L, t }); if (len > 0.7) clamps.push({ p: a.clone().lerp(b, 0.5), t, h: Math.abs(b.x - a.x) > Math.abs(b.y - a.y) }); if (i > 0) elbows.push({ p: a, t }); } L.seg1 = segs.length; };
+    for (const L of this.bus) add(L, L.t); for (const L of this.links) add(L, 0.09);
+    const G = new THREE.BoxGeometry(1, 1, 1), M = this.M;
+    this.pipe = new THREE.InstancedMesh(G, M.pipe, segs.length); this.core = new THREE.InstancedMesh(G, M.core, segs.length);
+    this.elb = new THREE.InstancedMesh(G, M.pipe, Math.max(1, elbows.length)); this.clp = new THREE.InstancedMesh(G, M.clamp, Math.max(1, clamps.length));
+    segs.forEach((sg, i) => {
+      const h = Math.abs(sg.b.x - sg.a.x) > Math.abs(sg.b.y - sg.a.y), mx = (sg.a.x + sg.b.x) / 2, my = (sg.a.y + sg.b.y) / 2, t = sg.t;
+      _m.compose(_p.set(mx, my, Z_PIPE), _q.identity(), _s.set(h ? sg.len + t * 0.5 : t, h ? t : sg.len + t * 0.5, t)); this.pipe.setMatrixAt(i, _m);
+      const c = t * 0.42; _m.compose(_p.set(mx, my, Z_PIPE + t / 2 + 0.004), _q, _s.set(h ? sg.len + c : c, h ? c : sg.len + c, 0.01)); this.core.setMatrixAt(i, _m); this.core.setColorAt(i, _c.set(CORE.dead));
+    });
+    elbows.forEach((e, i) => { _m.compose(_p.set(e.p.x, e.p.y, Z_PIPE), _q.identity(), _s.set(e.t * 1.45, e.t * 1.45, e.t * 1.2)); this.elb.setMatrixAt(i, _m); });
+    clamps.forEach((e, i) => { _m.compose(_p.set(e.p.x, e.p.y, Z_PIPE), _q.identity(), _s.set(e.h ? 0.07 : e.t * 1.7, e.h ? e.t * 1.7 : 0.07, e.t * 1.35)); this.clp.setMatrixAt(i, _m); });
+    for (const m of [this.pipe, this.core, this.elb, this.clp]) { m.frustumCulled = false; this.root.add(m); }
+    this.segs = segs;
+  }
+  // beads: little lit blocks that run along the cores (power flowing to what you own, amber toward what you can buy, charges)
+  buildBeads() { const N = 1400; this.beadN = N; this.beads = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), this.M.bead, N); this.beads.frustumCulled = false; this.beads.instanceMatrix.setUsage(THREE.DynamicDrawUsage); for (let i = 0; i < N; i++) { this.beads.setMatrixAt(i, _m.makeScale(0, 0, 0)); this.beads.setColorAt(i, _c.set('#fff')); } this.root.add(this.beads); this.charges = []; }
+
+  // ---------------- gene sockets (mutation cartridges) under the specimen
+  buildSockets() {
+    const M = this.M, st = this.st, R = this.root, z0 = Z_BOARD;
+    // a steel deck under both rows
+    st('steelD', box(3.55, 2.45, 0.04, 0, -2.77, z0 + 0.02));
+    for (const s of this.lay.sock) {
+      const { x, y } = s;
+      st('plate', box(PLATE, PLATE, 0.06, x, y, z0 + 0.05));
+      for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) st('chrome', cylZ(0.04, 0.035, 6, x + dx * (PLATE / 2 - 0.085), y + dy * (PLATE / 2 - 0.085), z0 + 0.095));
+      st('steel', box(0.66, 0.07, 0.5, x, y - 0.3, z0 + 0.08 + 0.25)); st('brass', new THREE.CylinderGeometry(0.17, 0.17, 0.05, 8).translate(x, y - 0.24, z0 + 0.42));
+      const lit = mesh(merge([squareRing(PLATE - 0.1, 0.045).translate(x, y, z0 + 0.085), box(0.5, 0.03, 0.02, x, y - 0.305, z0 + 0.08 + 0.506)]), M.st.lock); R.add(lit);
+      // locked: a bolted hazard cover plate
+      const cover = new THREE.Group(); cover.position.set(x, y, z0 + 0.62); R.add(cover);
+      cover.add(mesh(box(0.8, 0.8, 0.04), M.steelD), mesh(box(0.82, 0.16, 0.02, 0, 0, 0.03), M.hazard));
+      for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { const bl = mesh(cylZ(0.045, 0.05, 6, dx * 0.31, dy * 0.31, 0.03), M.chrome); cover.add(bl); }
+      const px = mesh(box(PLATE + 0.06, PLATE + 0.06, 0.8, x, y, z0 + 0.4), M.hit); px.userData.hit = { kind: 'socket', sk: s.kind, i: s.i }; R.add(px); this.proxies.push(px);
+      this.socks.push({ ...s, lit, cover, ex: null, exId: null, lock: 1, anim: 0, hov: 0, pop: 0, ph: rnd() * TAU });
+    }
+  }
+
+  // ---------------- the painted phosphor glass (one texel = 1/TEX unit)
   buildBoard() {
-    const T = this.tree, m = 6; this.boardBox = { x0: Math.floor(T.x0 - m), x1: Math.ceil(T.x1 + m), y0: Math.floor(T.y0 - m * 0.75), y1: Math.ceil(T.y1 + m * 0.75) };
-    const B = this.boardBox, w = (B.x1 - B.x0) * TEX, h = (B.y1 - B.y0) * TEX;
+    const T = this.tree, m = 1.1; this.boardBox = { x0: Math.floor((T.x0 - m) * 2) / 2, x1: Math.ceil((T.x1 + m) * 2) / 2, y0: Math.floor((T.y0 - m) * 2) / 2, y1: Math.ceil((T.y1 + m * 1.4) * 2) / 2 };
+    const B = this.boardBox, w = Math.round((B.x1 - B.x0) * TEX), h = Math.round((B.y1 - B.y0) * TEX);
     this.boardC = cvs(w, h); this.boardT = tex(this.boardC);
     const geo = new THREE.PlaneGeometry(B.x1 - B.x0, B.y1 - B.y0).translate((B.x0 + B.x1) / 2, (B.y0 + B.y1) / 2, Z_BOARD);
     this.board = mesh(geo, basic('#ffffff', { map: this.boardT })); this.board.renderOrder = -1; this.root.add(this.board);
-    this.paintBoard();
+    this.paintBoard(); onFonts(() => this.paintBoard());
   }
   paintBoard() {
-    const B = this.boardBox, c = this.boardC, W = c.width, H = c.height, g = c.getContext('2d', { willReadFrequently: true }), id = g.createImageData(W, H), d = id.data;
+    const B = this.boardBox, c = this.boardC, W = c.width, H = c.height, g = c.getContext('2d', { willReadFrequently: true });
     const X = (x) => Math.round((x - B.x0) * TEX), Y = (y) => Math.round((B.y1 - y) * TEX);
-    const put = (x, y, col) => { if (x < 0 || y < 0 || x >= W || y >= H) return; const i = (y * W + x) * 4; d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255; };
-    const get = (x, y) => { const i = (y * W + x) * 4; return [d[i], d[i + 1], d[i + 2]]; };
-    // base enamel + faint mottling
-    let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const r = rnd(); put(x, y, r < 0.06 ? PAL.board2 : PAL.board); }
-    // panel seams every 4 units + rivets at the crossings (the wall is bolted sheet)
-    for (let gx = Math.ceil(B.x0 / 4) * 4; gx <= B.x1; gx += 4) for (let y = 0; y < H; y++) put(X(gx), y, PAL.seam);
-    for (let gy = Math.ceil(B.y0 / 4) * 4; gy <= B.y1; gy += 4) for (let x = 0; x < W; x++) put(x, Y(gy), PAL.seam);
-    for (let gx = Math.ceil(B.x0 / 4) * 4; gx <= B.x1; gx += 4) for (let gy = Math.ceil(B.y0 / 4) * 4; gy <= B.y1; gy += 4) for (const [ox, oy] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) { const x = X(gx) + ox, y = Y(gy) + oy; put(x, y, PAL.rivet); put(x - 1, y - 1, PAL.rivetHi); put(x, y + 1, PAL.seam); put(x + 1, y, PAL.seam); }
-    // branch zones: a pale tint of the branch colour under its modules + conduits (painted lab floor-plan), 1-texel rim
-    const zone = new Uint8Array(W * H), stamp = (cx, cy, r, v, oct = true) => { const x0 = X(cx), y0 = Y(cy), R = Math.round(r * TEX), D = Math.round(R * Math.SQRT2); for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) { if (oct && Math.abs(x) + Math.abs(y) > D) continue; const X2 = x0 + x, Y2 = y0 + y; if (X2 >= 0 && Y2 >= 0 && X2 < W && Y2 < H) zone[Y2 * W + X2] = v; } };
+    g.fillStyle = PALX.glass; g.fillRect(0, 0, W, H);
+    seed = 5; for (let i = 0; i < (W * H) / 40; i++) { g.fillStyle = PALX.glass2; g.fillRect((rnd() * W) | 0, (rnd() * H) | 0, 1, 1); }
+    // graticule burnt into the phosphor: every half unit, firmer every two units (aligned on the rig origin)
+    for (let gx = Math.ceil(B.x0 * 2) / 2, i = 0; gx <= B.x1; gx += 0.5, i++) { g.fillStyle = Math.abs(gx % 2) < 1e-6 ? PALX.grid2 : PALX.grid; g.fillRect(X(gx), 0, 1, H); }
+    for (let gy = Math.ceil(B.y0 * 2) / 2; gy <= B.y1; gy += 0.5) { g.fillStyle = Math.abs(gy % 2) < 1e-6 ? PALX.grid2 : PALX.grid; g.fillRect(0, Y(gy), W, 1); }
     const shut = this.sealedNow();
-    this.lay.br.forEach((x, i) => {
-      const rec = this.bays.get(x.b.pk); if (!rec) return; const v = i + 1;
-      for (const e of rec.edges) for (let k = 0; k < e.pts.length - 1; k++) { const a = e.pts[k], b2 = e.pts[k + 1], n = Math.ceil(a.distanceTo(b2) * TEX / 3) + 1; for (let j = 0; j <= n; j++) stamp(lerp(a.x, b2.x, j / n), lerp(a.y, b2.y, j / n), 0.22, v, false); }
-      for (const nd of rec.nodes) stamp(nd.p.x, nd.p.y, 0.6, v); stamp(rec.hub.x, rec.hub.y, 0.5, v);
-      if (x.b.pk === 'nucleus' && this.bank) { const bk = this.bank, tx = -bk.ny, ty = bk.nx; for (let j = -3; j <= 3; j++) stamp(bk.x + tx * j * SOCK_DX, bk.y + ty * j * SOCK_DX, 0.52, v); }
-    });
-    const tint = this.lay.br.map((x) => { const sealed = x.b.ch2 && shut; const c = rgbOf(sealed ? '#c9c6bb' : x.b.col), k = sealed ? 0.55 : 0.8; return { fill: PAL.board.map((v, j) => Math.round(v + (c[j] - v) * (1 - k))), rim: PAL.board.map((v, j) => Math.round(v + (c[j] - v) * (1 - k * 0.55))), sealed }; });
-    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
-      const v = zone[y * W + x]; if (!v) continue; const T = tint[v - 1], edge = zone[y * W + x - 1] !== v || zone[y * W + x + 1] !== v || zone[(y - 1) * W + x] !== v || zone[(y + 1) * W + x] !== v;
-      put(x, y, edge ? T.rim : T.sealed && ((x + y) >> 2) % 2 ? PAL.sealed : T.fill);
+    // branch blocks: a faint wash of the branch colour, a 1-texel rim, the header band with the name in Alagard
+    for (const blk of this.lay.blocks) {
+      const bx = blk.box, sealed = blk.b.ch2 && shut, col = sealed ? '#bfc3bd' : blk.b.col;
+      const x0 = X(bx.x0), x1 = X(bx.x1), y0 = Y(bx.y1), y1 = Y(bx.y0);
+      g.fillStyle = mixHex(PALX.glass, col, 0.12); g.fillRect(x0, y0, x1 - x0, y1 - y0);
+      if (sealed) { g.fillStyle = mixHex(PALX.glass, '#9aa09b', 0.16); for (let yy = y0; yy < y1; yy++) for (let xx = x0 + ((yy - y0) % 8); xx < x1; xx += 8) g.fillRect(xx, yy, 3, 1); }
+      g.fillStyle = mixHex(PALX.glass, col, 0.45); g.fillRect(x0, y0, x1 - x0, 1); g.fillRect(x0, y1 - 1, x1 - x0, 1); g.fillRect(x0, y0, 1, y1 - y0); g.fillRect(x1 - 1, y0, 1, y1 - y0);
+      // header band: darker strip, number + name
+      const hb = Y(blk.top - HB + 0.02); g.fillStyle = mixHex(PALX.glass, col, 0.24); g.fillRect(x0, y0, x1 - x0, hb - y0);
+      g.fillStyle = mixHex(col, '#000000', 0.25); g.fillRect(x0, hb - 1, x1 - x0, 1);
+      const inner = blk.side > 0 ? x0 + 8 : x1 - 8, al = blk.side > 0 ? 'left' : 'right';
+      const nw = pixText(g, blk.b.no, inner, y0 + 3, FONT_S, mixHex(col, '#000000', 0.45), { align: al });
+      pixText(g, partName(blk.pk), inner + blk.side * (nw + 6), y0 + 1, FONT_T, PALX.ink, { align: al });
+      if (sealed) pixText(g, 'SEALED', blk.side > 0 ? x1 - 8 : x0 + 8, y0 + 3, FONT_S, '#9c2a22', { align: blk.side > 0 ? 'right' : 'left' });
     }
-    // tier rings: dotted contour lines (only where a branch has a module on that ring) — tier structure at a glance
-    const rings = this.lay.rings, maxT = this.lay.maxT;
-    for (let t = 0; t <= maxT; t++) {
-      const R = rings[t], spans = []; for (const x of this.lay.br) if (x.tiers[t]?.length) { const ss = x.tiers[t].map((n) => this.lay.pos[n.id].s); spans.push([Math.min(...ss) - 0.9, Math.max(...ss) + 0.9]); }
-      if (t <= 1) spans.splice(0, spans.length, [0, R.P]); // the inner two rings run all the way round
-      for (const [s0, s1] of spans) for (let s = s0; s <= s1; s += 1 / TEX) { const p = R.at(s), k = Math.round(s * TEX); if (k % 6 > 2) continue; const xx = X(p.x), yy = Y(p.y); if (xx < 1 || yy < 1 || xx >= W - 1 || yy >= H - 1 || zone[yy * W + xx]) continue; put(xx, yy, PAL.ring); put(xx + Math.round(-p.nx), yy + Math.round(p.ny), PAL.ringHi); }
-    }
-    // specimen well: mint octagon behind the cell, stepped rim (dark outer line, light inner bevel)
-    const inOct = (x, y, R) => Math.abs(x) <= R && Math.abs(y) <= R && Math.abs(x) + Math.abs(y) <= R * 1.36, WR = Math.round(1.12 * TEX), cx = X(0), cy = Y(0);
-    for (let y = -WR; y <= WR; y++) for (let x = -WR; x <= WR; x++) { if (!inOct(x, y, WR)) continue; put(cx + x, cy + y, !inOct(x, y, WR - 2) ? PAL.wellRim : !inOct(x, y, WR - 3) && y < 0 ? PAL.wellRim2 : PAL.well); }
-    g.putImageData(id, 0, 0); this.boardT.needsUpdate = true; this.boardSealed = shut;
+    // centre column: nameplate, the petri well, the gene bank's labels
+    const cx = X(0);
+    pixText(g, 'GENOME', cx, Y(3.05), FONT_T, PALX.ink, { align: 'center' });
+    pixText(g, `SPECIMEN PHG-0451`, cx, Y(2.55), FONT_S, PALX.ink2, { align: 'center' });
+    g.fillStyle = PALX.grid2; g.fillRect(X(-1.4), Y(2.3), X(1.4) - X(-1.4), 1);
+    const WR = Math.round(1.32 * TEX); for (let yy = -WR; yy <= WR; yy++) for (let xx = -WR; xx <= WR; xx++) { const r = Math.hypot(xx, yy); if (r > WR) continue; g.fillStyle = r > WR - 2 ? '#9cc4ad' : r < WR * 0.8 && Math.round(r) % 9 === 0 ? '#c9e2d3' : '#d6eadc'; g.fillRect(cx + xx, Y(0) + yy, 1, 1); }
+    pixText(g, 'ACTIVE GENES', cx, Y(-1.42), FONT_S, PALX.ink2, { align: 'center' });
+    pixText(g, 'PASSIVE GENES', cx, Y(-4.04), FONT_S, PALX.ink2, { align: 'center' });
+    this.boardT.needsUpdate = true; this.boardSealed = shut;
   }
   sealedNow() { return this.hatchState !== 'open'; }
-
-  // ---------------- conduits (instanced): steel pipe + a front power strip that lights by state
-  buildConduits() {
-    const T = 0.09, elbows = []; this.segs = [];
-    for (const rec of this.bays.values()) for (const e of rec.edges) {
-      e.segs = []; let acc = 0;
-      for (let i = 0; i < e.pts.length - 1; i++) { const a = e.pts[i], b = e.pts[i + 1], len = a.distanceTo(b); if (len < 1e-3) continue; const sg = { a, b, len, dir: b.clone().sub(a).normalize(), e, rec, d0: acc }; acc += len; e.segs.push(sg); this.segs.push(sg); if (i > 0) elbows.push({ p: a, rec, e }); }
-    }
-    const n = Math.max(1, this.segs.length), M = this.M, G = this.G;
-    this.pipe = new THREE.InstancedMesh(G.unit, M.pipe, n); this.strip = new THREE.InstancedMesh(G.unit, M.strip, n); this.elbow = new THREE.InstancedMesh(G.unit, M.elbow, Math.max(1, elbows.length));
-    this.elbows = elbows; this.condT = T;
-    for (const m of [this.pipe, this.strip, this.elbow]) { m.frustumCulled = false; this.root.add(m); }
-    this.segs.forEach((sg, i) => this.strip.setColorAt(i, _c.set('#8a9497')));
-    this.drawConduits(1);
-  }
-  drawConduits(A) { // A: assembly 0..1 → runs extend outward in order
-    const T = this.condT, grow = (t) => clamp((A - 0.3 - t * 0.06) / 0.14);
-    this.segs.forEach((sg, i) => {
-      const k = grow(sg.e.to?.t ?? 0), L = sg.len * k; _q.setFromUnitVectors(_zAxis, sg.dir);
-      _p.copy(sg.a).addScaledVector(sg.dir, L / 2); const on = L > 1e-4; _s.set(on ? T : 0, on ? T : 0, on ? L + T * 0.5 : 0); _m.compose(_p, _q, _s); this.pipe.setMatrixAt(i, _m);
-      _p.z += T / 2 + 0.004; _s.set(on ? 0.04 : 0, on ? 0.04 : 0, L); _m.compose(_p, _q, _s); this.strip.setMatrixAt(i, _m);
-    });
-    this.elbows.forEach((el, i) => { const k = grow(el.e.to?.t ?? 0) > 0.5 ? 1 : 0; _m.compose(el.p, _q.identity(), _s.setScalar(k * 0.13)); this.elbow.setMatrixAt(i, _m); });
-    this.pipe.instanceMatrix.needsUpdate = this.strip.instanceMatrix.needsUpdate = this.elbow.instanceMatrix.needsUpdate = true;
+  // ---------------- the steel frame round the glass, bolted; the gantry rails stand off its top and bottom members
+  buildFrame() {
+    const B = this.boardBox, st = this.st, t = 0.36, d = 0.32, z = Z_BOARD + d / 2 - 0.05;
+    const W = B.x1 - B.x0 + 2 * t, cx = (B.x0 + B.x1) / 2, cy = (B.y0 + B.y1) / 2;
+    st('frame', box(W, t, d, cx, B.y1 + t / 2, z)); st('frame', box(W, t, d, cx, B.y0 - t / 2, z));
+    st('frame', box(t, B.y1 - B.y0, d, B.x0 - t / 2, cy, z)); st('frame', box(t, B.y1 - B.y0, d, B.x1 + t / 2, cy, z));
+    for (const [x, y] of [[B.x0 - t / 2, B.y0 - t / 2], [B.x1 + t / 2, B.y0 - t / 2], [B.x0 - t / 2, B.y1 + t / 2], [B.x1 + t / 2, B.y1 + t / 2]]) st('dark', box(0.62, 0.62, 0.06, x, y, z + d / 2 + 0.03));
+    for (let x = Math.ceil(B.x0); x <= B.x1; x += 1.5) for (const y of [B.y0 - t / 2, B.y1 + t / 2]) st('chrome', cylZ(0.04, 0.04, 6, x, y, z + d / 2 + 0.02));
+    for (let y = Math.ceil(B.y0); y <= B.y1; y += 1.5) for (const x of [B.x0 - t / 2, B.x1 + t / 2]) st('chrome', cylZ(0.04, 0.04, 6, x, y, z + d / 2 + 0.02));
+    // gantry rails (I-beams on brackets)
+    this.railY = [B.y0 - t / 2, B.y1 + t / 2]; const rz = Z_BOARD + 0.78;
+    for (const y of this.railY) { st('steel', box(W, 0.1, 0.08, cx, y, rz)); st('dark', box(W, 0.04, 0.16, cx, y, rz)); for (let x = Math.ceil(B.x0); x <= B.x1; x += 3) st('dark', box(0.1, 0.1, rz - z, x, y, (rz + z) / 2)); }
   }
 
-  // ---------------- gene socket bank at the end of the nucleus branch
-  buildSockets() {
-    const bk = this.bank; if (!bk) return; const R = this.root, M = this.M, G = this.G;
-    let ang = Math.atan2(bk.nx, -bk.ny); if (ang > Math.PI / 2 - 1e-3) ang -= Math.PI; if (ang < -Math.PI / 2 - 1e-3) ang += Math.PI; // ring tangent, reading left → right / top → bottom
-    const bg = new THREE.Group(); bg.position.set(bk.x, bk.y, Z_BOARD); bg.rotation.z = ang; R.add(bg); this.bankG = bg;
-    bg.add(mesh(box(SOCK_DX * 6 + 0.22, 0.86, DEPTH - 0.16, 0, 0, (DEPTH - 0.16) / 2 + 0.02), M.bank, true));
-    bg.add(mesh(box(0.06, 0.8, DEPTH - 0.1, 0, 0, (DEPTH - 0.1) / 2 + 0.02), M.housingD));
-    const sh = mesh(box(SOCK_DX * 6 + 0.22, 0.86, 0.001, 0.06, -0.07, 0.004), M.shadow); bg.add(sh);
-    for (const kind of ['active', 'passive']) for (let i = 0; i < 3; i++) {
-      const lx = kind === 'active' ? (i - 2.5) * SOCK_DX : (i + 0.5) * SOCK_DX, g = new THREE.Group(); g.position.set(lx, 0, 0); g.rotation.z = -ang; bg.add(g); // each socket stays upright
-      const k = { kind, i, g, lock: 1 }; g.add(mesh(G.sock, M.housing), mesh(G.sockIn, M.sockIn)); k.lamp = mesh(G.sockLamp, M.lampOff); g.add(k.lamp);
-      k.cover = new THREE.Group(); k.cover.add(mesh(G.cover, M.coverPlate), mesh(G.coverStrap, M.hazardS), ...G.coverBolts.map((q) => mesh(q, M.housingD))); g.add(k.cover);
-      const cart = new THREE.Group(); cart.position.set(0, -0.02, DEPTH + 0.08); cart.add(mesh(G.cart, M.cartBody), mesh(G.cartBand, M.cart[kind])); k.faceM = new THREE.Mesh(G.cartFace, basic('#ffffff', { transparent: true, alphaTest: 0.5 })); cart.add(k.faceM); cart.visible = false; g.add(cart); k.cart = cart;
-      const px = mesh(box(0.6, 0.7, 0.7, 0, 0, DEPTH / 2), basic(0, { visible: false })); px.userData.hit = { kind: 'socket', sk: kind, i }; g.add(px); this.proxies.push(px);
-      this.socks.push(k);
-    }
-    this.piece(bg, 0.55, 0.16, 'push');
+  // ---------------- the reader gantry: truss beam + head (CRT demo screen, LCD readout, lever)
+  buildReader() {
+    const M = this.M, R = this.root, B = this.boardBox;
+    const gx = new THREE.Group(); R.add(gx); this.gantry = gx; // x only
+    const span = this.railY[1] - this.railY[0], cy = (this.railY[0] + this.railY[1]) / 2, bz = Z_BOARD + 0.86;
+    const beam = []; beam.push(box(0.07, span, 0.07, -0.12, cy, bz), box(0.07, span, 0.07, 0.12, cy, bz));
+    for (let y = this.railY[0], k = 0; y < this.railY[1] - 0.3; y += 0.3, k++) { const g = box(0.035, 0.42, 0.035).rotateZ(k % 2 ? 0.95 : -0.95).translate(0, y + 0.15, bz); beam.push(g); }
+    gx.add(mesh(merge(beam), M.steelD));
+    for (const y of this.railY) { gx.add(mesh(box(0.6, 0.3, 0.24, 0, y, Z_BOARD + 0.86), M.dark)); for (const dx of [-0.18, 0.18]) gx.add(mesh(cylZ(0.08, 0.1, 8, dx, y + (y > cy ? -0.12 : 0.12), Z_BOARD + 0.98), M.rubber)); }
+    // the head rides the beam
+    const head = new THREE.Group(); gx.add(head); this.head = head; const H = HEAD;
+    const k = this.headScale(); head.scale.setScalar(k); head.position.z = H.z;
+    const car = mesh(box(0.5, 0.42, 0.34, 0, 0, -0.2), M.dark); head.add(car);
+    head.add(mesh(box(H.w, H.h, H.d, 0, 0, 0), M.enamel), mesh(box(H.w - 0.12, H.h - 0.12, 0.02, 0, 0, H.d / 2 + 0.01), M.enamelD));
+    // face plate texture: chipped cream enamel, rivets, a stencil
+    const fc = cvs(Math.round(H.w * TEX * READ_K / 2), Math.round(H.h * TEX * READ_K / 2)); this.paintHeadFace(fc);
+    const face = mesh(new THREE.PlaneGeometry(H.w - 0.06, H.h - 0.06), basic('#ffffff', { map: tex(fc) })); face.position.z = H.d / 2 + 0.022; head.add(face);
+    // CRT: dark steel bezel, the screen, a glass sheen
+    head.add(mesh(box(H.scrW + 0.18, H.scrH + 0.18, 0.06, 0, H.scrY, H.d / 2 + 0.04), M.dark));
+    this.scrMat = basic('#ffffff', { toneMapped: false }); const scr = mesh(new THREE.PlaneGeometry(H.scrW, H.scrH), this.scrMat); scr.position.set(0, H.scrY, H.d / 2 + 0.075); head.add(scr); this.screen = scr;
+    const sheen = cvs(48, 36), sg = sheen.getContext('2d'); sg.fillStyle = '#ffffff'; for (let y = 0; y < 36; y++) { const x0 = 30 - y * 0.9; sg.globalAlpha = 0.9; sg.fillRect(Math.round(x0), y, 5, 1); sg.globalAlpha = 0.5; sg.fillRect(Math.round(x0) + 8, y, 2, 1); }
+    const gl = mesh(new THREE.PlaneGeometry(H.scrW, H.scrH), basic('#ffffff', { map: tex(sheen), transparent: true, opacity: 0.14, depthWrite: false })); gl.position.set(0, H.scrY, H.d / 2 + 0.08); head.add(gl);
+    // LCD readout
+    head.add(mesh(box(H.roW + 0.14, H.roH + 0.14, 0.05, 0, H.roY, H.d / 2 + 0.035), M.steelD));
+    this.roC = cvs(RO_PX[0], RO_PX[1]); this.roT = tex(this.roC); const ro = mesh(new THREE.PlaneGeometry(H.roW, H.roH), basic('#ffffff', { map: this.roT, toneMapped: false })); ro.position.set(0, H.roY, H.d / 2 + 0.065); head.add(ro); this.readout = ro;
+    // hazard foot, lamp, handles
+    const foot = mesh(new THREE.PlaneGeometry(H.w - 0.3, 0.2), basic('#ffffff', { map: tex(hazardCanvas(Math.round((H.w - 0.3) * TEX), 8)) })); foot.position.set(0, -H.h / 2 + 0.2, H.d / 2 + 0.03); head.add(foot);
+    this.lampM = basic(SC.lock); head.add(mesh(box(0.34, 0.12, 0.14, -0.6, H.h / 2 + 0.06, 0), this.lampM), mesh(box(0.5, 0.06, 0.2, -0.6, H.h / 2 + 0.01, 0), M.dark));
+    for (const s of [-1, 1]) { head.add(mesh(box(0.08, 1.3, 0.08, s * (H.w / 2 + 0.12), 0.5, 0.05), M.chrome)); for (const dy of [-0.55, 0.55]) head.add(mesh(box(0.14, 0.06, 0.06, s * (H.w / 2 + 0.06), 0.5 + dy, 0.05), M.dark)); }
+    for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) head.add(mesh(cylZ(0.05, 0.03, 6, dx * (H.w / 2 - 0.12), dy * (H.h / 2 - 0.12), H.d / 2 + 0.03), M.chrome));
+    // the EXPRESS lever on the right flank: a pivot boss, an arm, a red grip
+    const lv = new THREE.Group(); lv.position.set(H.w / 2 + 0.16, H.roY + 0.12, 0.06); head.add(lv); this.lever = lv;
+    head.add(mesh(cylZ(0.17, 0.16, 8, H.w / 2 + 0.16, H.roY + 0.12, 0.02), M.steelD), mesh(box(0.2, 0.5, 0.12, H.w / 2 + 0.07, H.roY + 0.12, 0), M.dark));
+    lv.add(mesh(box(0.08, 0.95, 0.07, 0, 0.47, 0.06), M.chrome), mesh(cylZ(0.07, 0.1, 8, 0, 0, 0.1), M.brass));
+    this.gripM = toon('#d8463a'); const grip = mesh(new THREE.IcosahedronGeometry(0.15, 0), this.gripM); grip.position.set(0, 0.98, 0.06); lv.add(grip); this.grip = grip;
+    const lp = mesh(box(0.6, 1.3, 0.5, 0, 0.6, 0.1), M.hit); lp.userData.hit = { kind: 'lever' }; lv.add(lp); this.proxies.push(lp);
+    const hp = mesh(box(H.w + 0.2, H.h + 0.2, 0.4, 0, 0, 0), M.hit); hp.userData.hit = { kind: 'head' }; head.add(hp); this.proxies.push(hp);
+    this.leverA = 0.35; this.leverT = 0.35; this.leverV = 0;
+    // park: the emptiest upper corner of the frame
+    this.park = { x: B.x1 - H.w * k / 2 - 0.4, y: B.y1 - H.h * k / 2 - 0.25 };
+    this.rd = { x: this.park.x, y: this.park.y, vx: 0, vy: 0 }; this.rdGoal = { ...this.park }; this.inspecting = null;
+    gx.position.x = this.rd.x; head.position.y = this.rd.y;
+    this.drawReadout(null);
   }
-  // ---------------- electrode leads (dynamic): hub → the cell's membrane, one per branch
-  buildLeads() {
-    const N = 6; this.leadN = N; this.leads = new THREE.InstancedMesh(this.G.unit, this.M.pipe, BAYS.length * N); this.clips = new THREE.InstancedMesh(this.G.unit, this.M.clip, BAYS.length);
-    for (const m of [this.leads, this.clips]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); }
-    BAYS.forEach((b, i) => { const c = new THREE.Color(mixHex(b.col, '#4a5456', 0.2)); for (let k = 0; k < N; k++) this.leads.setColorAt(i * N + k, c); });
+  headScale() { const Hr = 360, th = Math.tan((36 * Math.PI) / 360), d = Hr / (2 * th * TEX * READ_K), dz = HEAD.z + HEAD.d / 2 + 0.07 - Z_FACE; return (d - dz) / d; }
+  paintHeadFace(c) {
+    const g = c.getContext('2d'), W = c.width, H = c.height; const s = steelCanvas(W, H, { base: [236, 230, 214], wear: 0.6, seedK: 9 }); g.drawImage(s, 0, 0);
+    seed = 77; for (let i = 0; i < 18; i++) { const x = rnd() < 0.5 ? (rnd() * 8) | 0 : W - 1 - ((rnd() * 8) | 0), y = (rnd() * H) | 0, w = 1 + ((rnd() * 3) | 0); g.fillStyle = '#9aa3a5'; g.fillRect(x, y, w, 1 + ((rnd() * 2) | 0)); } // chips at the edges
+    g.fillStyle = '#c9c1aa'; g.fillRect(3, (H * 0.5) | 0, W - 6, 1);
+    pixText(g, 'READER 04', W - 8, H - 15, FONT_S, '#8a8270', { align: 'right' });
   }
-  buildHighlights() {
-    const M = this.M; this.hovC = mesh(this.G.collar, M.collarHot); this.selC = mesh(this.G.collar, M.collar); this.badC = mesh(this.G.collar, M.collarBad);
-    for (const m of [this.hovC, this.selC, this.badC]) { m.visible = false; m.renderOrder = 1; this.root.add(m); }
-    // hub / socket selection: a square collar
-    const sq = new THREE.Shape(); sq.moveTo(-0.5, -0.5); sq.lineTo(0.5, -0.5); sq.lineTo(0.5, 0.5); sq.lineTo(-0.5, 0.5); const hole = new THREE.Path(); hole.moveTo(-0.44, -0.44); hole.lineTo(-0.44, 0.44); hole.lineTo(0.44, 0.44); hole.lineTo(0.44, -0.44); sq.holes.push(hole);
-    this.sqC = mesh(new THREE.ShapeGeometry(sq), M.collar); this.sqC.visible = false; this.root.add(this.sqC);
+  // ---------------- reader: inspect a target, dock beside it
+  inspect(t) {
+    this.inspecting = t || null; this.ri = 0;
+    if (!t) { this.rdGoal = { ...this.park }; return; }
+    this.rdGoal = this.dockFor(t);
+  }
+  targetPos(t, out = { x: 0, y: 0 }) {
+    if (t?.kind === 'node') { const nd = this.nodes.get(t.id); if (nd) { out.x = nd.p.x; out.y = nd.p.y; return out; } }
+    if (t?.kind === 'socket') { const k = this.socks.find((q) => q.kind === t.sk && q.i === t.i); if (k) { out.x = 0; out.y = (this.lay.sock[0].y + this.lay.sock[5].y) / 2; out.sx = k.x; out.sy = k.y; return out; } }
+    return null;
+  }
+  dockFor(t) {
+    const p = this.targetPos(t), k = this.headScale(), hw = (HEAD.w / 2 + 0.3) * k, hh = (HEAD.h / 2) * k, B = this.boardBox; if (!p) return { ...this.park };
+    const reach = (t.kind === 'socket' ? 1.62 + 0.2 : PLATE / 2 + 0.2) + hw;
+    const out = p.x >= 0 ? 1 : -1, cands = [out, -out].map((s) => ({ x: p.x + s * reach, y: clamp(p.y + (t.kind === 'socket' ? 0 : 0.18), B.y0 + hh + 0.1, B.y1 - hh - 0.1), s }));
+    const ok = cands.find((c) => c.x - hw > B.x0 + 0.1 && c.x + hw < B.x1 - 0.1) || cands[0];
+    return { x: ok.x, y: ok.y, side: ok.s };
+  }
+  // the camera's frame for an inspected target: the socket + the docked head (+ the lever)
+  inspectBox(t) {
+    const p = this.targetPos(t), d = this.dockFor(t), k = this.headScale(); if (!p) return null;
+    const hw = (HEAD.w / 2 + 0.45) * k, hh = (HEAD.h / 2 + 0.12) * k, T = t.kind === 'socket' ? this.bankBox() : { x0: p.x - PLATE / 2 - 0.12, x1: p.x + PLATE / 2 + 0.12, y0: p.y - PLATE / 2 - 0.12, y1: p.y + PLATE / 2 + 0.12 };
+    return { x0: Math.min(d.x - hw, T.x0), x1: Math.max(d.x + hw, T.x1), y0: Math.min(d.y - hh, T.y0), y1: Math.max(d.y + hh, T.y1) };
+  }
+  pullLever() { this.leverKick = 1; this.leverPull = 0; this.cue('lever', null); }
+  setScreen(t) { if (this.scrMat.map !== t) { this.scrMat.map = t; this.scrMat.needsUpdate = true; } }
+  // LCD readout. info: { title, sub, body, cost: [{ k, n, ok }], state, tone } (drawn by the screen that knows the words)
+  drawReadout(info) {
+    this.roInfo = info; const c = this.roC, g = c.getContext('2d'), W = c.width, H = c.height;
+    g.fillStyle = '#e2f1e8'; g.fillRect(0, 0, W, H); g.fillStyle = '#d6e9dd'; for (let y = 1; y < H; y += 2) g.fillRect(0, y, W, 1);
+    g.fillStyle = '#b4d3c1'; g.fillRect(0, 0, W, 1); g.fillRect(0, 0, 1, H);
+    const ink = '#1f4d36', dim = '#5d8a72';
+    if (!info) { pixText(g, 'STANDBY', W / 2, 16, FONT_T, ink, { align: 'center' }); pixText(g, 'PICK A GENE ON THE LATTICE', W / 2, 40, FONT_S, dim, { align: 'center' }); this.roT.needsUpdate = true; return; }
+    const tone = { ready: '#b0650a', own: '#2f7d45', lock: '#5d6669', poor: '#9c2a22', sealed: '#9c2a22' }[info.tone] || ink;
+    let sw = 0; if (info.state) sw = textW(info.state, FONT_S); if (info.state) pixText(g, info.state, W - 4, 4, FONT_S, tone, { align: 'right' });
+    pixText(g, info.title || '', 4, 0, FONT_T, ink, { maxW: W - sw - 14 });
+    const lines = wrap(info.body || '', W - 8, FONT_S).slice(0, 3); lines.forEach((l, i) => pixText(g, l, 4, 18 + i * 11, FONT_S, ink));
+    if (info.cost?.length) { let x = 4; for (const q of info.cost) { const ic = IC.getIconSprite?.(q.k, 0); if (ic?.width) { g.imageSmoothingEnabled = false; g.drawImage(ic, x - 2, H - 21); } x += 17; x += pixText(g, String(q.n), x, H - 18, FONT_T, q.ok ? ink : '#b8322a') + 7; } }
+    else if (info.sub) pixText(g, info.sub, 4, H - 16, FONT_S, dim);
+    this.roT.needsUpdate = true;
   }
 
   // ================================================================ attach / state
   attach(scene, P, model) { this.build(); this.P = P; this.m = model; scene.add(this.root); this.place(); this.sync(true); }
   detach() { this.root?.parent?.remove(this.root); this.P = null; this.m = null; }
   place() { const P = this.P; if (!P) return; const U = (P.R || 0.55) / 0.55; if (U !== this.U) { this.U = U; if (this.pfxH) this.pfxScale(this.pfxH, this.pfxFov); } this.root.position.set(P.x, P.y, 0); this.root.scale.setScalar(U); this.root.updateMatrixWorld(true); }
-  nodeState(nd) { if (nd.sealed) return 'sealed'; if (S.nodes?.[nd.id]) return 'own'; if ((nd.n.req || []).some((r) => !S.nodes?.[r])) return 'lock'; return canAfford(nd.n.cost || {}) ? 'ready' : 'poor'; }
-  sync(force) { // S → visuals (states, fills, strips, sockets, shutters)
+  owned(id) { return !!S.nodes?.[id] && !this.pending.has(id); }
+  nodeState(nd) {
+    if (nd.sealed) return 'sealed'; if (this.owned(nd.id)) return 'own'; if (S.nodes?.[nd.id]) return 'ready'; // mid-express: still amber until the charge lands
+    if ((nd.n.req || []).some((r) => !this.owned(r)) || (nd.n.reqSkill && !hasSkill(nd.n.reqSkill))) return 'lock';
+    return canAfford(nd.n.cost || {}) ? 'ready' : 'poor';
+  }
+  sync(force) {
     if (!this.built) return;
     if (force && this.hatchState !== 'opening') this.hatchState = hatchShut() || this.pendingHatch ? 'shut' : 'open';
     const sealedNow = this.sealedNow();
     for (const nd of this.nodes.values()) {
       nd.sealed = !!nd.bay.ch2 && sealedNow && !nd.unsealing?.done;
       const st = this.nodeState(nd); if (st === nd.state && !force) continue; const was = nd.state; nd.state = st;
-      if (!nd.fx) this.setFill(nd, st === 'own' ? 1 : 0);
-      if (!nd.unsealing) nd.shutter.visible = st === 'sealed';
-      if (was === 'lock' && (st === 'ready' || st === 'poor')) { nd.pop = 1; this.cue('unlock', nd); }
+      nd.strap.visible = st === 'sealed' && !nd.unsealing;
+      if (force) nd.cageK = st === 'lock' || st === 'sealed' ? 1 : 0;
+      else if (was === 'lock' && (st === 'ready' || st === 'poor')) { nd.unlockT = 0.0001; this.cue('unlock', nd); }
+      else if (st === 'lock' || st === 'sealed') nd.cageK = 1;
     }
-    for (const rec of this.bays.values()) {
-      const own = rec.nodes.filter((q) => S.nodes?.[q.id]).length; rec.own = own; rec.n = rec.nodes.length; rec.ready = rec.nodes.filter((q) => q.state === 'ready').length; rec.sealed = rec.bay.ch2 && sealedNow;
-      for (const e of rec.edges) { e.lit = !!(e.to && S.nodes?.[e.to.id] && !e.to.fx); e.avail = !!e.to && (e.to.state === 'ready' || e.to.state === 'poor'); e.rdy = !!e.to && e.to.state === 'ready'; }
-    }
-    this.paintStrips();
+    for (const L of this.links) { const fed = !L.from || this.owned(L.from.id), to = L.to.state; L.lit = fed && to === 'own' ? 3 : fed && to === 'ready' ? 2 : fed && to !== 'sealed' ? 1 : 0; }
+    for (const rec of this.bays.values()) { rec.own = rec.nodes.filter((q) => q.state === 'own').length; rec.n = rec.nodes.length; rec.ready = rec.nodes.filter((q) => q.state === 'ready').length; rec.sealed = rec.bay.ch2 && sealedNow; }
     const sl = slots();
     for (const k of this.socks) {
-      const open = k.i < (sl[k.kind] || 0); if (open && k.lock && !force && !k.anim) k.anim = 0.0001; if (force) { k.lock = open ? 0 : 1; k.anim = 0; k.cover.visible = !open; k.cover.position.set(0, 0, 0); k.cover.rotation.set(0, 0, 0); } k.wantOpen = open;
-      const id = S.equipped?.[k.kind]?.[k.i], d = MUTATIONS[id]; k.id = d ? id : null; k.cart.visible = !!d && open;
-      if (d) { const t = iconTex(d.icon); if (k.faceM.map !== t) { k.faceM.map = t; k.faceM.needsUpdate = true; } }
+      const open = k.i < (sl[k.kind] || 0);
+      if (force) { k.lock = open ? 0 : 1; k.anim = 0; k.cover.visible = !open; k.cover.position.z = Z_BOARD + 0.62; k.cover.rotation.set(0, 0, 0); k.cover.position.y = k.y; }
+      else if (open && k.lock && !k.anim) k.anim = 0.0001;
+      k.wantOpen = open;
+      const id = S.equipped?.[k.kind]?.[k.i], d = MUTATIONS[id]; const want = d && open ? id : null;
+      if (want !== k.exId) { if (k.ex) { k.ex.g.parent?.remove(k.ex.g); k.ex = null; } k.exId = want; if (want) { k.ex = this.exhibit(d.icon, k.x, k.y + 0.05, Z_FACE + 0.03, 1); k.ex.ph = k.ph; k.pop = 1; } }
     }
     if (force || this.boardSealed !== this.sealedNow()) this.paintBoard();
+    this.coresDirty = true;
   }
-  paintStrips() {
-    this.segs.forEach((sg, i) => { const e = sg.e; _c.set(e.lit ? sg.rec.bay.col : e.rdy ? '#f2c24a' : e.avail ? '#e9e4d2' : '#7f898c'); this.strip.setColorAt(i, _c); });
-    if (this.strip.instanceColor) this.strip.instanceColor.needsUpdate = true;
-  }
-  // a gene was bought: press, a signal runs down the conduit, the face fills, lamp + sparks, children light up. cue() = sound/camera
+  // express: the lever, a charge from the specimen down the bus to the socket, then it lands (cage gone, green, sparks)
   express(id) {
-    const nd = this.nodes.get(id); if (!nd) return; nd.fx = { t: 0, stage: 0 }; this.setFill(nd, 0);
-    for (const e of this.bays.get(nd.pk).edges) if (e.to === nd) e.lit = false; this.paintStrips();
-    this.sendPackets(nd.path, { col: nd.bay.col, n: 6, speed: 11, gap: 0.12, once: true, tag: 'buy' });
+    const nd = this.nodes.get(id); if (!nd) return; this.pending.add(id); this.sync();
+    this.pullLever(); nd.seq = { t: 0, stage: 0, path: this.pathTo(nd) };
   }
-  openHatch() { // chapter II: the hazard shutters come off, branch by branch, module by module
+  pathTo(nd) {
+    const pts = [], rec = this.bays.get(nd.pk), chain = []; let cur = nd, guard = 0;
+    while (cur && guard++ < 40) { const L = rec.links.find((q) => q.to === cur && (!q.from || this.owned(q.from.id))) || rec.links.find((q) => q.to === cur); if (!L) break; chain.unshift(L); cur = L.from; }
+    const row = this.lay.rows.find((r) => r.list.some((x) => x.pk === nd.pk)), s = row?.side || 1;
+    pts.push(V3(0, 0, Z_PIPE), V3(s * SPINE, 0, Z_PIPE), V3(s * SPINE, row?.busY ?? 0, Z_PIPE), V3(rec.hub.x, row?.busY ?? 0, Z_PIPE), V3(rec.hub.x, rec.hub.y, Z_PIPE));
+    for (const L of chain) for (const p of L.pts) pts.push(p);
+    pts.push(V3(nd.p.x, nd.p.y, Z_PIPE));
+    return polyline(pts);
+  }
+  openHatch() {
     if (this.hatchState !== 'shut') return false; this.hatchState = 'opening'; this.hatchT = 0;
-    const list = [...this.nodes.values()].filter((q) => q.bay.ch2).sort((a, b) => a.t - b.t || Math.hypot(a.p.x, a.p.y) - Math.hypot(b.p.x, b.p.y));
-    list.forEach((q, i) => { q.unsealing = { d: 0.25 + i * 0.07, done: false }; });
-    this.unsealList = list; return true;
+    const list = [...this.nodes.values()].filter((q) => q.bay.ch2).sort((a, b) => a.p.d - b.p.d || Math.abs(a.p.x) - Math.abs(b.p.x));
+    list.forEach((q, i) => { q.unsealing = { d: 0.3 + i * 0.07, done: false }; }); this.unsealList = list; return true;
   }
-  sendPackets(path, { col = '#f2c24a', n = 3, speed = 6, gap = 0.2, once = false, tag = 'hover', loop = 0.5 } = {}) {
-    if (!path || path.length < 2) return; this.packets = this.packets.filter((p) => p.tag !== tag);
-    const segs = []; let L = 0; for (let i = 0; i < path.length - 1; i++) { const l = path[i].distanceTo(path[i + 1]); segs.push({ a: path[i], b: path[i + 1], l, s: L }); L += l; }
-    this.packets.push({ segs, L, col: new THREE.Color(col), n, speed, gap, once, tag, t: 0, loop });
-  }
-  clearPackets(tag) { this.packets = this.packets.filter((p) => p.tag !== tag); }
-  childPaths(nd) { const rec = this.bays.get(nd.pk); return rec.edges.filter((e) => e.from === nd).map((e) => ({ to: e.to, pts: [V3(nd.p.x, nd.p.y, Z_PIPE + 0.1), ...e.pts.map((v) => v.clone()), V3(e.to.p.x, e.to.p.y, Z_PIPE + 0.1)] })); }
+  refuse(id) { const nd = this.nodes.get(id); if (nd) { nd.deny = 1; } const k = this.socks.find((q) => `${q.kind}:${q.i}` === id); if (k) k.pop = -0.6; }
 
   // ================================================================ picking + geometry queries
   pick(ndc, camera) {
@@ -486,131 +636,139 @@ export class GeneRig {
     return null;
   }
   visibleChain(o) { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; }
-  planePoint(ndc, camera, zLocal, out) { // cursor ray ∩ rig-local plane z = zLocal → rig-local point
+  planePoint(ndc, camera, zLocal, out) {
     this.ray.setFromCamera(ndc, camera); const o = this.root.worldToLocal(this.ray.ray.origin.clone()), d = this.root.worldToLocal(this.ray.ray.origin.clone().add(this.ray.ray.direction)).sub(o);
     if (Math.abs(d.z) < 1e-6) return null; const t = (zLocal - o.z) / d.z; return out.copy(o).addScaledVector(d, t);
   }
   toWorld(v, out = V3()) { return this.root.localToWorld(out.copy(v)); }
-  nodeTag(id, out) { const nd = this.nodes.get(id); return nd ? this.toWorld(_a.set(nd.p.x, nd.p.y - APO - 0.04, Z_FACE), out) : null; }
   nodeCentre(id, out) { const nd = this.nodes.get(id); return nd ? this.toWorld(_a.set(nd.p.x, nd.p.y, Z_FACE), out) : null; }
+  nodeTag(id, out) { const nd = this.nodes.get(id); return nd ? this.toWorld(_a.set(nd.p.x, nd.p.y + PLATE / 2 + 0.06, Z_FACE), out) : null; }
   hubCentre(pk, out) { const r = this.bays.get(pk); return r ? this.toWorld(_a.set(r.hub.x, r.hub.y, Z_FACE), out) : null; }
-  hubTag(pk, out) { const r = this.bays.get(pk); return r ? this.toWorld(_a.set(r.hub.x, r.hub.y - 0.38, Z_FACE), out) : null; }
-  socketLocal(kind, i, out) { const k = this.socks.find((q) => q.kind === kind && q.i === i); if (!k) return null; k.g.updateWorldMatrix(true, false); _b.set(0, 0, DEPTH).applyMatrix4(k.g.matrixWorld); return this.root.worldToLocal(out.copy(_b)); }
+  socketLocal(kind, i, out) { const k = this.socks.find((q) => q.kind === kind && q.i === i); return k ? out.set(k.x, k.y, Z_FACE) : null; }
   socketCentre(kind, i, out) { return this.socketLocal(kind, i, out) ? this.toWorld(out, out) : null; }
-  socketTag(kind, i, out) { const p = this.socketLocal(kind, i, _c2); if (!p) return null; const v = Math.abs(Math.sin(this.bankG?.rotation.z || 0)) > 0.7, o = this.bank.nx < 0 ? -1 : 1; return this.toWorld(v ? _a.set(p.x + o * 0.52, p.y + 0.12, Z_FACE) : _a.set(p.x, p.y - 0.42, Z_FACE), out); } // vertical bank: key label beside the socket, outboard
   bayBox(pk) { return this.bays.get(pk)?.box; }
+  bankBox() { return { x0: -1.8, x1: 1.8, y0: -4.3, y1: -1.4 }; }
+  headPos(out) { return this.toWorld(_a.set(this.gantry.position.x, this.head.position.y, HEAD.z), out); }
 
-  // ================================================================ per frame — ctx: { A: assembly 0..1, hover, sel, t, k: zoom }
+  // ================================================================ per frame — ctx: { A: assembly 0..1, hover, t }
   update(dt, ctx) {
-    if (!this.built) return; const t = ctx.t, A = ctx.A ?? 1, M = this.M; this.assembled = A >= 1;
+    if (!this.built) return; const t = ctx.t, A = ctx.A ?? 1, M = this.M;
     if (this.P) this.place();
-    if (A < 1 || this.lastA !== A) { // assembly: modules slide out of the wall, stepped like machinery
-      for (const p of this.pieces) { const k = clamp((A - p.d) / p.l), e = stepE(k, 6), o = p.o; o.visible = k > 0; if (p.mode === 'push') { o.position.copy(p.p0); o.position.z -= (1 - e) * 0.6; } else if (p.mode === 'module') { o.position.copy(p.p0); o.position.z -= (1 - e) * 0.7; o.scale.setScalar(0.4 + 0.6 * e); } }
-      this.drawConduits(A); this.lastA = A; this.board.visible = A > 0;
-    }
-    const hov = ctx.hover?.kind === 'node' ? ctx.hover.id : null, sel = ctx.sel?.kind === 'node' ? ctx.sel.id : null;
+    const wave = A >= 1 ? 1e9 : A * (this.maxDist + 2);
+    const hov = ctx.hover?.kind === 'node' ? ctx.hover.id : null, insp = this.inspecting?.kind === 'node' ? this.inspecting.id : null;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 5.2), blink = Math.floor(t * 2.4) % 2 === 0;
     for (const nd of this.nodes.values()) {
-      nd.hov = lerp(nd.hov, hov === nd.id ? 1 : 0, 1 - Math.exp(-20 * dt)); nd.kick = Math.max(0, nd.kick - dt * 2.4); nd.pop = Math.max(0, nd.pop - dt * 2);
-      const st = nd.fx && nd.fx.stage < 3 ? 'ready' : nd.state, sunk = st === 'lock' || st === 'sealed';
-      nd.z = lerp(nd.z, sunk ? -0.16 : 0, 1 - Math.exp(-10 * dt));
-      let z = nd.z + nd.hov * 0.12 + (st === 'ready' && Math.floor(t * 1.6 + nd.p.x * 0.3) % 2 === 0 ? 0.025 : 0), sc = 1 + Math.sin(nd.kick * Math.PI) * 0.14 + Math.sin(nd.pop * Math.PI) * 0.1 + nd.hov * 0.05;
-      if (nd.fx) { // the buy sequence (seconds): press → signal → fill → lamp
-        const f = nd.fx; f.t += dt; const T = f.t;
-        if (T < 0.14) z -= Math.sin((T / 0.14) * Math.PI) * 0.12;
-        if (f.stage === 0 && T >= 0.04) { f.stage = 1; this.cue('clamp', nd); }
-        if (f.stage === 1 && T >= 0.34) { f.stage = 2; this.cue('fill', nd); }
-        if (T >= 0.34) this.setFill(nd, stepE((T - 0.34) / 0.4, 8));
-        if (f.stage === 2 && T >= 0.76) {
-          f.stage = 3; this.setFill(nd, 1); nd.kick = 1; nd.flash = 0.12; this.burstAt(nd); for (const ed of this.bays.get(nd.pk).edges) if (ed.to === nd) ed.lit = true; this.paintStrips(); this.cue('lit', nd);
-          for (const c of this.childPaths(nd)) this.sendPackets(c.pts, { col: '#f2c24a', n: 3, speed: 8, gap: 0.14, once: true, tag: 'kid:' + c.to.id });
-        }
-        if (T >= 1.05) nd.fx = null;
-      }
-      if (nd.unsealing) { // chapter-II shutters: bolts back out, the plate drops away
-        const u = nd.unsealing, T = (this.hatchT || 0) - u.d;
-        if (T > 0 && !u.cued) { u.cued = true; this.cue('bolt', nd); }
-        nd.shutter.children.forEach((c, i) => { if (i) c.position.z = clamp(T / 0.12) * 0.12; });
-        if (T > 0.14) { const v = clamp((T - 0.14) / 0.3); nd.shutter.position.set(0, -ease.in(v) * 1.2, v * 0.3); nd.shutter.rotation.x = -v * 1.1; }
-        if (T > 0.46 && !u.done) { u.done = true; nd.shutter.visible = false; nd.shutter.position.set(0, 0, 0); nd.shutter.rotation.set(0, 0, 0); nd.shutter.children.forEach((c, i) => { if (i) c.position.z = 0; }); nd.kick = 0.6; nd.sealed = false; nd.state = this.nodeState(nd); this.setFill(nd, nd.state === 'own' ? 1 : 0); }
-      }
-      nd.body.position.z = z; nd.body.scale.setScalar(sc); nd.flash = Math.max(0, nd.flash - dt);
-      // lamp: green = owned, amber blink = ready, slow red = short on materials / sealed, dark = locked
-      const blink = Math.floor(t * 2.6 + nd.p.x * 0.4) % 2 === 0, slow = Math.floor(t * 1.1 + nd.p.y * 0.3) % 2 === 0;
-      nd.lamp.material = st === 'own' ? M.lampG : st === 'ready' ? (blink ? M.lampA : M.lampAd) : st === 'poor' ? M.lampRd : st === 'sealed' ? (slow ? M.lampRd : M.lampOff) : M.lampOff;
-      nd.bezel.material = st === 'own' || (nd.fx && nd.fx.stage >= 3) ? M.bzOwn[nd.pk] : M.bz[st] || M.bz.poor;
-      nd.face.material = nd.flash > 0 ? M.faceFlash : st === 'own' ? M.faceOwn[nd.pk] : sunk ? M.faceLock : M.face;
-      if (nd.icon.isMesh) { nd.icon.material = sunk ? nd.iconSil : nd.iconOn; nd.icon.visible = !(nd.flash > 0.06); }
+      const on = nd.dist < wave; nd.shown = clamp(nd.shown + (on ? dt : -dt) * 4.5);
+      if (nd.seq) this.tickSeq(nd, dt);
+      if (nd.unsealing) this.tickUnseal(nd);
+      const st = nd.seq && nd.seq.stage < 2 ? 'ready' : nd.state;
+      nd.hov = lerp(nd.hov, hov === nd.id || insp === nd.id ? 1 : 0, 1 - Math.exp(-16 * dt));
+      nd.deny = Math.max(0, nd.deny - dt * 1.8); nd.pop = Math.max(0, nd.pop - dt * 2.2); nd.flash = Math.max(0, nd.flash - dt);
+      if (nd.unlockT) { nd.unlockT += dt; nd.cageK = 1 - clamp((nd.unlockT - 0.15) / 0.45); if (nd.unlockT > 0.6) nd.unlockT = 0; }
+      // frame + strip by state (amber pulses; deny flashes red; a charge landing flashes white)
+      const red = nd.deny > 0 && Math.floor(nd.deny * 10) % 2 === 0;
+      const key = nd.flash > 0 ? 'white' : red ? 'deny' : st === 'ready' ? (pulse > 0.5 ? 'readyHi' : 'ready') : st === 'own' ? (nd.hov > 0.5 ? 'ownHi' : 'own') : st;
+      if (nd.litKey !== key) { nd.litKey = key; nd.lit.material = M.st[key] || M.st.lock; }
+      // exhibit: look, lift, spin (lingers face-on), pop when it lands
+      const look = nd.hov > 0.5 ? 'hot' : st === 'lock' || st === 'sealed' ? 'dark' : st === 'poor' ? 'dim' : 'lit';
+      const ex = nd.ex; if (ex.m && ex.look !== look) { ex.look = look; ex.m.material = M.look[look]; }
+      const spd = st === 'lock' || st === 'sealed' ? 0.12 : 0.45 + nd.hov * 1.4;
+      nd.ph += dt * spd; const yaw = nd.ph - 0.42 * Math.sin(2 * nd.ph);
+      const shake = nd.deny > 0 ? Math.sin(nd.deny * 40) * 0.05 * nd.deny : 0;
+      const sc = ease(nd.shown) * (1 + Math.sin(nd.pop * Math.PI) * 0.3);
+      ex.spin.rotation.set(0, yaw, shake * 3); ex.g.position.set(ex.base.x + shake, ex.base.y + nd.hov * 0.05, ex.base.z + nd.hov * 0.08); ex.g.scale.setScalar(Math.max(1e-3, sc));
+      nd.cage.visible = nd.cageK > 0.01 && nd.shown > 0.5; nd.cage.scale.set(1, Math.max(0.01, nd.cageK), 1); nd.lock.visible = nd.cageK > 0.6;
     }
-    // highlight collars (hover: ink, keyboard selection: ink, refusal: red flashing)
-    const collar = (m, id) => { const nd = id && this.nodes.get(id); m.visible = !!nd && nd.g.visible; if (nd) m.position.set(nd.p.x, nd.p.y, Z_BOARD + 0.008); };
-    collar(this.hovC, hov); collar(this.selC, sel !== hov ? sel : null);
-    if (this.badT > 0) { this.badT -= dt; collar(this.badC, Math.floor(this.badT * 12) % 2 ? this.badId : null); } else this.badC.visible = false;
-    const sq = ctx.hover?.kind === 'hub' || ctx.hover?.kind === 'socket' ? ctx.hover : ctx.sel?.kind === 'socket' ? ctx.sel : null; this.sqC.visible = false;
-    if (sq?.kind === 'hub') { const r = this.bays.get(sq.pk); if (r) { this.sqC.visible = true; this.sqC.position.set(r.hub.x, r.hub.y, Z_BOARD + 0.008); this.sqC.scale.setScalar(0.92); this.sqC.rotation.z = 0; } }
-    if (sq?.kind === 'socket') { const p = this.socketLocal(sq.sk, sq.i, _c2); if (p) { this.sqC.visible = true; this.sqC.position.set(p.x, p.y - 0.02, Z_BOARD + DEPTH - 0.135); this.sqC.scale.set(0.68, 0.76, 1); this.sqC.rotation.z = 0; } // on the bank's deck }
-    // hubs: lamp = branch status
+    // hubs: lamp = branch status; drums turn their part slowly
     for (const rec of this.bays.values()) {
-      rec.hubLamp.material = rec.sealed ? (Math.floor(t * 1.1) % 2 ? M.lampR : M.lampRd) : rec.n && rec.own >= rec.n ? M.lampG : rec.ready ? (Math.floor(t * 2.6) % 2 ? M.lampA : M.lampAd) : rec.own ? M.lampGd : M.lampOff;
-      const hv = ctx.hover?.kind === 'hub' && ctx.hover.pk === rec.pk; rec.hg.scale.setScalar(lerp(rec.hg.scale.x, hv ? 1.08 : 1, 1 - Math.exp(-18 * dt)));
+      const key = rec.sealed ? (blink ? 'deny' : 'sealed') : rec.n && rec.own >= rec.n ? 'own' : rec.ready ? (blink ? 'readyHi' : 'ready') : rec.own ? 'own' : 'lock';
+      if (rec.lampKey !== key) { rec.lampKey = key; rec.lamp.material = M.st[key]; }
+      const hv = ctx.hover?.kind === 'hub' && ctx.hover.pk === rec.pk; rec.ex.ph += dt * (hv ? 1.6 : 0.35); rec.ex.spin.rotation.y = rec.ex.ph - 0.42 * Math.sin(2 * rec.ex.ph);
+      const s = rec.ex.g.scale.x; rec.ex.g.scale.setScalar(lerp(s, (hv ? 1.12 : 1) * (A >= 1 ? 1 : clamp(A * 3)), 1 - Math.exp(-14 * dt)));
     }
-    // sockets: covers pop off when a slot unlocks; lamps
-    for (const k of this.socks) {
-      if (k.wantOpen && k.lock > 0 && k.anim) { k.anim += dt; const u = clamp(k.anim / 0.6); k.cover.position.set(u * 0.3, -u * u * 1.6, 0.1 + u * 0.5); k.cover.rotation.set(-u * 1.2, 0, u * 0.6); if (u >= 1) { k.lock = 0; k.anim = 0; k.cover.visible = false; this.cue('unlock', k); } }
-      if (!k.wantOpen && k.lock === 0) { k.lock = 1; k.cover.visible = true; k.cover.position.set(0, 0, 0); k.cover.rotation.set(0, 0, 0); }
-      k.lamp.material = k.lock ? M.lampOff : k.id ? M.lampG : Math.floor(t * 1.4) % 2 ? M.lampA : M.lampAd;
-      k.cart.position.z = DEPTH + 0.08 + ((ctx.hover?.kind === 'socket' && ctx.hover.sk === k.kind && ctx.hover.i === k.i) ? 0.06 : 0);
-    }
+    this.tickSockets(dt, t, ctx);
     if (this.hatchState === 'opening') {
       this.hatchT = (this.hatchT || 0) + dt; if (!this.hatchCued) { this.hatchCued = true; this.cue('hatch', null); }
-      const done = (this.unsealList || []).every((q) => q.unsealing?.done);
-      if (done) { this.hatchState = 'open'; for (const q of this.unsealList || []) q.unsealing = null; this.unsealList = null; this.pendingHatch = false; this.cue('hatchDone', null); this.sync(true); }
+      if ((this.unsealList || []).every((q) => q.unsealing?.done)) { this.hatchState = 'open'; for (const q of this.unsealList || []) q.unsealing = null; this.unsealList = null; this.pendingHatch = false; this.cue('hatchDone', null); this.sync(true); }
     }
-    this.tickLeads(A); this.tickPackets(dt); this.fx.update(dt);
+    this.tickCores(t, wave); this.tickBeads(dt, t, wave); this.tickReader(dt, t); this.fx.update(dt);
   }
-  tickLeads(A) {
-    const m = this.m, N = this.leadN; if (!m) return; const k = clamp((A - 0.45) / 0.2);
-    BAYS.forEach((b, i) => {
-      const rec = this.bays.get(b.pk), h = rec?.hub, port = h && _a.set(h.x - h.nx * 0.3, h.y - h.ny * 0.3, Z_BOARD + 0.2), anc = port && this.rimLocal(port, _b); const ok = !!anc && k > 0;
-      for (let j = 0; j < N; j++) {
-        if (!ok) { this.leads.setMatrixAt(i * N + j, _m.makeScale(0, 0, 0)); continue; }
-        const P0 = this.bez(port, anc, (j / N) * k, _p), P1 = this.bez(port, anc, ((j + 1) / N) * k, V3()), L = P0.distanceTo(P1);
-        _q.setFromUnitVectors(_zAxis, P1.clone().sub(P0).normalize()); _m.compose(P0.clone().add(P1).multiplyScalar(0.5), _q, _s.set(0.045, 0.045, L + 0.02)); this.leads.setMatrixAt(i * N + j, _m);
-      }
-      if (ok && k >= 1) { _m.compose(anc, _q.identity(), _s.set(0.09, 0.07, 0.07)); this.clips.setMatrixAt(i, _m); } else this.clips.setMatrixAt(i, _m.makeScale(0, 0, 0));
-    });
-    this.leads.instanceMatrix.needsUpdate = this.clips.instanceMatrix.needsUpdate = true; if (this.leads.instanceColor) this.leads.instanceColor.needsUpdate = true;
-  }
-  bez(a, b, u, out) { const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 0.12, mz = Math.max(a.z, b.z) + 0.15, v = 1 - u; return out.set(v * v * a.x + 2 * v * u * mx + u * u * b.x, v * v * a.y + 2 * v * u * my + u * u * b.y, v * v * a.z + 2 * v * u * mz + u * u * b.z); }
-  rimLocal(port, out) { // where a radial electrode from this hub meets the membrane
-    const m = this.m; if (!m || !port) return null; const c = this.root.worldToLocal(_c2.copy(m.root?.getWorldPosition?.(_c2) || _c2.set(this.P.x, this.P.y, 0)));
-    const dx = port.x - c.x, dy = port.y - c.y, l = Math.hypot(dx, dy) || 1, r = (this.P?.R || 0.55) / (this.U || 1);
-    return out.set(c.x + (dx / l) * r * 0.92, c.y + (dy / l) * r * 0.92, c.z + r * 0.25);
-  }
-  tickPackets(dt) {
-    const PM = this.packetMesh; let i = 0;
-    for (const pk of this.packets) {
-      pk.t += dt; const span = pk.L / pk.speed, cyc = span + pk.gap * pk.n + pk.loop;
-      if (pk.once && pk.t > span + pk.gap * pk.n) { pk.dead = true; continue; }
-      const tt = pk.once ? pk.t : pk.t % cyc;
-      for (let k = 0; k < pk.n && i < 48; k++) {
-        const d = (tt - k * pk.gap) * pk.speed; if (d < 0 || d > pk.L) continue;
-        const sg = pk.segs.find((x) => d >= x.s && d <= x.s + x.l) || pk.segs[pk.segs.length - 1], u = sg.l ? (d - sg.s) / sg.l : 1;
-        _p.copy(sg.a).lerp(sg.b, u); _p.z += 0.09; _m.compose(_p, _q.identity(), _s.setScalar(k ? 0.08 : 0.12)); PM.setMatrixAt(i, _m); PM.setColorAt(i, _c.copy(pk.col).multiplyScalar(k ? 0.85 : 1.15)); i++;
-      }
+  tickSeq(nd, dt) {
+    const q = nd.seq; q.t += dt; const L = q.path.len, T1 = 0.32, T2 = T1 + clamp(L / 11, 0.35, 1.2);
+    if (q.stage === 0 && q.t >= T1) { q.stage = 1; this.charges.push({ path: q.path, t: 0, T: T2 - T1, col: SC.readyHi }); this.cue('charge', nd); }
+    if (q.stage === 1 && q.t >= T2) {
+      q.stage = 2; this.pending.delete(nd.id); nd.flash = 0.1; nd.pop = 1; nd.cageK = 0;
+      this.fx.burst(V3(nd.p.x, nd.p.y, Z_FACE + 0.2), 30, ['#ffffff', nd.bay.col, SC.own, SC.readyHi], { speed: 3.6, life: 0.55, size: 0.07, grav: -5, up: 1.2 });
+      this.fx.burst(V3(nd.p.x, nd.p.y - 0.3, Z_FACE + 0.1), 10, ['#ffffff', '#dfe5e3'], { speed: 0.8, life: 0.9, size: 0.09, grav: 1.2, up: 0.8, dir: Math.PI / 2, spread: 1.2, drag: 2 });
+      this.sync(); this.cue('lit', nd);
+      for (const Lk of this.links) if (Lk.from === nd) this.charges.push({ path: polyline([V3(nd.p.x, nd.p.y, Z_PIPE), ...Lk.pts]), t: -0.05, T: 0.45, col: Lk.to.state === 'ready' ? SC.readyHi : SC.ownHi, ping: true });
     }
-    this.packets = this.packets.filter((p) => !p.dead);
-    for (let j = i; j < (this.lastPk || 48); j++) PM.setMatrixAt(j, _m.makeScale(0, 0, 0)); this.lastPk = i;
-    PM.instanceMatrix.needsUpdate = true; if (PM.instanceColor) PM.instanceColor.needsUpdate = true;
+    if (q.t > T2 + 0.6) nd.seq = null;
   }
-  burstAt(nd) {
-    const p = V3(nd.p.x, nd.p.y, Z_FACE + 0.1);
-    this.fx.burst(p, 28, ['#ffffff', nd.bay.col, '#f2c24a'], { speed: 3.4, life: 0.5, size: 0.07, grav: -5, up: 1.2 });
-    this.fx.burst(V3(nd.p.x, nd.p.y + APO, Z_FACE), 8, ['#ffffff', '#dfe5e3'], { speed: 0.7, life: 0.8, size: 0.09, grav: 1, up: 0.8, dir: Math.PI / 2, spread: 1.2, drag: 2 });
+  tickUnseal(nd) {
+    const u = nd.unsealing, T = (this.hatchT || 0) - u.d;
+    if (T > 0 && !u.cued) { u.cued = true; this.cue('bolt', nd); }
+    if (T > 0.12) { const v = clamp((T - 0.12) / 0.32); nd.strap.position.set(0, 0.33 - v * v * 1.2, 0.06 + v * 0.3); nd.strap.rotation.z = v * 0.8; }
+    if (T > 0.46 && !u.done) { u.done = true; nd.strap.visible = false; nd.strap.position.set(0, 0.33, 0.06); nd.strap.rotation.set(0, 0, 0); nd.sealed = false; nd.state = this.nodeState(nd); nd.pop = 0.6; if (nd.state !== 'lock') nd.unlockT = 0.0001; }
   }
-  refuse(id) { this.badId = id; this.badT = 0.5; const nd = this.nodes.get(id); if (nd) nd.kick = 0.35; }
+  tickSockets(dt, t, ctx) {
+    const M = this.M, blink = Math.floor(t * 1.6) % 2 === 0, insp = this.inspecting?.kind === 'socket' ? this.inspecting : null;
+    for (const k of this.socks) {
+      if (k.wantOpen && k.lock > 0 && k.anim) { k.anim += dt; const u = clamp(k.anim / 0.6); k.cover.position.set(k.x + u * 0.3, k.y - u * u * 1.6, Z_BOARD + 0.62 + u * 0.5); k.cover.rotation.set(-u * 1.2, 0, u * 0.6); if (u >= 1) { k.lock = 0; k.anim = 0; k.cover.visible = false; this.cue('unlock', k); } }
+      if (!k.wantOpen && k.lock === 0) { k.lock = 1; k.cover.visible = true; k.cover.position.set(k.x, k.y, Z_BOARD + 0.62); k.cover.rotation.set(0, 0, 0); }
+      const hv = (ctx.hover?.kind === 'socket' && ctx.hover.sk === k.kind && ctx.hover.i === k.i) || (insp && insp.sk === k.kind && insp.i === k.i);
+      k.hov = lerp(k.hov, hv ? 1 : 0, 1 - Math.exp(-16 * dt));
+      const key = k.pop < 0 && Math.floor(-k.pop * 10) % 2 === 0 ? 'deny' : k.lock ? 'lock' : k.exId ? (k.kind === 'active' ? 'ready' : 'own') : blink ? 'readyHi' : 'poor';
+      if (k.litKey !== key) { k.litKey = key; k.lit.material = M.st[key]; }
+      if (k.pop < 0) k.pop = Math.min(0, k.pop + dt); else k.pop = Math.max(0, k.pop - dt * 2.2);
+      if (k.ex) { k.ph += dt * (0.45 + k.hov * 1.4); k.ex.spin.rotation.y = k.ph - 0.42 * Math.sin(2 * k.ph); k.ex.g.scale.setScalar(1 + Math.sin(Math.max(0, k.pop) * Math.PI) * 0.3); k.ex.g.position.z = k.ex.base.z + k.hov * 0.08; const lk = k.hov > 0.5 ? 'hot' : 'lit'; if (k.ex.m && k.ex.look !== lk) { k.ex.look = lk; k.ex.m.material = M.look[lk]; } }
+    }
+  }
+  tickCores(t, wave) {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 5.2), cols = (this._cc ||= [CORE.dead, CORE.fed, SC.ready, CORE.own, CORE.bus].map((h) => new THREE.Color(h))), bus = cols[4];
+    cols[2].set(SC.ready).lerp(_c.set(SC.readyHi), pulse);
+    for (let i = 0; i < this.segs.length; i++) {
+      const sg = this.segs[i], L = sg.L; let c;
+      if (L.kind) c = bus; else { const d = L.to.dist; c = d < wave ? cols[L.lit] : cols[0]; }
+      this.core.setColorAt(i, c);
+    }
+    this.core.instanceColor.needsUpdate = true;
+  }
+  tickBeads(dt, t, wave) {
+    const B = this.beads; let i = 0; const N = this.beadN;
+    const put = (p, col, sz) => { if (i >= N) return; _m.compose(_p.set(p.x, p.y, Z_PIPE + 0.075), _q.identity(), _s.set(sz, sz, 0.03)); B.setMatrixAt(i, _m); B.setColorAt(i, _c.set(col)); i++; };
+    const flow = (pts, len, gap, speed, col, sz, ph = 0) => { if (len < 1e-3) return; const off = ((t * speed + ph) % gap + gap) % gap; for (let d = off; d < len; d += gap) put(at(pts, len, d, _a), col, sz); };
+    // the spine always carries power
+    for (const L of this.bus) if (L.kind !== 'drop' || this.bays.get(L.rec?.pk)?.own) flow(L.pts, L.len, 0.7, 1.1, '#e9fff1', 0.05);
+    for (const L of this.links) {
+      if (L.to.dist > wave) continue;
+      if (L.lit === 3) flow(L.pts, L.len, 0.55, 0.7, '#d9ffe5', 0.05, L.ph);
+      else if (L.lit === 2) flow(L.pts, L.len, 0.42, 1.3, '#fff1c4', 0.055, L.ph);
+    }
+    for (const c of this.charges) { c.t += dt; if (c.t < 0) continue; const u = clamp(c.t / c.T), d = ease(u) * c.path.len; for (let k = 0; k < 6; k++) { const dd = d - k * 0.09; if (dd < 0 || dd > c.path.len) continue; put(at(c.path.pts, c.path.len, dd, _a), k ? c.col : '#ffffff', k ? 0.09 - k * 0.008 : 0.13); } if (u >= 1 && !c.done) { c.done = true; if (c.ping) this.cue('ping', null); } }
+    this.charges = this.charges.filter((c) => c.t < c.T + 0.05);
+    for (let j = i; j < (this.lastBead || N); j++) B.setMatrixAt(j, _m.makeScale(0, 0, 0)); this.lastBead = i;
+    B.instanceMatrix.needsUpdate = true; if (B.instanceColor) B.instanceColor.needsUpdate = true;
+  }
+  tickReader(dt, t) {
+    // drives like a plotter: a speed-limited critically damped chase, x on the rails, y on the beam
+    const r = this.rd, g = this.rdGoal, w = 7;
+    for (const [p, v, goal, vmax] of [['x', 'vx', g.x, 16], ['y', 'vy', g.y, 12]]) { const a = (goal - r[p]) * w * w - r[v] * 2 * w; r[v] = clamp(r[v] + a * dt, -vmax, vmax); r[p] += r[v] * dt; }
+    const moving = Math.abs(r.vx) + Math.abs(r.vy) > 0.4;
+    if (moving && !this.wasMoving) this.cue('drive', null); if (!moving && this.wasMoving && this.inspecting) this.cue('dock', null); this.wasMoving = moving;
+    this.gantry.position.x = r.x; this.head.position.y = r.y + Math.sin(t * 1.3) * 0.004; this.head.rotation.z = clamp(-r.vx * 0.004, -0.03, 0.03);
+    // the lever (angle from upright, leaning out to the right): a pull throws it down, a spring brings it back
+    if (this.leverKick) { this.leverPull += dt; this.leverT = this.leverPull < 0.16 ? 1.9 : 0.35; if (this.leverPull > 0.5) this.leverKick = 0; }
+    else this.leverT = 0.35 + (this.leverReady ? Math.sin(t * 6) * 0.05 : 0);
+    this.leverV += ((this.leverT - this.leverA) * 260 - this.leverV * 18) * dt; this.leverA += this.leverV * dt; this.lever.rotation.z = -this.leverA;
+    const lk = this.leverReady ? (Math.floor(t * 3) % 2 ? '#ec5a3e' : '#d8463a') : '#9a5a52'; if (this.gripKey !== lk) { this.gripKey = lk; this.gripM.color.set(lk); }
+    const lampKey = this.inspecting ? (this.roInfo?.tone || 'lock') : 'lock'; const lc = SC[lampKey === 'ready' ? (Math.floor(t * 2.4) % 2 ? 'readyHi' : 'ready') : lampKey] || SC.lock; if (this.lampC !== lc) { this.lampC = lc; this.lampM.color.set(lc); }
+  }
   pfxScale(h, fov) { this.pfxH = h; this.pfxFov = fov; if (this.fx) this.fx.mat.uniforms.uScale.value = (h / (2 * Math.tan((fov * Math.PI) / 360))) * (this.U || 1); }
 }
-// conduit routes: straight runs with 45-degree chamfers (pipe-fitter style)
-function routeH(a, b) { if (Math.abs(a.y - b.y) < 1e-3) return [a, b]; const dx = b.x - a.x, s = Math.sign(dx) || 1, dy = Math.abs(b.y - a.y), h = Math.max(0.02, Math.min(dy / 2, Math.abs(dx) / 2 - 0.04)), mx = (a.x + b.x) / 2; return [a, { x: mx - s * h, y: a.y }, { x: mx + s * h, y: b.y }, b]; }
-function routeV(a, b) { if (Math.abs(a.x - b.x) < 1e-3) return [a, b]; const dy = b.y - a.y, s = Math.sign(dy) || 1, dx = Math.abs(b.x - a.x), h = Math.max(0.02, Math.min(dx / 2, Math.abs(dy) / 2 - 0.04)), my = (a.y + b.y) / 2; return [a, { x: a.x, y: my - s * h }, { x: b.x, y: my + s * h }, b]; }
+// polyline helpers
+function polyline(pts) { let len = 0; for (let i = 0; i < pts.length - 1; i++) len += pts[i].distanceTo(pts[i + 1]); return { pts, len }; }
+function at(pts, len, d, out) { let acc = 0; for (let i = 0; i < pts.length - 1; i++) { const l = pts[i].distanceTo(pts[i + 1]); if (d <= acc + l || i === pts.length - 2) { const u = l ? clamp((d - acc) / l) : 0; return out.copy(pts[i]).lerp(pts[i + 1], u); } acc += l; } return out.copy(pts[pts.length - 1]); }
+function wrap(s, maxW, font) { const t = cvs(2, 2).getContext('2d'); t.font = font; const out = []; let line = ''; for (const w of String(s).split(/\s+/)) { const tryL = line ? line + ' ' + w : w; if (t.measureText(tryL).width > maxW && line) { out.push(line); line = w; } else line = tryL; } if (line) out.push(line); return out; }
+export { onFonts };
 if (typeof window !== 'undefined') window.__GeneRig = GeneRig;

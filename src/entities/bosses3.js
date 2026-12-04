@@ -109,8 +109,8 @@ export class Boss3 extends Entity {
     g.dropGlucose(this.x, this.y, this.def.glucose); g.removeEntity(this);
   }
   sync() { this.obj.position.set(this.x, this.y, -0.2); }
-  onRemove() { this.cancelAct(); }
-  dispose() { this.cancelAct(); this.obj.parent?.remove(this.obj); }
+  onRemove() { this.cancelAct(); this.K.dispose?.(this); }
+  dispose() { this.cancelAct(); this.K.dispose?.(this); this.obj.parent?.remove(this.obj); }
 }
 // -------- helper entities --------
 // RBC rosette shield (Merosoma) / feeder vessel (Malignus): targets that block or heal
@@ -142,8 +142,8 @@ const KINDS = {
     gore: 0xf0e4c8,
     build(b) {
       const R = b.r, g = new THREE.Group(); b.root.add(g); b.body = g;
-      const env = new THREE.Mesh(new THREE.IcosahedronGeometry(R * 0.92, 1), std(0xf0e6cc, { opacity: 0.62 })); g.add(env); b.env = env;
-      const cap = new THREE.Mesh(new THREE.ConeGeometry(R * 0.38, R * 1.1, 7, 1, true), std(0xd89838)); cap.rotation.z = -0.5; cap.position.z = -0.2; g.add(cap); b.capsid = cap;
+      const env = new THREE.Mesh(new THREE.IcosahedronGeometry(R * 0.92, 1), std(0xf0e6cc, { opacity: 0.46 })); g.add(env); b.env = env;
+      const cap = new THREE.Mesh(new THREE.ConeGeometry(R * 0.42, R * 1.25, 7, 1), std(0xd8902c)); cap.rotation.z = -0.5; cap.position.set(-R * 0.1, -R * 0.1, -0.1); g.add(cap); b.capsid = cap;
       for (const s of [-1, 1]) { const rna = new THREE.Mesh(new THREE.TorusKnotGeometry(R * 0.12, R * 0.025, 24, 4, 2, 3), std(0xe84a3a)); rna.position.set(s * 0.15, 0, -0.1); g.add(rna); }
       const stalk = new THREE.CylinderGeometry(0.07, 0.09, R * 0.2, 4), knob = new THREE.IcosahedronGeometry(0.16, 0);
       fibo(20, (n) => { const s = new THREE.Mesh(stalk, std(0xb8c0a8)); s.position.copy(n).multiplyScalar(R * 0.98); s.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n); g.add(s); for (let k = 0; k < 3; k++) { const kn = new THREE.Mesh(knob, std(0x8ab0a0)); const off = new THREE.Vector3(Math.cos(k * 2.1), 0, Math.sin(k * 2.1)).multiplyScalar(0.1).applyQuaternion(s.quaternion); kn.position.copy(n).multiplyScalar(R * 1.1).add(off); g.add(kn); } });
@@ -173,8 +173,8 @@ const KINDS = {
       },
       *hijack(b) { // real: HIV infects CD4 T-helpers — your squad turns on you
         b.roar(1.2); b.bark('Your little soldiers? MINE now.'); b.game.hud?.radio('Sgt. Cee-Dee Four', 'Squad, NO! Hold the line... something\'s in my head...', 4);
-        const W = b.game.room.W, H = b.game.room.H; for (const [x, y] of [[3, H * 0.75], [W - 3, H * 0.3]]) { b.circ(x, y, 1.4, 0.8, 0x9ad8ff); }
-        yield 0.85; for (const [x, y] of [[3, H * 0.75], [W - 3, H * 0.3]]) { const e = b.game.spawnEnemy('tcell_x', x, y, { sight: 30, hpMul: 0.7 }); e.aggro = true; b.minions.push(e); particles.burst('ring', x, y, 1, { life: 0.4, size: 0.5, size1: 3, color: 0xd8f0ff }); }
+        const P = b.game.player, pts = [[P.x - 7, P.y + 3], [P.x + 7, P.y - 2]].map(([x, y]) => b.game.shadeSpot({ x, y })); for (const [x, y] of pts) { b.circ(x, y, 1.4, 0.8, 0x9ad8ff); }
+        yield 0.85; for (const [x, y] of pts) { const e = b.game.spawnEnemy('tcell_x', x, y, { sight: 30, hpMul: 0.7 }); e.aggro = true; b.minions.push(e); particles.burst('ring', x, y, 1, { life: 0.4, size: 0.5, size1: 3, color: 0xd8f0ff }); }
         yield 0.6;
       },
       *drift(b) { // antigenic drift: re-coats its envelope, bullets slide off for a while — punch it
@@ -231,7 +231,7 @@ const KINDS = {
         let hit = false; for (let t = 0; t < 0.7; t += b.dt || 0.016) { b.vx = Math.cos(a) * 20; b.vy = Math.sin(a) * 20; b.body.rotation.z -= (b.dt || 0.016) * 14 * Math.sign(Math.cos(a) || 1); if (!hit) hit = b.hitP((P) => Math.hypot(P.x - b.x, P.y - b.y) < b.r + P.r, { masks: 2, heavy: true, knock: 16 }); if (b.onWall && t > 0.1) { engine.shake(0.5); b.game.sfx('boss_slam', { pitch: 1.2 }); b.stunT = 0.9; break; } yield 0; }
         b.vx *= 0.2; b.vy *= 0.2; yield 0.3;
       },
-      *abscess(b) { b.roar(1); b.bark('Pus, my pretties! PUS!'); const pts = [[b.x - b.r - 1.5, b.y + 1], [b.x + b.r + 1.5, b.y - 1]]; for (const [x, y] of pts) b.circ(x, y, 1.2, 0.7, 0xf0d070); yield 0.7; for (const [x, y] of pts) { const e = b.game.spawnEnemy('staph', x, y, { sight: 30 }); e.aggro = true; b.minions.push(e); particles.burst('splat', x, y, 12, { speed: [2, 6], life: 0.5, size: 0.4, color: 0xf0e090 }); } yield 0.4; },
+      *abscess(b) { b.roar(1); b.bark('Pus, my pretties! PUS!'); const pts = [[b.x - b.r - 1.5, b.y + 1], [b.x + b.r + 1.5, b.y - 1]].map(([x, y]) => b.game.shadeSpot({ x, y })); for (const [x, y] of pts) b.circ(x, y, 1.2, 0.7, 0xf0d070); yield 0.7; for (const [x, y] of pts) { const e = b.game.spawnEnemy('staph', x, y, { sight: 30 }); e.aggro = true; b.minions.push(e); particles.burst('splat', x, y, 12, { speed: [2, 6], life: 0.5, size: 0.4, color: 0xf0e090 }); } yield 0.4; },
     },
     tick(b, dt) { b.shieldT = Math.max(0, (b.shieldT || 0) - dt); const P = b.game.player; if (P) b.shieldA = (b.shieldA ?? 0) + angDiff(b.shieldA ?? 0, Math.atan2(P.y - b.y, P.x - b.x)) * Math.min(1, dt * 2.2); b.shield.rotation.z = b.shieldA ?? 0; b.shield.material.opacity = damp(b.shield.material.opacity, b.shieldT > 0 ? 0.55 + Math.sin(b.t * 12) * 0.1 : 0, 8, dt); },
     guard(b, h, src) { // Protein A binds antibodies backwards: bullets from the shielded side bounce back at you
@@ -321,6 +321,7 @@ const KINDS = {
     phase(b, n) { if (n === 2) { b.game.bpm = 118; b.bark('Feel that? TACHYCARDIA!'); } else { b.game.bpm = 140; b.bark('I will clog this valve FOREVER!'); } },
     cancel(b) { for (const L of b.leaf || []) L.k = 0; },
     defeat(b) { b.game.bpm = 84; for (const L of b.leaf) L.k = 0; },
+    dispose(b) { for (const L of b.leaf || []) L.g.parent?.remove(L.g); },
   },
   // ------------------------------ MALIGNUS (metastatic tumour) ------------------------------
   boss_malignus: {
@@ -328,15 +329,15 @@ const KINDS = {
     build(b) {
       const R = b.r, g = new THREE.Group(); b.root.add(g); b.body = g;
       const m = part('cancer', 'cancer', () => new THREE.Mesh(new THREE.IcosahedronGeometry(4, 1), new THREE.MeshStandardMaterial({ color: 0x3a1420 }))); m.scale.setScalar(R / 4); g.add(m);
-      m.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { emissive: 0xa02028, emissiveIntensity: 0.9, wobble: 0.06, sheen: 0x8a4050 }); c.material.flatShading = true; b.us.push(c.material.userData.u); } });
-      b.tendrils = []; for (let i = 1; i <= 6; i++) { const t = partInPlace('cancer', 'tendril_' + i); if (t) { t.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { emissive: 0xa02028, emissiveIntensity: 0.7, wobble: 0.08 }); b.us.push(c.material.userData.u); } }); t.position.multiplyScalar(R / 4); t.scale.setScalar(R / 4); g.add(t); b.tendrils.push(t); } }
+      m.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { emissive: 0x701820, emissiveIntensity: 0.35, wobble: 0.06, sheen: 0x8a4a50 }); c.material.flatShading = true; b.us.push(c.material.userData.u); } });
+      b.tendrils = []; for (let i = 1; i <= 6; i++) { const t = partInPlace('cancer', 'tendril_' + i); if (t) { t.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { emissive: 0x701820, emissiveIntensity: 0.3, wobble: 0.08 }); b.us.push(c.material.userData.u); } }); t.position.multiplyScalar(R / 4); t.scale.setScalar(R / 4); g.add(t); b.tendrils.push(t); } }
       for (const u of b.us) { u.uTintC.value.set(0x3a1018); u.uTintA.value = 0.25; }
       b.addFace(R * 1.5, { ink: '#000000', eyeSize: 1.4 }, [0, 0, R * 0.8]);
       g.add(gear('b3:mal:crown', (M) => enemyHat('peaked', M, { color: 0x18121a, band: 0xd8b040, emblem: 'skull' }), R * 0.85, [0, R * 0.22, 0]));
       g.add(gear('b3:ep', (M) => epaulettes(M, { el: 0.4, az: 1.2 }), R * 1.05)); g.add(gear('b3:medals5', (M) => medals(M, { n: 5, az: 0.7, el: -0.2 }), R * 0.95));
       // "don't eat me" cloak (PD-L1): a shimmering bubble only a phase dash can rip
       const ck = new THREE.Mesh(new THREE.IcosahedronGeometry(R * 1.35, 2), std(0xe8e0f0, { opacity: 0.0 })); ck.material.depthWrite = false; b.obj.add(ck); b.cloak = ck;
-      b.light = new THREE.PointLight(0xff5040, 14, 14, 2); b.light.position.set(0, 0, 3); b.obj.add(b.light);
+      b.light = new THREE.PointLight(0xffb090, 6, 12, 2); b.light.position.set(0, 0, 3); b.obj.add(b.light);
     },
     pick(b) { const L = [['tendrils', 3], ['crabs', b.alive_minions().filter((m) => m.type === 'crab').length < 2 ? 1.4 : 0.01], ['vessels', b.vessels?.some((v) => v.alive) ? 0.01 : 1.6]]; if (b.phase >= 2) L.push(['cloak', b.cloakOn ? 0.01 : 1.8], ['gaze', 1.6]); if (b.phase >= 3) L.push(['metastasis', 2]); return L; },
     idle(b, dt) { const P = b.game.player, hx = clamp(b.home[0] + Math.sin(b.t * 0.3) * 6, b.r + 2, b.game.room.W - b.r - 2), hy = clamp(b.home[1] + (P.y - b.home[1]) * 0.3, b.r + 1, b.game.room.H - b.r - 1); b.vx += (hx - b.x) * dt * 0.8; b.vy += (hy - b.y) * dt * 0.8; },
@@ -355,7 +356,7 @@ const KINDS = {
         const anchors = [[1, H * 0.8], [W - 1, H * 0.2], [W * 0.5, 0.8]].slice(0, b.phase >= 2 ? 3 : 2); for (const [x, y] of anchors) b.lane(x, y, Math.atan2(b.y - y, b.x - x), Math.hypot(b.x - x, b.y - y), 1, 0.8, 0xffa060); yield 0.8;
         b.vessels = anchors.map(([x, y]) => { const v = b.game.add(new Vessel(b.game, b, x, y)); b.minions.push(v); return v; }); yield 0.4;
       },
-      *crabs(b) { b.roar(1.2); const pts = [[b.x - b.r - 2, b.y], [b.x + b.r + 2, b.y]]; for (const [x, y] of pts) b.circ(x, y, 1.3, 0.8, 0xff5050); yield 0.8; for (const [x, y] of pts) { const e = b.game.spawnEnemy('crab', x, y, { sight: 30, hpMul: 0.8 }); e.aggro = true; b.minions.push(e); } yield 0.3; },
+      *crabs(b) { b.roar(1.2); const pts = [[b.x - b.r - 2, b.y], [b.x + b.r + 2, b.y]].map(([x, y]) => b.game.shadeSpot({ x, y })); for (const [x, y] of pts) b.circ(x, y, 1.3, 0.8, 0xff5050); yield 0.8; for (const [x, y] of pts) { const e = b.game.spawnEnemy('crab', x, y, { sight: 30, hpMul: 0.8 }); e.aggro = true; b.minions.push(e); } yield 0.3; },
       *cloak(b) { b.cloakOn = true; b.game.floatText(b.x, b.y + b.r + 1.4, '"DON\'T EAT ME" SIGNAL! Phase-dash THROUGH it!', '#e8e0f0', { big: true }); b.game.sfx('shield_up', { pitch: 0.5 }); yield 0.6; },
       *gaze(b) { // a sweeping stare beam: marked arc, then the sweep
         const a0 = b.aimP() - 1.1, a1 = a0 + 2.2; b.arc(b.x, b.y, b.r, b.r + 16, a0, a1, 0.9, 0xff4040); b.face.set('evil'); b.game.sfx('charge_release', { pitch: 0.4 }); yield 0.9;
@@ -370,7 +371,7 @@ const KINDS = {
       const P = b.game.player; b.cloak.material.opacity = damp(b.cloak.material.opacity, b.cloakOn ? 0.32 + Math.sin(b.t * 6) * 0.06 : 0, 6, dt); b.invuln = !!b.cloakOn;
       if (b.cloakOn && P?.phasing && Math.hypot(P.x - b.x, P.y - b.y) < b.r * 1.35 + P.r) { b.cloakOn = false; b.game.sfx('membrane_tear', { pitch: 0.6 }); b.game.sfx('shield_break'); engine.freeze(0.12); engine.shake(0.5); b.stunT = 1.4; b.game.floatText(b.x, b.y + b.r + 1, 'CLOAK RIPPED!', '#ffffff', { big: true }); particles.burst('shard', b.x, b.y, 24, { speed: [4, 10], life: 0.7, size: 0.4, color: 0xe8e0f0, spin: true }); }
       b.noContact = !!(P?.phasing);
-      if (b.light) b.light.intensity = 10 + Math.sin(b.t * 4) * 4;
+      if (b.light) b.light.intensity = 5 + Math.sin(b.t * 4) * 1.5;
     },
     guard(b, h) { if (b.cloakOn) { if (h.type === 'punch') b.game.floatText(b.x, b.y + b.r, 'It won\'t let you touch it! PHASE-DASH through!', '#e8e0f0'); return false; } },
     anim(b, dt) { b.tendrils.forEach((t, i) => { t.rotation.z = Math.sin(b.t * 1.5 + i) * 0.3; t.rotation.x = Math.cos(b.t * 1.1 + i) * 0.2; }); },

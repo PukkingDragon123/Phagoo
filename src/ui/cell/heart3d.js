@@ -11,39 +11,32 @@ const ph = (x, y, z, s) => {
   const v = Math.sin(Math.round(x * 97) * 12.9898 + Math.round(y * 97) * 78.233 + Math.round(z * 97) * 37.719 + s) * 43758.5453;
   return v - Math.floor(v);
 };
+/** PHAGOO: the mitochondrion (unit sphere -> a kidney-bent bean, a slight ripple of folds under the outer membrane) */
+function mitoShape(x, y, z) {
+  return new THREE.Vector3(x * 12.2, y * 9.4 - x * x * 1.7 + 0.6, z * 7.8);
+}
 function muscleGeo() {
-  const g = new THREE.IcosahedronGeometry(1, 2);
+  const g = new THREE.IcosahedronGeometry(1, 3);
   const P = g.getAttribute("position");
   for (let i = 0; i < P.count; i++) {
     const x = P.getX(i), y = P.getY(i), z = P.getZ(i);
-    const down = Math.max(0, -y);
-    const taper = 1 - down * 0.52;
-    const bump = (cx, cy, cz, r, k2) => {
-      const d = Math.hypot(x - cx, y - cy, z - cz);
-      return d < r ? (1 - d / r) ** 2 * k2 : 0;
-    };
-    const b = bump(-0.72, 0.5, 0.15, 0.85, 0.32) + bump(0.62, 0.62, -0.35, 0.7, 0.22) + bump(0.35, -0.2, 0.6, 0.8, 0.08);
-    const j = (ph(x, y, z, 3) - 0.5) * 0.05;
-    const k = 1 + b + j;
-    P.setXYZ(i, x * taper * 11.2 * k + down * 4.6, y * 13 * k - down * 1.2, z * (0.86 + 0.14 * taper) * 8.6 * k);
+    const k = 1 + Math.sin(x * 11 + y * 2) * 0.025 + (ph(x, y, z, 3) - 0.5) * 0.04;
+    const v = mitoShape(x * k, y * k, z * k);
+    P.setXYZ(i, v.x, v.y, v.z);
   }
   return g;
 }
+/** colour: coral outer membrane, and on the front the cristae (inner folds) as deep ridges with lit crests */
 function muscleCol(x, y, z) {
   const n = hash(Math.round(x * 2), Math.round(y * 2), Math.round(z * 2));
-  let c = n > 0.7 ? 11019820 : n < 0.25 ? 8001052 : 9576490;
+  let c = n > 0.72 ? 0xffa27a : n < 0.22 ? 0xe0704c : 0xf88a62;
   const ly = y - HY;
-  if (ly > 6) c = mix(c, 6167086, clamp((ly - 6) / 5, 0, 0.8));
-  const t = clamp((HY + 9 - y) / 22, 0, 1);
-  const gx = 0.8 + t * 6.2 - Math.sin(t * 3) * 1.2;
-  const d = Math.abs(x - gx);
-  if (z > 1 && t > 0 && t < 1) {
-    if (d < 0.7) c = 11548728;
-    else if (d < 2) c = mix(13806692, c, d / 2 * 0.4);
+  if (z > 2.2) {
+    const f = Math.sin(x * 0.78 + Math.sin(ly * 0.55) * 1.4);
+    const inner = (x / 10.5) ** 2 + ((ly - 0.4 + x * x * 0.012) / 7.2) ** 2 < 1;
+    if (inner) c = f > 0.55 ? 0xb03c2a : f > 0.25 ? 0xd85a3a : f < -0.7 ? 0xffc8a0 : 0xf27a52;
   }
-  const d2 = Math.abs(y - (HY + 2 - (x - 2) * 0.55));
-  if (z > 2 && x > 2 && x < 10 && d2 < 0.55) c = 12074044;
-  if (ly > 9) c = mix(c, 13676656, clamp((ly - 9) / 3, 0, 0.75));
+  if (ly < -6) c = mix(c, 0xc04a34, clamp((-6 - ly) / 4, 0, 0.5));
   return c;
 }
 class Heart3D {
@@ -65,7 +58,7 @@ class Heart3D {
     this.needle.position.set(gx, gy - 0.4, gz + 0.95);
     this.needle.add(solidMesh(st, new Mold().add(fbox(0.45, 2.8, 0.2, 0.1), M(0, 1.4, 0), 13113368, PLASTIC).add(fcyl(0.55, 0.3, 6, 0.55, 0.2), M(0, 0, 0.1, R90), 1710618, STEEL)));
     r.add(this.needle);
-    this.fluidMat = st.surf("liquid", { alpha: 0.95, color: 11543082, deep: 3802120, depthWrite: true, glint: 0.4, thick: 0.06 });
+    this.fluidMat = st.surf("liquid", { alpha: 0.95, color: 0xffd040, deep: 0x9a5a08, depthWrite: true, glint: 0.4, thick: 0.06 });
     this.fluid = new THREE.Mesh(new Mold().add(fcyl(1.55, 1, 8, 1.55, 0), M(0, 0.5, 0), 16777215, PLASTIC).build(), this.fluidMat);
     this.fluid.position.set(TX, T0, 0);
     this.fluid.renderOrder = 1;
@@ -77,7 +70,7 @@ class Heart3D {
     this.muscleMat = st.surf("rubber", { color: 16777215 });
     const mus = new THREE.Mesh(new Mold().add(muscleGeo(), M(0, 0, 0, 0, 0, -0.18), (x, y, z) => muscleCol(x, y + HY, z), RUBBER).build(), this.muscleMat);
     B.add(mus);
-    const mech = new Mold().add(fring(1, 0.07, 12, 4), new THREE.Matrix4().compose(new THREE.Vector3(1.2, 1.5, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(R90, 0, -0.18)), new THREE.Vector3(10.6, 10.6, 8)), (_x, _y, _z, _nx, ny) => ny > 0.3 ? 15779936 : 11041322, BRASS).add(fring(1, 0.09, 12, 4), new THREE.Matrix4().compose(new THREE.Vector3(3.2, -5.5, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(R90, 0, -0.28)), new THREE.Vector3(7.8, 7.8, 6.4)), (_x, _y, _z, _nx, ny) => ny > 0.3 ? 15779936 : 11041322, BRASS);
+    const mech = new Mold().add(fring(1, 0.07, 12, 4), new THREE.Matrix4().compose(new THREE.Vector3(1.2, 1.5, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(R90, 0, -0.18)), new THREE.Vector3(12.9, 12.9, 8.6)), (_x, _y, _z, _nx, ny) => ny > 0.3 ? 15779936 : 11041322, BRASS).add(fring(1, 0.09, 12, 4), new THREE.Matrix4().compose(new THREE.Vector3(3.2, -5.5, 0), new THREE.Quaternion().setFromEuler(new THREE.Euler(R90, 0, -0.28)), new THREE.Vector3(9.6, 9.6, 7.2)), (_x, _y, _z, _nx, ny) => ny > 0.3 ? 15779936 : 11041322, BRASS);
     for (const [bx, by, bz] of [[1, 1.5, 8.2], [3.6, -5.6, 6.5]]) mech.add(fbox(2.2, 1.6, 1.4, 0.3), M(bx, by, bz), 9080984, STEEL).add(fcyl(0.45, 1, 6, 0.5, 0.3), M(bx, by, bz + 0.9, R90), 14212836, CHROME);
     const vessel = (pts, r0, r1, col) => {
       for (let i = 0; i < pts.length - 1; i++) {
@@ -86,9 +79,9 @@ class Heart3D {
         mech.add(ball(rr * 1.02, 1), M(pts[i + 1][0], pts[i + 1][1], pts[i + 1][2]), col, RUBBER);
       }
     };
-    vessel([[1.5, 8, 0], [2, 14, 0], [4.5, 18, -0.5], [8.5, 18.6, -1], [12, 15.6, -1]], 2.7, 2.2, 13395046);
-    vessel([[-1.5, 7.5, 3], [-3.4, 13, 3], [-6.4, 15.2, 2.2]], 2.2, 1.9, 9067648);
-    vessel([[-7.6, 7, -1.5], [-8.4, 12, -1.5], [-8.5, 15.5, -1.2]], 2, 1.9, 6056604);
+    vessel([[1.5, 8, 0], [2, 14, 0], [4.5, 18, -0.5], [8.5, 18.6, -1], [12, 15.6, -1]], 2.7, 2.2, 0xd08848);
+    vessel([[-1.5, 7.5, 3], [-3.4, 13, 3], [-6.4, 15.2, 2.2]], 2.2, 1.9, 0x6f93b8);
+    vessel([[-7.6, 7, -1.5], [-8.4, 12, -1.5], [-8.5, 15.5, -1.2]], 2, 1.9, 0x8a98a8);
     mech.add(fcyl(2.8, 2.2, 8, 3, 0.3), M(12.6, 14, -1, 0, 0, 0.5), 13146682, BRASS).add(fring(1.8, 0.35, 8, 4), M(14.6, 17.5, -1, R90, 0, 0), 11020314, PLASTIC).add(fcyl(0.35, 2.4, 6, 0.35, 0), M(13.8, 16.2, -1, 0, 0, 0.5), 9080984, STEEL).add(fcyl(2.4, 1.6, 8, 2.6, 0.3), M(-6.9, 15.8, 2.2, 0, 0, 0.9), 9080984, STEEL).add(fcyl(2.2, 1.6, 8, 2.4, 0.3), M(-8.5, 16.2, -1.2), 9080984, STEEL).add(fcyl(0.5, 0.6, 6, 0.5, 0.3), M(-8.5, 17.2, -1.2), 14212836, CHROME);
     const cyls = [[7.6, 7.5, 1.5, -0.55], [10.2, 2.2, 1.8, -1.05]];
     for (const [cx, cy, cz, a] of cyls) {
@@ -101,10 +94,7 @@ class Heart3D {
       B.add(g);
       this.rods.push({ g, ax: new THREE.Vector3(0, g.position.y, 0) });
     }
-    const sh = (x, y, z) => {
-      const down = Math.max(0, -y), taper = 1 - down * 0.52;
-      return new THREE.Vector3(x * taper * 11.2 + down * 4.6, y * 13 - down * 1.2, z * (0.86 + 0.14 * taper) * 8.6);
-    };
+    const sh = (x, y, z) => mitoShape(x, y, z);
     const tilt = new THREE.Matrix4().makeRotationZ(-0.18);
     for (const phi of [-0.95, -0.32, 0.32, 0.95]) {
       const pts = [];

@@ -104,10 +104,10 @@ export class Enemy extends Entity {
       const mm = miteModel(); mm.g.scale.setScalar(R / 1.1); this.us = prep(mm.g, { wobble: 0.015, sheen: 0xfff0d8 }); this.model.add(mm.g); this.body = mm.g; this.legs = mm.legs; this.mass = 8;
       this.face = addFace(this.model, R * 0.92, { eyeSize: 1.1, ink: '#2a1606', brows: true, browThick: 1.3 }, 1.0); this.face.set('evil');
     } else if (T === 'shadow') {
-      const m = part('cancer', 'cancer', () => new THREE.Mesh(new THREE.IcosahedronGeometry(4, 1), new THREE.MeshStandardMaterial({ color: 0x200818 }))); m.scale.setScalar(R / 4); this.us = prep(m, { emissive: 0xff1a80, ei: 1.8, wobble: 0.06, sheen: 0x8a2060 }); this.model.add(m); this.body = m;
-      this.tendrils = []; for (let i = 1; i <= 6; i++) { const t = partInPlace('cancer', 'tendril_' + i); if (t) { t.traverse((c) => { if (c.isMesh) c.material = upgradeMaterial(c.material, { emissive: 0xff1a80, ei: 1.2, wobble: 0.08 }); }); t.position.multiplyScalar(R / 4); t.scale.setScalar(R / 4); this.model.add(t); this.tendrils.push(t); } }
+      const m = part('cancer', 'cancer', () => new THREE.Mesh(new THREE.IcosahedronGeometry(4, 1), new THREE.MeshStandardMaterial({ color: 0x200818 }))); m.scale.setScalar(R / 4); this.us = prep(m, { emissive: 0x8a1a24, ei: 0.7, wobble: 0.06, sheen: 0x8a4048 }); // deep tumour red (no neon pink) this.model.add(m); this.body = m;
+      this.tendrils = []; for (let i = 1; i <= 6; i++) { const t = partInPlace('cancer', 'tendril_' + i); if (t) { t.traverse((c) => { if (c.isMesh) c.material = upgradeMaterial(c.material, { emissive: 0x8a1a24, ei: 0.5, wobble: 0.08 }); }); t.position.multiplyScalar(R / 4); t.scale.setScalar(R / 4); this.model.add(t); this.tendrils.push(t); } }
       this.face = addFace(this.model, R * 0.98, { eyeSize: 1.4, ink: '#000000', brows: true }, 1.0); this.face.set('evil');
-      this.light = new THREE.PointLight(0xff2080, 12, 9, 2); this.light.position.set(0, 0, 2); this.model.add(this.light);
+      this.light = new THREE.PointLight(0xff6a50, 8, 9, 2); this.light.position.set(0, 0, 2); this.model.add(this.light);
       this.invuln = true; this.flowK = 0.1; this.drag = 2;
     }
   }

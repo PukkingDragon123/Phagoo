@@ -1,9 +1,9 @@
 import { Pix, mix, shade, bayer } from "./pix.js";
-import { moodleArt } from "../moodles";
+import { moodleArt } from "./moodleArt.js";
 const SLOT = 20, PLATE = 18, PAD = 4;
 const INK = 658192;
-const ORDER = ["attack", "bleeding", "pain", "panic", "fever", "sick", "hunger", "thirst", "fatigue", "cold", "hot", "wet", "stress", "unhappy", "lonely", "boredom", "drunk", "heavy", "corruption", "stuffed"];
-const SKIP = /* @__PURE__ */ new Set(["injured", "endurance", "lucidity", "hunger", "thirst", "stuffed"]);
+const ORDER = ["lowmask", "poison", "stun", "slow", "inflamed", "shield", "vessel", "focus", "engulf", "boost", "bulk", "glucose"];
+const SKIP = /* @__PURE__ */ new Set([]);
 const TINT = [9079418, 13152320, 14715434, 14699046, 13638684];
 const GOOD = 4892734;
 const plates = /* @__PURE__ */ new Map();
@@ -41,7 +41,7 @@ function plate(key, level, good) {
     }
     put(i + 3, j + 3, ch === "k" ? INK : art.pal[ch] ?? 16777215);
   }
-  if (!good) for (let i = 0; i < 4; i++) {
+  if (false) for (let i = 0; i < 4; i++) {
     const x = 4 + i * 3, on = i < level;
     put(x, N - 2, on ? mix(tint, 16777215, 0.6) : shade(tint, 0.42));
     put(x + 1, N - 2, on ? mix(tint, 16777215, 0.35) : shade(tint, 0.42));

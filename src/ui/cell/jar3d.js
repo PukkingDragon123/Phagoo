@@ -132,7 +132,7 @@ class Jar3D {
     P.clear();
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) P.set(x, y, y === 0 || y === H - 1 ? 13154448 : hash(x, y, 9) < 0.07 ? 14866098 : 15656134);
     for (let x = 0; x < W; x++) for (let y = 11; y < 14; y++) P.set(x, y, (x + y >> 1) % 2 ? 1709584 : 14198824);
-    this.label.commit((c) => inkText(c, "ACID", W / 2, 10, 11, FONT.sign, "#1a140e", "center", "700"));
+    this.label.commit((c) => inkText(c, "LYSO", W / 2, 10, 11, FONT.sign, "#1a140e", "center", "700"));
   }
   /** the hex gauge's card: E..F over the top half, the last quarter red */
   paintFace() {
@@ -264,5 +264,6 @@ class Jar3D {
   }
 }
 export {
+  Column,
   Jar3D
 };

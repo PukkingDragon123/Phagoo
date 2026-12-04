@@ -42,86 +42,6 @@ const canvasAt = (src, px = artPx(), k = 1) => { const c = h('canvas'); c.width 
 // list item (title + pause): pointer sprite, per-letter spans (hop), optional subtext
 const listItem = (label, sub, cls = '') => h('button', 'titem ' + cls, `<i class="tptr"></i><b>${[...label].map((c, i) => `<span style="--i:${i}">${c === ' ' ? '&nbsp;' : esc(c)}</span>`).join('')}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`);
 
-// ---------------------------------------------------------------- colour helpers for ImageData painting
-const u32 = (hx, a = 255) => { const n = parseInt(hx.slice(1), 16); return ((a << 24) | ((n & 255) << 16) | (((n >> 8) & 255) << 8) | (n >> 16)) >>> 0; };
-
-// ---------------------------------------------------------------- PHAGOO logotype, hand-pixeled (1 cell = LK art px)
-const LK = 3;
-const GLY = {
-  P: ['#######.', '########', '##....##', '##....##', '##....##', '########', '#######.', '##......', '##......', '##......'],
-  H: ['##....##', '##....##', '##....##', '##....##', '########', '########', '##....##', '##....##', '##....##', '##....##'],
-  A: ['..####..', '.######.', '##....##', '##....##', '##....##', '########', '########', '##....##', '##....##', '##....##'],
-  G: ['.######.', '########', '##......', '##......', '##..####', '##..####', '##....##', '##....##', '########', '.######.'],
-};
-const LOGO = (() => { // static mask: letters (1) + O rings (1); eye centres
-  const pad = 4, gap = 2 * LK, Hc = 10 * LK; let x = pad; const parts = [];
-  for (const ch of 'PHAGOO') { if (GLY[ch]) { parts.push({ ch, x }); x += 8 * LK + gap; } else { parts.push({ ch: 'O', x }); x += Hc + gap; } }
-  const W = x - gap + pad + 3, H = Hc + pad * 2 + 3, m = new Uint8Array(W * H), eyes = [];
-  for (const p of parts) {
-    if (p.ch !== 'O') { GLY[p.ch].forEach((row, r) => { for (let c = 0; c < 8; c++) if (row[c] === '#') for (let yy = 0; yy < LK; yy++) for (let xx = 0; xx < LK; xx++) m[(pad + r * LK + yy) * W + p.x + c * LK + xx] = 1; }); continue; }
-    const cx = p.x + Hc / 2 - 0.5, cy = pad + Hc / 2 - 0.5, R = Hc / 2, Ri = R - 2 * LK + 0.6; eyes.push({ cx, cy, Ri });
-    for (let y = 0; y < Hc; y++) for (let xx = 0; xx < Hc; xx++) { const d = Math.hypot(p.x + xx - cx, pad + y - cy); if (d < R - 0.1 && d >= Ri) m[(pad + y) * W + p.x + xx] = 1; }
-  }
-  return { W, H, m, eyes, pad };
-})();
-const LC = { ink: u32('#22282c'), hi: u32('#4b5357'), sh: u32('#dad5c6'), mint: u32('#dcefe4'), mint2: u32('#bfe2cf'), cor: u32('#e8604c'), corHi: u32('#f6a38f'), corLo: u32('#a8362b'), wh: u32('#ffffff') };
-function drawLogo(c, lx, ly, blink) {
-  const { W, H, m, eyes } = LOGO; if (c.width !== W) { c.width = W; c.height = H; }
-  const g = c.getContext('2d'), id = g.createImageData(W, H), o = new Uint32Array(id.data.buffer), on = (x, y) => x >= 0 && y >= 0 && x < W && y < H && m[y * W + x];
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (on(x - 2, y - 3) && !on(x, y)) o[y * W + x] = LC.sh; // hard drop shadow
-  for (const e of eyes) for (let y = Math.floor(e.cy - e.Ri - 3); y <= e.cy + e.Ri + 6; y++) for (let x = Math.floor(e.cx - e.Ri - 3); x <= e.cx + e.Ri + 5; x++) { const d = Math.hypot(x - 2 - e.cx, y - 3 - e.cy); if (d < e.Ri && !on(x, y)) o[y * W + x] = LC.sh; }
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (on(x, y)) o[y * W + x] = on(x, y - 1) ? LC.ink : LC.hi;
-  for (const e of eyes) {
-    const nx = e.cx + lx * 3, ny = e.cy + ly * 3;
-    for (let y = Math.floor(e.cy - e.Ri); y <= e.cy + e.Ri + 1; y++) for (let x = Math.floor(e.cx - e.Ri); x <= e.cx + e.Ri + 1; x++) {
-      const d = Math.hypot(x - e.cx, y - e.cy); if (d >= e.Ri || on(x, y)) continue; let col = LC.mint;
-      if (d > e.Ri - 2 && x - e.cx + (y - e.cy) > 0) col = LC.mint2; // inner shade, lower right
-      if (blink) { if (Math.abs(y - e.cy) <= 1) col = LC.ink; }
-      else { const dn = Math.hypot(x - nx, y - ny); if (dn < 4.6) col = dn > 3.4 && x - nx + (y - ny) > 1 ? LC.corLo : LC.cor; if (dn < 4.6 && x - nx < -1 && y - ny < -1 && dn > 1.6) col = LC.corHi; }
-      o[y * W + x] = col;
-    }
-    if (!blink) { const gx = Math.round(nx - 2), gy = Math.round(ny - 2); for (const [a, b] of [[0, 0], [1, 0], [0, 1]]) o[(gy + b) * W + gx + a] = LC.wh; }
-  }
-  g.putImageData(id, 0, 0);
-}
-
-// ---------------------------------------------------------------- living membrane column (canvas at art-px resolution)
-const MC = { bone: u32('#f4f1e8'), paper: u32('#fbf9f2'), ves: u32('#e9e5d9'), vesHi: u32('#ffffff'), m1: u32('#dcefe4'), m2: u32('#bfe2cf'), m3: u32('#86c4a3'), ink: u32('#1d2226'), shade: u32('#1d2226', 90), cor: u32('#e8604c'), corHi: u32('#f6a38f') };
-class Membrane {
-  constructor(parent, edgeArt = 250) {
-    this.c = h('canvas', 'mwash'); parent.prepend(this.c); this.edge = edgeArt; this.t = Math.random() * 10; this.acc = 1;
-    this.ves = Array.from({ length: 16 }, () => ({ x: rand(8, edgeArt - 30), y: rand(0, 600), r: rand(2, 6), v: rand(2, 5) }));
-    this.gran = Array.from({ length: 7 }, (_, i) => ({ y: i * 70 + rand(0, 40), v: rand(3, 7), d: rand(6, 11) }));
-  }
-  update(dt) {
-    this.t += dt; this.acc += dt; if (this.acc < 1 / 12) return; const step = this.acc; this.acc = 0; // stepped redraw: 12 fps, pixel-art cadence
-    const px = artPx(), W = this.edge + 12, H = Math.ceil(innerHeight / px);
-    if (this.c.width !== W || this.c.height !== H) { this.c.width = W; this.c.height = H; this.c.style.width = W * px + 'px'; this.c.style.height = H * px + 'px'; }
-    const g = this.c.getContext('2d'), id = g.createImageData(W, H), o = new Uint32Array(id.data.buffer), t = this.t, E = new Int16Array(H);
-    for (let y = 0; y < H; y++) E[y] = Math.round(this.edge - 6 + Math.sin(y * 0.031 + t * 0.7) * 3.2 + Math.sin(y * 0.083 - t * 1.1) * 1.6 + Math.sin(y * 0.17 + t * 0.4) * 0.7);
-    for (let y = 0; y < H; y++) {
-      const e = E[y], row = y * W;
-      for (let x = 0; x < W; x++) {
-        const d = e - x; let col = 0;
-        if (d > 9) col = MC.bone; else if (d > 5) col = bayer(x, y) < (9 - d) / 5 ? MC.m1 : MC.bone; else if (d > 2) col = MC.m1; else if (d === 2) col = MC.m2; else if (d === 1) col = MC.m3; else if (d === 0) col = MC.ink;
-        else if (d >= -3 && ((x + y) & 1) === 0) col = MC.shade; // dithered drop shadow outside the membrane
-        if (col) o[row + x] = col;
-      }
-    }
-    // vesicles drifting up through the cytoplasm (faint)
-    for (const v of this.ves) {
-      v.y -= v.v * step; if (v.y < -10) { v.y = H + 10; v.x = rand(8, this.edge - 30); }
-      const r = v.r; for (let yy = -r; yy <= r; yy++) for (let xx = -r; xx <= r; xx++) { const d = Math.hypot(xx, yy), X = Math.round(v.x + xx), Y = Math.round(v.y + yy); if (Y < 0 || Y >= H || X < 0 || X >= E[Y] - 10) continue; if (d < r && d >= r - 1) o[Y * W + X] = MC.ves; else if (d < r - 1 && xx < 0 && yy < 0 && d > r - 2.2) o[Y * W + X] = MC.vesHi; }
-    }
-    // coral granules riding the mint band
-    for (const q of this.gran) {
-      q.y -= q.v * step; if (q.y < -6) q.y = H + 6; const Y = Math.round(q.y); if (Y < 1 || Y >= H - 2) continue; const X = E[Y] - Math.round(q.d);
-      for (const [a, b, cc] of [[0, 0, MC.corHi], [1, 0, MC.cor], [0, 1, MC.cor], [1, 1, MC.cor]]) o[(Y + b) * W + X + a] = cc;
-    }
-    g.putImageData(id, 0, 0);
-  }
-}
-
 export class UI {
   constructor(root) {
     this.root = root; this.game = null; this.layer = h('div', 'menus'); root.appendChild(this.layer); this.open = null; this.stack = []; this.fr = 0; this.escFr = -1; this.mx = innerWidth * 0.7; this.my = innerHeight * 0.5;
@@ -158,27 +78,18 @@ export class UI {
     this.closeAll(); if (this.game) { this.game.teardown?.(); }
     this.menuScene = new MenuScene(); try { audio.music('menu', { fade: 3 }); audio.ambience('deep', { fade: 2 }); } catch {}
     const el = (this.titleEl = h('div', 'screen title')); this.layer.appendChild(el);
-    const mem = new Membrane(el, 250);
+    // Limbo Phobia's title: no logo, no panel — floating Alagard words over the eye-level vista, between letterbox bars
+    el.appendChild(h('i', 'tlb top')); el.appendChild(h('i', 'tlb bot'));
     const col = h('div', 'tcol'); el.appendChild(col);
-    const logoWrap = h('div', 'tlogo'), logo = cv(LOGO.W, LOGO.H); logoWrap.appendChild(logo); col.appendChild(logoWrap);
-    col.appendChild(h('div', 'tsub', '<i></i><span>A TINY IMMUNE ODYSSEY</span>'));
     const nav = h('nav', 'tmenu'); col.appendChild(nav); const L = this.makeList(nav);
     const d = hasSave() ? saveData() : null;
-    if (d) L.add('CONTINUE', () => this.startGame(true), `${(ROOMS[d.room]?.name || 'Bloodstream').toUpperCase()} · LV ${d.level ?? 1} · ${fmtTime(d.playTime)}`);
-    L.add(d ? 'NEW GAME' : 'START', () => (d ? this.confirm('Start a new game? Your current save will be overwritten.', () => this.startGame(false)) : this.startGame(false)));
-    L.add('SETTINGS', () => this.settings()); L.add('FIELD MANUAL', () => this.manual()); L.add('MEDALS', () => this.trophies()); L.add('CREDITS', () => this.credits());
-    el.appendChild(h('footer', 'tfoot', `<kbd>W</kbd><kbd>S</kbd><span>SELECT</span><kbd>ENTER</kbd><span>CONFIRM</span>`));
-    el.appendChild(h('div', 'tcred', `<b>BEST WITH HEADPHONES</b><br>BUILD ${serial(Date.now() >> 26)}`));
+    if (d) L.add('Continue', () => this.startGame(true), `${ROOMS[d.room]?.name || 'Bloodstream'} · Lv ${d.level ?? 1} · ${fmtTime(d.playTime)}`);
+    L.add(d ? 'New Game' : 'Start', () => (d ? this.confirm('Start a new game? Your current save will be overwritten.', () => this.startGame(false)) : this.startGame(false)));
+    L.add('Settings', () => this.settings()); L.add('Field Manual', () => this.manual()); L.add('Medals', () => this.trophies()); L.add('Credits', () => this.credits());
     L.sel(0, true);
-    // logo eyes follow the cursor, blink now and then
-    let lk = '', blinkT = 2.5, t = 0;
-    const eyes = () => {
-      const r = logo.getBoundingClientRect(), ex = r.left + r.width * 0.8, ey = r.top + r.height * 0.5, dx = this.mx - ex, dy = this.my - ey, n = Math.hypot(dx, dy) || 1;
-      const lx = Math.round((dx / n) * Math.min(1, n / 120)), ly = Math.round((dy / n) * Math.min(1, n / 120)), b = blinkT < 0.12;
-      const k = `${lx},${ly},${b},${artPx()}`; if (k !== lk) { lk = k; drawLogo(logo, lx, ly, b); const px = artPx(); logo.style.width = LOGO.W * px + 'px'; logo.style.height = LOGO.H * px + 'px'; }
-    };
+    let t = 0;
     const off = engine.on((dt, raw) => {
-      t += raw; mem.update(raw); blinkT -= raw; if (blinkT < -0.02) blinkT = rand(2.5, 6); eyes();
+      t += raw;
       if (this.open || this.starting) return; L.tick();
       if (Math.random() < raw * 2) particles.spawn('bubble', { x: rand(4, 20), y: rand(6, 20), z: rand(-2, 3), vy: rand(0.3, 1), vx: rand(-0.6, -0.1), life: 4, size: rand(0.1, 0.25), fade: true });
       particles.update(raw);
@@ -294,18 +205,17 @@ export class UI {
   // ================= IN-GAME =================
   pause() {
     const g = this.game; if (!g || this.open || g.cutscene || this.escFr === this.fr) return; g.paused = true; engine.timeScale = 0; try { audio.setLowpass?.(0.6); } catch {}
-    const back = h('div', 'panelwrap pause'); const mem = new Membrane(back, 230);
+    const back = h('div', 'panelwrap pause');
     const col = h('div', 'pcol'); back.appendChild(col);
-    const room = ROOMS[S.room]; col.appendChild(h('div', 'phead', 'PAUSED')); col.appendChild(h('div', 'tsub', `<i></i><span>${esc((regionName(room?.region) + ' · ' + (room?.name || '')).toUpperCase())}</span>`));
+    const room = ROOMS[S.room]; col.appendChild(h('div', 'phead', `<small>${esc(regionName(room?.region))}</small><span>${esc(room?.name || '')}</span>`));
     const nav = h('nav', 'tmenu'); col.appendChild(nav); const L = this.makeList(nav);
     const ent = this.pushLayer(back, () => { g.paused = false; engine.timeScale = 1; try { audio.setLowpass?.(0); } catch {} });
-    L.add('RESUME', () => ent.close()); L.add('LOADOUT', () => { ent.close(); setTimeout(() => bus.emit('loadout:open'), 0); }, 'L'); L.add('MAP', () => { ent.close(); this.openMap(); }, 'M');
-    L.add('SETTINGS', () => this.settings()); L.add('FIELD MANUAL', () => this.manual()); L.add('MEDALS', () => this.trophies());
-    L.add('QUIT TO TITLE', () => this.confirm('Return to the title screen? Progress since your last nurse rest will be lost.', () => { this.closeAll(); this.toTitle(); }), '', 'danger');
+    L.add('Resume', () => ent.close()); L.add('Loadout', () => { ent.close(); setTimeout(() => bus.emit('loadout:open'), 0); }, 'L'); L.add('Map', () => { ent.close(); this.openMap(); }, 'M');
+    L.add('Settings', () => this.settings()); L.add('Field Manual', () => this.manual()); L.add('Medals', () => this.trophies());
+    L.add('Quit to Title', () => this.confirm('Return to the title screen? Progress since your last nurse rest will be lost.', () => { this.closeAll(); this.toTitle(); }), '', 'danger');
     L.sel(0, true);
-    const of = this.operatorFile(); back.appendChild(of); skin(of, 'paper', { seed: 'dossier', screws: false, wear: 0.15 });
     back.onclick = (e) => { if (e.target === back) ent.close(); };
-    const off = engine.on((dt, raw) => { if (!back.isConnected) return off(); mem.update(raw || 1 / 60); if (this.stack[this.stack.length - 1] !== ent) return; L.tick(); });
+    const off = engine.on((dt, raw) => { if (!back.isConnected) return off(); if (this.stack[this.stack.length - 1] !== ent) return; L.tick(); });
   }
   // dossier in the pause menu: vitals, the AB-47 sprite, learned skills
   operatorFile() {

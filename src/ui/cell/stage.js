@@ -449,7 +449,7 @@ class BodyStage {
     r.render(this.scene, this.cam);
     r.setRenderTarget(null);
     const vw = Math.round(this.W * this.px), vh = Math.round(this.H * this.px);
-    const vx = Math.round(this.css.x * dpr), vy = Math.round(window.innerHeight * dpr - this.css.y * dpr - vh);
+    const vx = this.own ? 0 : Math.round(this.css.x * dpr), vy = this.own ? 0 : Math.round(window.innerHeight * dpr - this.css.y * dpr - vh);
     r.getViewport(this.vpFull);
     r.setViewport(vx, vy, vw, vh);
     this.post.mat.uniforms.tSrc.value = this.rt.texture;

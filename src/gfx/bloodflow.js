@@ -16,7 +16,7 @@ export class BloodFlow {
   constructor(scene, room, { back = 60, mid = 26, front = 6, color = 0xd0182c } = {}) {
     this.room = room; const geo = rbcGeo(); const src = materialOf('rbc', 'rbc');
     const mat = src ? upgradeMaterial(src, { rough: 0.28, sheen: 0xff7080 }) : new THREE.MeshPhysicalMaterial({ color, roughness: 0.3, clearcoat: 1, sheen: 1, sheenColor: new THREE.Color(0xff6070) });
-    if (!src) mat.color.set(color);
+    if (!src || color !== 0xd0182c) mat.color.set(color); // biome tint (pale lymph, dark venous blood); default keeps the GLB look
     this.cells = [];
     const W = room.W, H = room.H;
     const mk = (n, layer) => { for (let i = 0; i < n; i++) this.cells.push({ layer, x: rand(0, W), y: rand(0, H), z: layer === 0 ? rand(-4.8, -1.8) : layer === 1 ? rand(-0.3, 0.3) : rand(4.5, 7.5), vx: 0, vy: 0, rx: rand(0, 6), ry: rand(0, 6), rz: rand(0, 6), wx: rand(-1, 1), wy: rand(-1, 1), wz: rand(-0.5, 0.5), s: layer === 2 ? rand(1.4, 2.2) : rand(0.55, 0.8), sp: rand(0.7, 1.3), r: 0.5 }); };
