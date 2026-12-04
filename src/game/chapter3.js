@@ -56,7 +56,7 @@ function populate3(g, room) {
 function npc(g, x, y, who) {
   const D = {
     cd4: { name: 'Sgt. Cee-Dee Four', voice: 'dad', R: 0.85, color: 0xeef3ff, sheen: 0x8ab0ff, opacity: 0.94, face: { brows: true, browThick: 1.6, eyeSize: 0.8 }, kit: { kind: 'helmet', color: 0x4a5a3a, band: 0x2a3220, emblem: 'star' } },
-    stema: { name: 'Matron Stema', voice: 'nurse', R: 0.9, color: 0xfff8f0, sheen: 0xffc8a8, opacity: 0.92, face: { lashes: true, eyeSize: 1.0 }, kit: { kind: 'medic' } },
+    stema: { name: 'Matron Stema', voice: 'nurse', R: 0.9, color: 0xfff8f0, sheen: 0xffc8a8, opacity: 0.92, face: { lashes: true, eyeSize: 1.0 }, kit: { kind: 'officer', color: 0x8a3a30, emblem: 'star' } },
     kupffer: { name: 'Foreman Kupffer', voice: 'crab', R: 1.05, color: 0xf6efe4, sheen: 0xd8b890, opacity: 0.95, face: { brows: true, browThick: 1.4, eyeSize: 0.75, mustache: true }, kit: { kind: 'tank', color: 0x7a6a3a } },
     glia: { name: 'Major Glia', voice: 'mom', R: 0.8, color: 0xf2f4ff, sheen: 0xa8c0e8, opacity: 0.92, face: { lashes: true, brows: true, eyeSize: 0.9 }, kit: { kind: 'beret', color: 0x3a4a6a, emblem: 'star' } },
   }[who];
@@ -70,6 +70,8 @@ const TALK = {
   kupffer: () => S.flags.boss_malaria ? ['Acid rounds! Melt the fat plug in the Hepatic Vein, DOWN-RIGHT.', 'Clean blood in, clean blood out. That\'s the liver way.', 'Strong currents in the vein pockets. You\'ll need a stronger grip for those.'] : ['Merosoma is in the Central Vein: upper RIGHT, through the Hepatocyte Plates.', 'When it counts down... find the GAP in the burst!', 'Hep B sheds empty decoys. Shoot the one with the CORE.', 'Ebola sweeps that crook wide. Get out of the red arc!'],
   glia: () => ['The Shadow King sits on the Thalamic Throne. RIGHT, past the Cortex and the Ventricle.', 'Rabies climbs nerves and CHARGES. Sidestep the lane.', 'Naegleria grabs. DASH or SPIN out of its grip!', 'Microglia are the brain\'s own guards. We\'re few. We\'re tired. We\'re glad you came.'],
 };
+// hub scenes wait for the area title to clear and for PHAGOO to swim near the speaker
+async function meet(g, room, N) { const t0 = engine.time; await g.waitUntil(() => g.room !== room || (engine.time - t0 > 4.4 && !g.cutscene && g.player && !g.player.dead && Math.hypot(g.player.x - N.x, g.player.y - N.y) < 14)); return g.room === room; }
 function talkable(g, N, key) { N.onTalk = () => g.bark(N, pick(TALK[key]()), { expr: 'determined', life: 3 }); N.talkable = true; }
 
 // ---------------- room scenes ----------------
@@ -84,7 +86,7 @@ const SCENES = {
   async ln_sinus(g, first) {
     const room = g.room, N = npc(g, 36, 12.5, 'cd4'); g.cd4 = N;
     if (S.flags.cd4Met) return talkable(g, N, 'cd4');
-    await wait(0.4); await cut(true); await cam.to(N.x - 3, N.y + 0.6, 13, 1.2, N.x - 1.5, N.y);
+    if (!(await meet(g, room, N))) return; await cut(true); await cam.to(N.x - 3, N.y + 0.6, 13, 1.2, N.x - 1.5, N.y);
     await say(N, 'Soldier! Hilar Lymph Node, CD4 Helper Command. Sergeant Cee-Dee Four. You\'re the neutrophil who ate a Tar Titan?', { expr: 'determined' });
     await say(phagoo(), 'Yes sir! Did a big dark shadow come through here? With two white cells?', { expr: 'determined' });
     await say(N, 'The Shadow King. Swam in with a pack of tumour cells, out the medullary cords to the BONE. Typical: cancer spreads to lymph nodes first, then everywhere.', { expr: 'sad' });
@@ -108,7 +110,7 @@ const SCENES = {
   async mf_foundry(g, first) {
     const room = g.room, N = npc(g, 36, 13.5, 'stema'); g.stema = N;
     if (S.flags.stemaMet) return talkable(g, N, 'stema');
-    await wait(0.4); await cut(true); await cam.to(N.x - 3, N.y + 0.6, 13, 1.2, N.x - 1.5, N.y);
+    if (!(await meet(g, room, N))) return; await cut(true); await cam.to(N.x - 3, N.y + 0.6, 13, 1.2, N.x - 1.5, N.y);
     await say(N, 'Oh! A neutrophil, all grown up! I\'m Matron Stema, hematopoietic stem cell. I made you, sweetie. Well, one of my great-granddaughters did.', { expr: 'joy' });
     await say(phagoo(), 'Hi Grandma Stema! Did the Shadow King come through the bone?', { expr: 'happy' });
     await say(N, 'He did. Seeded little tumours in the marrow on his way. Bone metastasis. They ache like nothing else.', { expr: 'sad' });
@@ -128,7 +130,7 @@ const SCENES = {
   async lv_sinusoid(g, first) {
     const room = g.room, N = npc(g, 37, 14.5, 'kupffer'); g.kupffer = N;
     if (S.flags.kupfferMet) return talkable(g, N, 'kupffer');
-    await wait(0.4); await cut(true); await cam.to(N.x - 3, N.y + 0.6, 13, 1.2, N.x - 1.5, N.y);
+    if (!(await meet(g, room, N))) return; await cut(true); await cam.to(N.x - 3, N.y + 0.6, 13, 1.2, N.x - 1.5, N.y);
     await say(N, 'Hold it! Foreman Kupffer, liver macrophage. Nothing gets past this sinusoid without me tasting it first.', { expr: 'angry' });
     await say(phagoo(), 'I\'m a neutrophil! We\'re on the same side!', { expr: 'scared' });
     await say(N, '*sniff* ...Tastes like tar and plaque. Fine, you\'re clean. Unlike HIM.', { expr: 'neutral' });
@@ -149,7 +151,7 @@ const SCENES = {
   async ht_atrium(g, first) {
     const room = g.room, M = myo(g, 34, 10); g.myo = M; M.onTalk = () => g.bark(M, pick(S.flags.boss_vegetor ? ['That backflow\'s still nasty. But you\'ve got the GRIP now. Up the aortic arch, rookie!', 'Lub-DUB! Lub-DUB! Best sound in the world!'] : ['Vegetor\'s on the aortic valve: upper RIGHT, through the Left Ventricle.', 'The valve to the arch opens on the BEAT. DASH through when it parts!', 'Coxsackie fires on the off-beat. Count it: lub... DUB!']), { expr: 'happy', life: 3 }); M.talk = M.onTalk;
     if (S.flags.myoHeart) return;
-    await wait(0.4); await cut(true); await cam.to(M.x - 3, M.y + 1, 14, 1.2, M.x - 1.5, M.y);
+    if (!(await meet(g, room, M))) return; await cut(true); await cam.to(M.x - 3, M.y + 1, 14, 1.2, M.x - 1.5, M.y);
     M.setPose('wave'); await say(M, 'ROOKIE! Over here! Captain Myo, CARDIAC division now! A hundred thousand reps a day, never skip a beat!', { expr: 'joy', big: true });
     await say(phagoo(), 'Captain! You\'re a heart muscle cell?!', { expr: 'shock' });
     M.setPose('flex'); await say(M, 'Cardiomyocyte, born and bred! But we\'ve got a squatter. VEGETOR. Endocarditis: bacteria and fibrin crusted onto the aortic valve like cauliflower.', { expr: 'angry' });
@@ -169,7 +171,7 @@ const SCENES = {
   async bb_barrier(g, first) {
     const room = g.room, N = npc(g, 16, 13.5, 'glia'); g.glia = N;
     if (S.flags.gliaMet) return talkable(g, N, 'glia');
-    await wait(0.4); await cut(true); await cam.to(N.x - 2, N.y + 0.6, 13, 1.2, N.x, N.y);
+    if (!(await meet(g, room, N))) return; await cut(true); await cam.to(N.x - 2, N.y + 0.6, 13, 1.2, N.x, N.y);
     await say(N, 'Halt. Blood-Brain Barrier. Tight junctions, end to end. Blood cells do NOT get in.', { expr: 'neutral' });
     await say(phagoo(), 'But I can phase! Like squeezing through... um...', { expr: 'determined' });
     await say(N, 'Diapedesis. Hm. A neutrophil who reads. Major Glia, microglia. We\'re the brain\'s own guard, and there are far too few of us.', { expr: 'happy' });
@@ -185,7 +187,7 @@ const SCENES = {
     g.hud?.radio('Mama Cyta', 'Phagoo...? Is that YOU on the line? Sweetie, don\'t come! He\'s too... Papa, stop biting the tendril! ...Okay, come. But REST at the bench first!', 9);
   },
 };
-function chapterCard(g, reg) { const R = REGIONS[reg]; g.hud?.chapterCard(R.card, R.sub); }
+function chapterCard(g, reg) { const R = REGIONS[reg]; g.hud?.chapterCard(R.card.replace(/^CHAPTER\s+/, ''), R.sub); } // the HUD card already prints the CHAPTER kicker
 
 // ---------------- bosses ----------------
 const INTRO = {

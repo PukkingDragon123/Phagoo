@@ -730,3 +730,7 @@ body:not(.aiming) .xhair { display: none !important; }
 /* panels (settings, manual, medals, credits, confirm) and the map: their type in Alagard too */
 .panelwrap .panel, .panelwrap .panel *:not(svg):not(svg *), .mapview, .mapview *:not(svg):not(svg *), .confirm * { font-family: var(--font-new) !important; letter-spacing: .02em; }
 .mapview .ptitle, .panelwrap .ptitle { text-shadow: var(--text-ink); color: #fbf2dc; }
+/* death: no dither screen; the world frosts pale at the middle and bruises dark at the edges, the trace in ink */
+.centercard.death { background: radial-gradient(ellipse 70% 60% at 50% 50%, rgba(255, 240, 232, .62) 0%, rgba(240, 180, 168, .42) 38%, rgba(120, 30, 26, .62) 78%, rgba(36, 8, 8, .9) 100%); }
+.centercard.death .ekg { filter: drop-shadow(0 1px 0 rgba(255, 244, 236, .8)); }
+.centercard.death .crule { width: min(40vw, 300px); height: 2px; background: linear-gradient(90deg, transparent, #2a0c0a 20%, #2a0c0a 80%, transparent); }

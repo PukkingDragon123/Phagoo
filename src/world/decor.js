@@ -40,13 +40,13 @@ const BUILD = {
   lymph(room, g, rnd) {
     const T = room.theme;
     // germinal-centre domes: pale follicle with a darker inner dome
-    const dome = new THREE.IcosahedronGeometry(1, 1), B = spots(room, rnd, 'back', 22, { gap: 5 });
-    inst(g, dome, flat(0xdfe8c8), B.map((p) => ({ p: [p.x, p.y, p.z + 0.15], s: [1.6 + rnd(), 1.5 + rnd(), 0.7], r: [0, 0, rnd() * 3] })));
-    inst(g, dome, flat(0xb8c890), B.map((p) => ({ p: [p.x + 0.2, p.y + 0.15, p.z + 0.55], s: [0.8, 0.75, 0.4] })));
+    const dome = new THREE.IcosahedronGeometry(1, 1), B = spots(room, rnd, 'back', 14, { gap: 7 });
+    inst(g, dome, flat(0xb4b898, { rough: 0.8 }), B.map((p) => ({ p: [p.x, p.y, p.z - 0.1], s: [1.1 + rnd() * 0.6, 1.0 + rnd() * 0.6, 0.45], r: [0, 0, rnd() * 3] })));
+    inst(g, dome, flat(0x949c74, { rough: 0.8 }), B.map((p) => ({ p: [p.x + 0.15, p.y + 0.1, p.z + 0.2], s: [0.55, 0.5, 0.3] })));
     // reticular fibres: thin struts between nearby back spots
     const fib = new THREE.CylinderGeometry(0.05, 0.05, 1, 4, 1), F = [];
-    for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) { const a = B[i], b = B[j], d = Math.hypot(a.x - b.x, a.y - b.y); if (d < 9 && rnd() < 0.5) F.push({ p: [(a.x + b.x) / 2, (a.y + b.y) / 2, Math.max(a.z, b.z) + 0.4], dir: [b.x - a.x, b.y - a.y, b.z - a.z], s: [1, d, 1] }); }
-    inst(g, fib, flat(0xf2f0d8), F);
+    for (let i = 0; i < B.length; i++) for (let j = i + 1; j < B.length; j++) { const a = B[i], b = B[j], d = Math.hypot(a.x - b.x, a.y - b.y); if (d < 10 && rnd() < 0.3) F.push({ p: [(a.x + b.x) / 2, (a.y + b.y) / 2, Math.max(a.z, b.z) + 0.4], dir: [b.x - a.x, b.y - a.y, b.z - a.z], s: [1, d, 1] }); }
+    inst(g, fib, flat(0xb0ac94, { rough: 0.8 }), F);
     // lymphocyte clumps on the tissue edge: round cells with a big nucleus
     const cell = new THREE.IcosahedronGeometry(0.28, 1), E = spots(room, rnd, 'edge', 60, { gap: 2.4 }), C = [];
     for (const e of E) for (let k = 0; k < 4; k++) C.push({ p: [e.x - e.nx * 0.2 + (rnd() - 0.5) * 0.9, e.y - e.ny * 0.2 + (rnd() - 0.5) * 0.9, e.z + (rnd() - 0.5) * 0.6], s: 0.8 + rnd() * 0.5, c: rnd() < 0.8 ? 0xeef0e2 : 0xc8d6a8 });
@@ -70,8 +70,8 @@ const BUILD = {
     // hexagonal lobules: flat hex plates with a dark central vein
     const hex = new THREE.CylinderGeometry(1, 1, 0.3, 6, 1), vein = new THREE.CylinderGeometry(0.28, 0.28, 0.34, 6, 1), B = spots(room, rnd, 'back', 20, { gap: 5 });
     const rot = [Math.PI / 2, 0, 0];
-    inst(g, hex, flat(0xc88468), B.map((p) => ({ p: [p.x, p.y, p.z + 0.15], r: rot, s: [2.2, 1, 2.2] })));
-    inst(g, vein, flat(0x5a2018), B.map((p) => ({ p: [p.x, p.y, p.z + 0.32], r: rot, s: [1.4, 1, 1.4] })));
+    inst(g, hex, flat(0xa86e5c, { rough: 0.8 }), B.map((p) => ({ p: [p.x, p.y, p.z - 0.05], r: rot, s: [2.0, 1.6, 2.0] })));
+    inst(g, vein, flat(0x5a2018), B.map((p) => ({ p: [p.x, p.y, p.z + 0.25], r: rot, s: [1.4, 1, 1.4] })));
     // portal triads at a lobule corner: artery (red), portal vein (dark plum-red), bile duct (green)
     const tube = new THREE.CylinderGeometry(0.12, 0.12, 0.5, 6, 1), T = [];
     for (const p of B) { const a = rnd() * Math.PI * 2, cx = p.x + Math.cos(a) * 2.1, cy = p.y + Math.sin(a) * 2.1; [[0xe04838, 0, 0], [0x7a2a30, 0.3, 0.05], [0x7ab040, 0.12, -0.28]].forEach(([c, dx, dy]) => T.push({ p: [cx + dx, cy + dy, p.z + 0.45], r: rot, s: [1.2, 1, 1.2], c })); }
@@ -94,9 +94,9 @@ const BUILD = {
   brain(room, g, rnd) {
     // neurons: soma + 4-5 dendrites + one long axon
     const soma = new THREE.IcosahedronGeometry(0.45, 1), den = new THREE.CylinderGeometry(0.03, 0.1, 1, 4, 1), B = spots(room, rnd, 'back', 16, { gap: 6 }), D = [];
-    for (const p of B) { const n = 4 + ((rnd() * 2) | 0); for (let k = 0; k < n; k++) { const a = rnd() * Math.PI * 2, L = 1 + rnd() * 1.6; D.push({ p: [p.x + Math.cos(a) * L * 0.5, p.y + Math.sin(a) * L * 0.5, p.z + 0.35], dir: [Math.cos(a), Math.sin(a), 0], s: [1, L, 1] }); } const a = rnd() * Math.PI * 2; D.push({ p: [p.x + Math.cos(a) * 3, p.y + Math.sin(a) * 3, p.z + 0.3], dir: [Math.cos(a), Math.sin(a), 0], s: [0.8, 6, 0.8] }); }
-    inst(g, soma, flat(0xe8dcd8), B.map((p) => ({ p: [p.x, p.y, p.z + 0.4], s: [1.1, 0.95, 0.7] })));
-    inst(g, den, flat(0xf0e6e2), D);
+    for (const p of B) { const n = 4 + ((rnd() * 2) | 0); for (let k = 0; k < n; k++) { const a = rnd() * Math.PI * 2, L = 0.8 + rnd() * 1.0; D.push({ p: [p.x + Math.cos(a) * L * 0.5, p.y + Math.sin(a) * L * 0.5, p.z + 0.35], dir: [Math.cos(a), Math.sin(a), 0], s: [1, L, 1] }); } const a = rnd() * Math.PI * 2; D.push({ p: [p.x + Math.cos(a) * 3, p.y + Math.sin(a) * 3, p.z + 0.3], dir: [Math.cos(a), Math.sin(a), 0], s: [0.8, 6, 0.8] }); }
+    inst(g, soma, flat(0xd8d0c8, { rough: 0.8 }), B.map((p) => ({ p: [p.x, p.y, p.z + 0.2], s: [1.1, 0.95, 0.7] })));
+    inst(g, den, flat(0xc8c0b8, { rough: 0.8 }), D);
     // myelinated axons: long horizontal fibres beaded with myelin sheaths (gaps = nodes of Ranvier)
     const sheath = new THREE.CapsuleGeometry(0.16, 0.7, 2, 6), A = spots(room, rnd, 'back', 8, { gap: 7 }), M = [];
     for (const p of A) { const a = (rnd() - 0.5) * 0.6; for (let k = -4; k <= 4; k++) M.push({ p: [p.x + Math.cos(a) * k * 1.05, p.y + Math.sin(a) * k * 1.05, p.z + 0.5], dir: [Math.cos(a), Math.sin(a), 0], s: 1 }); }
