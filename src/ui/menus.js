@@ -1,20 +1,19 @@
-// Menus, after Limbo Phobia's: no logo, no boxes. The title is floating Alagard words over the eye-level 3D vista
-// (menuScene.js) between letterbox bars; pause is the same column over the held, vignetted game. Panels (settings /
-// manual / medals / credits / confirm) are riveted sage-steel housings drawn as hi-res pixel art (cell/pxkit.js pxFrame,
-// chips, scratches, screws) round a dark recessed glass well; everything on them is Alagard words, phosphor on glass.
+// Menus — meat and metal. The title is a riveted blackened-steel sign with PHAGOO stencilled across it, hung in the
+// artery vista (menuScene.js); the menu is a stack of steel tags (the hot one slides out, an antibody round points at it).
+// Pause is the same stack over the held game under an arterial-dark wash. Panels (settings / manual / medals / credits /
+// confirm) are riveted steel cases with a living-tissue lining (cell/kit.js via pix.js skin()); the words sit on the lining
+// in bone ivory, headings stencilled in hazard yellow.
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
-import { getIconArt, getIconSprite, ICONS } from './icons3d.js';
+import { getIconArt, ICONS } from './icons3d.js';
 import { S, bus, settings, saveSettings, hasSave, save, load, newGame, allTrophies } from '../game/state.js';
-import * as ST from '../game/state.js';
 import { TROPHIES } from '../game/data.js';
-import * as ARS from '../game/arsenal.js';
 import { ROOMS } from '../world/rooms.js';
 import { MenuScene } from './menuScene.js';
-import { keyify, iconArt, regionName, SKILL_TEXT } from './hud.js';
-import { gunSprite } from './hud3d.js';
-import { cv, artPx, skin, bayer } from './pix.js';
-import { pxFrame, pxHazard, pxVent, pxLamps, pxWeld } from './cell/pxkit.js';
+import { keyify, iconArt, regionName } from './hud.js';
+import { artPx, skin, fontsReady } from './pix.js';
+import { Relief, stamp } from './cell/relief.js';
+import { paintKind, artCanvas, INK } from './cell/kit.js';
 import { particles } from '../gfx/particles.js';
 import { rand, pick } from '../core/math.js';
 import audio from '../audio/audio.js';
@@ -27,7 +26,6 @@ const fmtTime = (s) => { s = Math.floor(s || 0); const hh = Math.floor(s / 3600)
 const serial = (t) => { let n = 11; for (const ch of String(t)) n = (n * 31 + ch.charCodeAt(0)) % 9973; return String(n).padStart(4, '0'); };
 const saveData = () => { try { return JSON.parse(localStorage.getItem('phagoo_save_v1')) || null; } catch { return null; } };
 const iconScale = () => (artPx() >= 4 ? 2 : 1);
-const weapon = (id) => { try { return ARS.weaponDef?.(id) || ARS.WEAPONS?.[id] || null; } catch { return null; } };
 const PIXEL = [['crisp', 'Crisp', 'Fine pixels, sharpest detail'], ['retro', 'Retro', 'Classic 16-bit chunk'], ['chunky', 'Chunky', 'Big bold pixels, fastest']];
 // field manual. keys: kbd labels; '/' = alternative
 const MANUAL = [
@@ -38,7 +36,6 @@ const MANUAL = [
 const manualHTML = () => `<div class="keys">${MANUAL.map(([sec, rows]) => `<section><h4>${sec}</h4>${rows.map(([ks, a, b]) => `<div><span class="kk">${ks.map((k) => (k === '/' ? '<em>/</em>' : `<kbd>${k}</kbd>`)).join('')}</span><span class="kd">${a}${b ? `<small>${b}</small>` : ''}</span></div>`).join('')}</section>`).join('')}</div>`;
 // panel push button: small key cap + label
 const pushBtn = (legend, label, sub, cls = '') => h('button', 'cbtn ' + cls, `<i class="cap"><b>${legend}</b></i><span class="tl"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span>`);
-const canvasAt = (src, px = artPx(), k = 1) => { const c = h('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); c.style.width = src.width * px * k + 'px'; c.style.height = src.height * px * k + 'px'; return c; };
 // list item (title + pause): pointer sprite, per-letter spans (hop), optional subtext
 const listItem = (label, sub, cls = '') => h('button', 'titem ' + cls, `<i class="tptr"></i><b>${[...label].map((c, i) => `<span style="--i:${i}">${c === ' ' ? '&nbsp;' : esc(c)}</span>`).join('')}</b>${sub ? `<small>${esc(sub)}</small>` : ''}`);
 
@@ -64,7 +61,7 @@ export class UI {
     const items = []; let cur = -1;
     const sel = (i, quiet) => { if (i === cur) return; items.forEach((b, j) => b.classList.toggle('on', j === i)); if (cur >= 0 && !quiet) sfx('ui_hover'); cur = i; };
     const fire = (b, fn) => { if (b.dataset.busy) return; b.dataset.busy = 1; sfx('ui_click'); b.classList.remove('press'); void b.offsetWidth; b.classList.add('press'); setTimeout(() => { delete b.dataset.busy; b.classList.remove('press'); fn(); }, 110); };
-    const add = (label, fn, sub, cls) => { const b = listItem(label, sub, cls); b.style.setProperty('--n', items.length); b.onmouseenter = () => sel(items.indexOf(b)); b.onclick = () => fire(b, fn); nav.appendChild(b); items.push(b); return b; };
+    const add = (label, fn, sub, cls) => { const b = listItem(label, sub, cls); b.style.setProperty('--n', items.length); b.onmouseenter = () => sel(items.indexOf(b)); b.onclick = () => fire(b, fn); nav.appendChild(b); items.push(b); skin(b, 'steel', { cham: 2, rivetIn: 4, stripe: (cls || '').includes('danger') ? '#c8202c' : '#e8ac1c', stripeW: 2, seed: 'tag' + label }); return b; };
     const tick = () => {
       if (input.hit('KeyW') || input.hit('ArrowUp')) sel((cur + items.length - 1) % items.length);
       if (input.hit('KeyS') || input.hit('ArrowDown')) sel((cur + 1) % items.length);
@@ -78,9 +75,9 @@ export class UI {
     this.closeAll(); if (this.game) { this.game.teardown?.(); }
     this.menuScene = new MenuScene(); try { audio.music('menu', { fade: 3 }); audio.ambience('deep', { fade: 2 }); } catch {}
     const el = (this.titleEl = h('div', 'screen title')); this.layer.appendChild(el);
-    // Limbo Phobia's title: no logo, no panel — floating Alagard words over the eye-level vista, between letterbox bars
-    el.appendChild(h('i', 'tlb top')); el.appendChild(h('i', 'tlb bot'));
     const col = h('div', 'tcol'); el.appendChild(col);
+    const sign = h('div', 'tsign'); col.appendChild(sign); const paint = () => { sign.innerHTML = ''; sign.appendChild(artCanvas(titleSign(), artPx())); }; paint(); fontsReady.then(paint);
+    this._tsRs = () => paint(); addEventListener('resize', this._tsRs);
     const nav = h('nav', 'tmenu'); col.appendChild(nav); const L = this.makeList(nav);
     const d = hasSave() ? saveData() : null;
     if (d) L.add('Continue', () => this.startGame(true), `${ROOMS[d.room]?.name || 'Bloodstream'} · Lv ${d.level ?? 1} · ${fmtTime(d.playTime)}`);
@@ -101,7 +98,7 @@ export class UI {
     this.titleEl.classList.add('leave'); const ms = this.menuScene; let t = 0;
     await new Promise((r) => { const off = engine.on((dt, raw) => { t += raw; ms.push = Math.min(1, t / 1.6); if (t > 1.4) ms.dive = Math.min(1, (t - 1.4) / 1.1); if (t > 2.5) { off(); r(); } }); });
     const fade = h('div', 'whiteout'); this.root.appendChild(fade); requestAnimationFrame(() => fade.classList.add('on')); await sleep(700);
-    this.titleOff?.(); this.titleEl.remove(); ms.dispose(); this.menuScene = null;
+    this.titleOff?.(); this.titleEl.remove(); removeEventListener('resize', this._tsRs); ms.dispose(); this.menuScene = null;
     if (cont) load(); else { newGame(); try { localStorage.removeItem('phagoo_save_v1'); } catch {} }
     await this.onStart(cont); this.starting = false;
     fade.classList.remove('on'); setTimeout(() => fade.remove(), 1200);
@@ -117,20 +114,13 @@ export class UI {
   }
   panel(title, cls = '', o = {}) {
     const back = h('div', 'panelwrap fl ' + cls); const p = h('div', 'panel'); back.appendChild(p);
-    const name = String(title).toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
-    p.innerHTML = `<header><b class="ptitle">${esc(name)}</b><em class="pser">${o.code || 'BX'}-${serial(title)}</em><button class="pclose"><kbd>Esc</kbd><span>Back</span></button></header><div class="pwell"><div class="pbody"></div></div>`;
-    // the housing: chamfered sage steel (chips, scratches, grime, four screws); the well: a dark glass screen sunk in a bezel
-    const seed = Number(serial(title)) % 97, well = p.querySelector('.pwell');
-    const fit = (c, x, y, w, ht) => { // the bottom lip's fittings: a vent grille, the hazard strip, three lamps; welds down the sides
-      const by = y + ht - 7; pxVent(c, x + 16, by, Math.min(36, Math.floor(w * 0.12)), 4);
-      if (w > 160) pxHazard(c, x + Math.floor(w * 0.38), by + 1, Math.floor(w * 0.24), 3, seed);
-      pxLamps(c, x + w - 34, by + 2, ['g', 'a', o.alarm ? 'r' : 0]);
-      if (ht > 90) { pxWeld(c, x + 2, y + Math.floor(ht * 0.32), Math.floor(ht * 0.36), false); pxWeld(c, x + w - 5, y + Math.floor(ht * 0.32), Math.floor(ht * 0.36), false); }
-    };
-    const scale = () => Math.max(1, Math.min(3, Math.round(artPx())));
-    const fr = [pxFrame(p, { tone: 'sage', seed, wear: 0.7, chamfer: 7, scale, extra: fit }), pxFrame(well, { tone: 'dark', seed: seed + 3, well: 3, wellTint: 0x0c1411, scan: true, screws: false, wear: 0.2, chamfer: 4, scale })];
-    const ent = this.pushLayer(back, () => fr.forEach((f) => f.dispose())); p.querySelector('.pclose').onclick = () => ent.close(); back.onclick = (e) => { if (e.target === back) ent.close(); };
-    return { body: p.querySelector('.pbody'), well, close: () => ent.close(), el: back, panel: p, ent };
+    p.innerHTML = `<header><b class="ptitle">${esc(String(title).toUpperCase())}</b><em class="pser">${o.code || 'BX'}-${serial(title)}</em><button class="pclose"><kbd>Esc</kbd><span>Back</span></button></header><div class="pwell"><div class="pbody"></div></div>`;
+    // the housing: a riveted blackened-steel case, hazard chevrons on the bottom lip, a vein cable clamped along the top,
+    // and the tissue lining sunk below the title band (re-painted whenever the case changes size)
+    const ent = this.pushLayer(back); p.querySelector('.pclose').onclick = () => ent.close(); back.onclick = (e) => { if (e.target === back) ent.close(); };
+    const dress = () => { const px = artPx(), hd = Math.max(0, Math.round((p.querySelector('.pwell').offsetTop) / px) - 8); skin(p, 'case', { frame: 8, head: hd, hazard: true, vein: true, serial: `${o.code || 'BX'}-${serial(title)}`, seed: title, nv: 3 }); };
+    requestAnimationFrame(dress);
+    return { body: p.querySelector('.pbody'), well: p.querySelector('.pwell'), close: () => ent.close(), el: back, panel: p, ent };
   }
   closeAll() { while (this.stack.length) this.stack[this.stack.length - 1].close(); }
   confirm(text, yes) {
@@ -225,24 +215,6 @@ export class UI {
     back.onclick = (e) => { if (e.target === back) ent.close(); };
     const off = engine.on((dt, raw) => { if (!back.isConnected) return off(); if (this.stack[this.stack.length - 1] !== ent) return; L.tick(); });
   }
-  // dossier in the pause menu: vitals, the AB-47 sprite, learned skills
-  operatorFile() {
-    const P = this.game?.player, f = h('aside', 'opfile'), px = artPx();
-    const room = ROOMS[S.room]?.name || '—', masks = P ? `${P.masks ?? Math.ceil(P.hp / (ST.HP_PER_MASK || 20))}/${P.maxMasks ?? 5}` : '—';
-    const skills = ST.SKILLS || Object.keys(SKILL_TEXT), have = skills.filter((k) => S.skills?.[k]).length;
-    const gid = (() => { try { return ARS.loadoutIds?.()[0]; } catch { return null; } })() || P?.gun?.id || 'ab_rifle', w = weapon(gid);
-    f.innerHTML = `<div class="ofh"><b>OPERATOR FILE</b><em>PHG-${serial(S.room + S.level)}</em></div>
-      <div class="ofid"><span class="tape">PHAGOO</span><i class="stamp">ACTIVE</i></div>
-      <dl><dt>LEVEL</dt><dd>${S.level ?? 1}</dd><dt>MASKS</dt><dd>${masks}</dd><dt>GLUCOSE</dt><dd>${S.glucose ?? 0}</dd><dt>SECTOR</dt><dd>${esc(room)}</dd><dt>TIME</dt><dd>${fmtTime(S.playTime)}</dd></dl>
-      <div class="ofh sub"><b>SIDEARM</b><em>${esc(w?.short || 'AB-47')}</em></div><div class="oflo"></div>
-      <div class="ofh sub"><b>SKILLS</b><em>${have}/${skills.length}</em></div><div class="ofskills"></div>`;
-    const lo = f.querySelector('.oflo'), row = h('div', 'ofw'), win = h('div', 'ofwin'); row.appendChild(win);
-    try { win.appendChild(canvasAt(gunSprite(gid, S.look, { w: 52, h: 19, yaw: 0.36 }), px)); } catch {}
-    const G = P?.gun; row.appendChild(h('div', 'ofwi', `<small>${esc(w?.cls || 'ANTIBODY RIFLE')}</small><b>${esc(w?.name || w?.short || 'AB-47')}</b><span>${G ? `MAG ${G.mag ?? '-'}/${G.magMax ?? w?.mag ?? '-'}` : ''}</span>`)); lo.appendChild(row);
-    const sk = f.querySelector('.ofskills');
-    for (const id of skills) { const on = !!S.skills?.[id], i = h('i', on ? '' : 'off'); i.title = SKILL_TEXT[id]?.name || id; i.appendChild(canvasAt(getIconSprite(SKILL_TEXT[id]?.icon || 'skill_' + id, 0), px)); sk.appendChild(i); }
-    return f;
-  }
   async toTitle() { const f = h('div', 'whiteout black'); this.root.appendChild(f); requestAnimationFrame(() => f.classList.add('on')); await sleep(700); this.game?.teardown(); this.mainMenu(true); f.classList.remove('on'); setTimeout(() => f.remove(), 1200); }
   async reloadFromSave() { const f = h('div', 'whiteout black'); this.root.appendChild(f); requestAnimationFrame(() => f.classList.add('on')); await sleep(700); load(); await this.onStart(true); f.classList.remove('on'); setTimeout(() => f.remove(), 1200); }
   openUpgrade() { this.upgrade?.(); }
@@ -258,3 +230,20 @@ export class UI {
   }
 }
 export { keyify };
+
+// ---------------------------------------------------------------- the title sign
+let _sign = null, _signFonts = false; fontsReady.then(() => { _signFonts = true; _sign = null; });
+/** PHAGOO stencilled on a riveted blackened-steel plate: tendon straps lash it, a vein cable runs along the top, a brass
+ *  strip under the name is stamped with the unit, hazard chevrons on the bottom lip */
+function titleSign() {
+  if (_sign) return _sign; const W = 300, H = 104, R = new Relief(W, H, { seed: 77 });
+  paintKind(R, 'case', 77, { x: 1, y: 6, w: W - 3, hh: H - 9, frame: 7, well: false, hazard: true, vein: true, cham: 8 });
+  // the name: Superwide at 3×, bone-ivory spray with a painted shadow, worn
+  const m = R.text('PHAGOO', W / 2, 22, { font: 'Superwide', size: 30, ls: 3, align: 'center' }), sh = R.text('PHAGOO', W / 2 + 2, 24, { font: 'Superwide', size: 30, ls: 3, align: 'center' });
+  R.paint(R.sub(sh, m), '#0a0606', { a: 0.7 }); R.paint(m, '#ecdcc0', { a: 0.97, wear: 0.07, seed: 5 }); R.emboss(m, 0.35, { bevel: 0.6 });
+  // brass strip, stamped
+  const bw = 196, bx = Math.round(W / 2 - bw / 2); paintKind(R, 'brass', 78, { x: bx, y: 66, w: bw, hh: 15 }); stamp(R, 'IMMUNE FIELD CORPS  WBC-01', W / 2, 69, { font: 'RuneMono', size: 12, ls: 1, align: 'center', col: '#2a1806', a: 0.85 });
+  // tendon straps lashing the ends of the plate
+  for (const x of [18, W - 28]) { const st = R.rect(x, 0, 10, H, { r: 2 }); R.solid(st, { z: 4.6, h: 2.6, bevel: 2, mat: 'sinew', profile: 'pillow', seed: x }); R.solid(R.rect(x - 1, H / 2 - 5, 12, 10, { r: 1 }), { z: 7.4, h: 1.6, bevel: 1, mat: 'black' }); R.rivet(x + 5, H / 2, 1.6, { mat: 'brass', z: 9 }); }
+  return (_sign = R.render({ rim: INK, rimA: 0.95, drop: [3, 3], dropA: 0.5, shadowLen: 12 }));
+}

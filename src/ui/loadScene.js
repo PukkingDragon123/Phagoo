@@ -44,8 +44,8 @@ export class LoadScene {
     const sc = (this.scene = engine.scene); this.objs = []; this.t = 0; this.p = 0; this.shown = 0;
     this.prev = { bg: sc.background?.clone?.(), fog: sc.fog?.density, paper: engine.paint?.uniforms.get('uPaper').value, vig: engine.vignette?.darkness };
     if (engine.vignette) engine.vignette.darkness = 0;
-    if (sc.background?.isColor) sc.background.set(0x000000); else sc.background = new THREE.Color(0x000000); if (sc.fog) sc.fog.density = 0;
-    engine.hemi.color.set(0xfff0f4); engine.hemi.groundColor.set(0x1a0810); engine.hemi.intensity = 0.7; engine.key.color.set(0xfff0e0); engine.key.intensity = 2.8; engine.rim.color.set(0x9fc8ff); engine.rim.intensity = 2.2;
+    if (sc.background?.isColor) sc.background.set(0x1a0608); else sc.background = new THREE.Color(0x1a0608); if (sc.fog) sc.fog.density = 0;
+    engine.hemi.color.set(0xfff0f4); engine.hemi.groundColor.set(0x1a0810); engine.hemi.intensity = 0.7; engine.key.color.set(0xfff0e0); engine.key.intensity = 2.8; engine.rim.color.set(0xff8a60); engine.rim.intensity = 2.2;
     const hero = (this.hero = new CellModel({ R: 0.85, face: { teeth: true }, scene: sc, opacity: 0.95, core: 0.5 })); hero.face.set('determined'); this.add(hero.root);
     hero.applyLook(S.look); this.gunId = S.loadout?.primary || 'ab_rifle'; hero.setGun(this.gunId); hero.gunAuto = true; hero.dropMags = true;
     this.fireT = 0; this.shots = 0; this.reloadT = -1; this.bullets = []; this.aim = V(1, 0, 0);

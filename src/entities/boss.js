@@ -80,7 +80,7 @@ export class Boss extends Entity {
       this.tents.push({ piv, rest: rest[i - 1], ang: rest[i - 1], target: rest[i - 1], len: (this.tentLen || 4.2) + R * 0.84, k: 6, raise: 0 });
     }
     // face (upper front)
-    this.face = new Face({ size: 256, eyeSize: 1.35, eyeGap: 1.25, brows: true, browThick: 1.6, ink: '#150a02', cheeks: '#c86a2a' }); this.face.set('evil');
+    this.face = new Face({ size: 256, germ: true, eyeSize: 1.35, eyeGap: 1.25, brows: true, browThick: 1.6, ink: '#150a02', cheeks: '#c86a2a' }); this.face.set('evil');
     const fm = faceDecal(this.face, 5.15, 1.05); fm.rotation.x = -0.42; g.add(fm); this.faceMesh = fm;
     // SOLDIER-LOOK: the enemy general — peaked officer's cap, gold epaulettes, a row of medals (unit-sphere gear x body radius 5)
     const tar = this.type === 'boss_tar', key = tar ? 'tar' : 'plaque';

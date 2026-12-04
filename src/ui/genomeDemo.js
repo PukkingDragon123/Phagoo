@@ -1,7 +1,8 @@
-// GENOME DEMO BAY — the reader head's CRT (genome.js) shows a live 3D clip of PHAGOO using the gene you are inspecting.
-// A second CellModel (the player's own look, the AB-47 in hand) floats in a small lit test chamber with practice germs; a script
-// per demo verb drives his aim, gun kicks, reloads, hand controllers, squash, spin and face, with rounds, sparks, rings and a
-// shield bubble. Rendered into a 192 x 144 render target before the main frame; the rig puts it on the screen.
+// GENOME DEMO BAY — the inspection porthole (loadout.js) shows a live 3D clip of PHAGOO using the gene you are inspecting.
+// A second CellModel (the player's own look, the AB-47 in hand) floats in a test chamber cut into a blood vessel (muscle wall,
+// a steel deck, a vein main, a brass gauge, red cells drifting past) with practice germs; a script per demo verb drives his aim,
+// gun kicks, reloads, hand controllers, squash, spin and face, with rounds, sparks, rings and a shield bubble. Rendered into a
+// render target sized to the porthole's on-screen pixels (resize(w, h)) before the main frame.
 // Verbs come from node.demo (data.js) or, failing that, from the gene's fx keys; mutation genes map by id. Owner: SKILLTREE.
 import * as THREE from 'three';
 import { CellModel } from '../entities/cellModel.js';
@@ -11,7 +12,7 @@ import { Face, faceDecal } from '../gfx/face.js';
 import { WEAPONS } from '../game/arsenal.js';
 import { S } from '../game/state.js';
 import { clamp, lerp, rand, TAU } from '../core/math.js';
-import { SCR_PX } from './genome.js';
+import { PAL, fleshTex, metalTex, hazardTex, boneTex, stencilTex } from './tree/mats.js';
 
 // ---------------------------------------------------------------- which clip a gene plays
 const FX_VERB = [
@@ -30,21 +31,9 @@ export function demoFor(n) {
   for (const [k, v] of FX_VERB) if (n.fx?.[k]) return v; return 'mutate';
 }
 
-// ---------------------------------------------------------------- the set
-const cvs = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-function tex(c, rx = 1, ry = 1) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = THREE.NearestFilter; t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(rx, ry); return t; }
-function tileCanvas() { // pale mint wall tiles with grout, a little grime
-  const c = cvs(32, 32), g = c.getContext('2d'); g.fillStyle = '#d6e8de'; g.fillRect(0, 0, 32, 32);
-  for (let i = 0; i < 70; i++) { g.fillStyle = Math.random() < 0.5 ? '#cfe2d7' : '#ddeee4'; g.fillRect((Math.random() * 32) | 0, (Math.random() * 32) | 0, 1, 1); }
-  g.fillStyle = '#a9c5b5'; g.fillRect(0, 15, 32, 1); g.fillRect(0, 31, 32, 1); g.fillRect(15, 0, 1, 16); g.fillRect(31, 16, 1, 16);
-  g.fillStyle = '#eef7f1'; g.fillRect(0, 0, 15, 1); g.fillRect(0, 16, 32, 1); return c;
-}
-function floorCanvas() { // steel deck plate with a tread pattern
-  const c = cvs(32, 32), g = c.getContext('2d'); g.fillStyle = '#b9c1c3'; g.fillRect(0, 0, 32, 32);
-  for (let y = 2; y < 32; y += 8) for (let x = 2; x < 32; x += 8) { g.fillStyle = '#d3d9da'; g.fillRect(x + ((y / 8) % 2) * 4, y, 3, 1); g.fillStyle = '#9aa3a6'; g.fillRect(x + ((y / 8) % 2) * 4, y + 1, 3, 1); }
-  g.fillStyle = '#8d9699'; g.fillRect(0, 31, 32, 1); g.fillRect(31, 0, 1, 32); return c;
-}
-function hazardCanvas() { const c = cvs(32, 4), g = c.getContext('2d'); for (let x = 0; x < 32; x++) for (let y = 0; y < 4; y++) { g.fillStyle = (((x + y) / 4) | 0) % 2 ? '#3d4549' : '#ebb43c'; g.fillRect(x, y, 1, 1); } return c; }
+// ---------------------------------------------------------------- the set (the tree's own hand-painted flesh / metal, uv-tiled per surface)
+function tiled(geo, ru, rv) { const uv = geo.attributes.uv; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * ru, uv.getY(i) * rv); return geo; }
+const surf = (T, o = {}) => new THREE.MeshStandardMaterial({ map: T.map, roughnessMap: T.rough, roughness: o.rough ?? 0.55, metalness: o.metal ?? 0, flatShading: true, envMapIntensity: 0.5, emissive: o.emissive ?? 0x000000 });
 const toon = (color, o = {}) => new THREE.MeshLambertMaterial({ color, flatShading: true, ...o });
 function yGeo() {
   const parts = [new THREE.BoxGeometry(0.3, 0.07, 0.06).translate(-0.15, 0, 0)];
@@ -80,14 +69,14 @@ class Germ {
 // ---------------------------------------------------------------- the bay
 const _v = new THREE.Vector3(), _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _c = new THREE.Color();
 export class DemoBay {
-  constructor() {
-    const [W, H] = SCR_PX; this.W = W; this.H = H;
+  constructor(W = 192, H = 144) {
+    this.W = W; this.H = H;
     this.rt = new THREE.WebGLRenderTarget(W, H, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: true, generateMipmaps: false });
-    const sc = (this.scene = new THREE.Scene()); sc.background = new THREE.Color('#dfeee6');
+    const sc = (this.scene = new THREE.Scene()); sc.background = new THREE.Color('#2a0910'); sc.fog = new THREE.Fog('#2a0910', 7, 16);
     this.cam = new THREE.PerspectiveCamera(30, W / H, 0.1, 40); this.cam.position.set(0.15, 0.3, 6.2); this.cam.lookAt(0.15, -0.05, 0);
-    sc.add(new THREE.HemisphereLight(0xffffff, 0xb6c3bd, 1.5));
-    const key = new THREE.DirectionalLight(0xfff4e6, 1.9); key.position.set(-3, 5, 6); sc.add(key);
-    const fill = new THREE.DirectionalLight(0xe8f4ff, 0.7); fill.position.set(4, 1, 3); sc.add(fill);
+    sc.add(new THREE.HemisphereLight(0xffd8c8, 0x3a0a12, 1.2));
+    const key = new THREE.DirectionalLight(0xffe2c0, 2.4); key.position.set(-3, 5, 6); sc.add(key);
+    const rim = new THREE.DirectionalLight(0xff5a48, 1.1); rim.position.set(4, 1, -3); sc.add(rim);
     this.buildSet();
     // the actor: PHAGOO in his own kit (the player's look), the AB-47 in hand
     this.actor = new CellModel({ R: 0.55, face: { teeth: true, eyeSize: 1.05 }, scene: sc }); sc.add(this.actor.root);
@@ -100,32 +89,37 @@ export class DemoBay {
     this.parts = []; this.pMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), 260); this.pMesh.frustumCulled = false; sc.add(this.pMesh);
     for (let i = 0; i < 260; i++) this.pMesh.setColorAt(i, _c.set('#ffffff'));
     this.rings = [0, 1, 2].map(() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, toneMapped: false })); m.visible = false; sc.add(m); return { m, t: 1, T: 1 }; });
-    this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8, 0, TAU, 0, 0.8), cellMaterial({ color: 0x8fd0f2, sheen: 0x3f9fdc, opacity: 0.88, core: 0.45, wobble: 0.02 }) /* reads on the pale bay wall */);
+    this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8, 0, TAU, 0, 0.8), cellMaterial({ color: 0x9fdcff, sheen: 0x4aa8e8, opacity: 0.86, core: 0.45, wobble: 0.02 }) /* cold blue: reads against the red chamber */);
     this.bubble.material.side = THREE.DoubleSide; this.bubble.visible = false; this.bubble.renderOrder = 7; this.actor.root.add(this.bubble);
     this.puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xa8e05a, transparent: true, opacity: 0.85, toneMapped: false })); this.puddle.visible = false; sc.add(this.puddle);
-    const bar = new THREE.Group(); const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.5, 8), new THREE.MeshLambertMaterial({ map: tex(hazardCanvas(), 1, 6) })); bar.add(post);
+    const bar = new THREE.Group(); const post = new THREE.Mesh(tiled(new THREE.CylinderGeometry(0.09, 0.09, 1.5, 8), 1, 6), surf(hazardTex(), { rough: 0.6 })); bar.add(post);
     for (let i = 0; i < 6; i++) { const sp = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.26, 5), toon(0xd84a3a)); sp.position.set(-0.12, -0.6 + i * 0.24, 0); sp.rotation.z = Math.PI / 2; bar.add(sp); }
     bar.visible = false; sc.add(bar); this.barrier = bar;
     this.glob = []; for (let i = 0; i < 6; i++) { const m = new THREE.Mesh(new THREE.IcosahedronGeometry(0.1, 0), toon(0x9be070)); m.visible = false; sc.add(m); this.glob.push({ m, live: false }); }
     this.verb = 'idle'; this.t = 0; this.s = {}; this.node = null; this.ctl = { arms: [null, null] };
   }
   get texture() { return this.rt.texture; }
+  resize(w, h) { w = Math.max(32, Math.round(w)); h = Math.max(24, Math.round(h)); if (w === this.W && h === this.H) return; this.W = w; this.H = h; this.rt.setSize(w, h); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
   buildSet() {
-    const sc = this.scene;
-    const wall = new THREE.Mesh(new THREE.PlaneGeometry(14, 7), new THREE.MeshLambertMaterial({ map: tex(tileCanvas(), 14, 7) })); wall.position.set(0, 0.6, -2.4); sc.add(wall);
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 5), new THREE.MeshLambertMaterial({ map: tex(floorCanvas(), 14, 5) })); floor.rotation.x = -Math.PI / 2; floor.position.set(0, -1.25, 0); sc.add(floor);
-    const curb = new THREE.Mesh(new THREE.BoxGeometry(14, 0.16, 0.2), new THREE.MeshLambertMaterial({ map: tex(hazardCanvas(), 28, 1) })); curb.position.set(0, -1.17, -2.3); sc.add(curb);
-    // a pipe run along the wall, brackets, a gauge, a ceiling lamp housing — the room has things in it
-    const pipeM = toon(0x9aa5a8), brass = toon(0xd6a84c), dark = toon(0x4b555b);
-    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 14, 8), pipeM); pipe.rotation.z = Math.PI / 2; pipe.position.set(0, 1.55, -2.25); sc.add(pipe);
-    for (let x = -4; x <= 4; x += 2) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.16), dark); b.position.set(x, 1.55, -2.3); sc.add(b); }
-    const gauge = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.17, 0.06, 12), brass); gauge.rotation.x = Math.PI / 2; gauge.position.set(2.1, 1.2, -2.3); sc.add(gauge);
-    const face = new THREE.Mesh(new THREE.CircleGeometry(0.13, 12), new THREE.MeshBasicMaterial({ color: 0xf6f2e6 })); face.position.set(2.1, 1.2, -2.26); sc.add(face);
-    const needle = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.11, 0.01), new THREE.MeshBasicMaterial({ color: 0xc8483a })); needle.position.set(2.1, 1.23, -2.25); needle.rotation.z = -0.6; sc.add(needle); this.needle = needle;
-    const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.5), dark); lamp.position.set(0.1, 2.05, -0.6); sc.add(lamp);
-    const tube = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, 0.12), new THREE.MeshBasicMaterial({ color: 0xffffff })); tube.position.set(0.1, 1.98, -0.45); sc.add(tube);
-    const stencil = cvs(32, 16), g = stencil.getContext('2d'); g.fillStyle = '#6f8a7c'; g.font = "11px 'PixelSans', monospace"; g.textBaseline = 'top'; g.fillText('BAY 2', 2, 2); // ~1 texel per screen px at the wall
-    const st = new THREE.Mesh(new THREE.PlaneGeometry(1.03, 0.515), new THREE.MeshBasicMaterial({ map: tex(stencil), transparent: true, alphaTest: 0.5 })); st.position.set(-2.25, 1.05, -2.38); sc.add(st);
+    const sc = this.scene, add = (m, x, y, z, rx = 0, ry = 0, rz = 0) => { m.position.set(x, y, z); m.rotation.set(rx, ry, rz); sc.add(m); return m; };
+    // muscle wall, a riveted steel deck with a hazard curb, the vein main with brass brackets, a gauge, a sodium lamp
+    add(new THREE.Mesh(tiled(new THREE.PlaneGeometry(14, 7), 4.2, 2.1), surf(fleshTex(PAL.flesh, { seed: 31, fascia: 2, veins: 2 }), { rough: 0.45, emissive: 0x220406 })), 0, 0.6, -2.4);
+    add(new THREE.Mesh(tiled(new THREE.PlaneGeometry(14, 5), 7, 2.5), surf(metalTex('#3a3f44', { seed: 9, chips: 2, rust: 1.5 }), { metal: 0.4, rough: 0.6 })), 0, -1.25, 0, -Math.PI / 2);
+    add(new THREE.Mesh(tiled(new THREE.BoxGeometry(14, 0.16, 0.2), 14, 0.5), surf(hazardTex(), { rough: 0.6 })), 0, -1.17, -2.3);
+    add(new THREE.Mesh(tiled(new THREE.CylinderGeometry(0.13, 0.13, 14, 10), 1, 6), surf(fleshTex('#6e1420', { seed: 4, fascia: 3, fat: 0 }), { rough: 0.3, emissive: 0x1a0204 })), 0, 1.55, -2.2, 0, 0, Math.PI / 2);
+    const brass = surf(metalTex(PAL.brass, { seed: 3, chips: 0.4, scratch: 1.5, under: '#f2e2b8' }), { metal: 0.85, rough: 0.35 }), dark = surf(metalTex('#1d1f22', { seed: 5 }), { metal: 0.3, rough: 0.6 });
+    for (let x = -4; x <= 4; x += 2) add(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.22), brass), x, 1.55, -2.25);
+    add(new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.19, 0.07, 14), brass), 2.1, 1.08, -2.3, Math.PI / 2);
+    add(new THREE.Mesh(new THREE.CircleGeometry(0.15, 14), surf(boneTex(), { rough: 0.6 })), 2.1, 1.08, -2.26);
+    this.needle = add(new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.12, 0.01), new THREE.MeshBasicMaterial({ color: 0xb01a1a })), 2.1, 1.11, -2.25, 0, 0, -0.6);
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.5), dark), 0.1, 2.05, -0.6);
+    add(new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, 0.12), new THREE.MeshBasicMaterial({ color: 0xffd9a0 })), 0.1, 1.98, -0.45);
+    add(new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshStandardMaterial({ map: stencilTex('TEST BAY 2', { w: 128, h: 32, size: 11, seed: 2 }), roughness: 0.6, metalness: 0.3 })), -2.3, 1.02, -2.37);
+    // red cells drifting past behind the glass
+    const rbc = new THREE.LatheGeometry([[0, -0.1], [0.45, -0.16], [0.82, -0.3], [1, -0.12], [1, 0.12], [0.82, 0.3], [0.45, 0.16], [0, 0.1]].map(([x, y]) => new THREE.Vector2(x, y)), 12);
+    const rm = new THREE.MeshStandardMaterial({ color: 0xb3242c, roughness: 0.4, flatShading: true, emissive: 0x2a0406 });
+    this.rbc = [0, 1, 2, 3].map((i) => add(new THREE.Mesh(rbc, rm), -4 + i * 2.6, -0.2 + (i % 2) * 1.6, -3.6 - (i % 3) * 0.8, 1.2, 0.4 * i, 0));
+    for (const r of this.rbc) r.scale.setScalar(0.45);
   }
   // ---------------- play a gene's clip
   play(n) {
@@ -183,6 +177,7 @@ export class DemoBay {
     for (const r of this.rings) { if (r.t >= r.T) { r.m.visible = false; continue; } r.t += dt; const u = clamp(r.t / r.T); r.m.position.set(r.x, r.y, 0.3); r.m.scale.setScalar(Math.max(0.01, r.r * (0.2 + 0.8 * Math.sqrt(u)))); r.m.material.opacity = 1 - u; }
     for (const g of this.glob) { if (!g.live) continue; g.t += dt; g.vy -= 2 * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.m.position.set(g.x, g.y, 0.2); g.m.rotation.z += dt * 8; if (g.t > 2 || Math.abs(g.x) > 4) { g.live = false; g.m.visible = false; } }
     if (this.needle) this.needle.rotation.z = -0.6 + Math.sin(this.t * 3) * 0.15;
+    if (this.rbc) this.rbc.forEach((r, i) => { r.position.x += dt * (0.35 + i * 0.07); if (r.position.x > 6) r.position.x = -6; r.rotation.y += dt * 0.4; });
   }
   kill(g, dead) { if (!dead || !g.alive) return; g.alive = false; this.spark(g.x, g.y, 16, ['#f2c46a', '#ffe9b0', '#ffffff', '#d98a3a'], { speed: 3, life: 0.45, up: 1 }); this.ring(g.x, g.y, 0.6, 0xffe9b0, 0.25); g.g.visible = false; g.respawn = 0.5; }
   render(renderer) {

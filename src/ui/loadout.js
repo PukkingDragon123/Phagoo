@@ -1,24 +1,27 @@
-// LOADOUT = the GENOME. The skill tree is the whole screen (no tabs, the one gun is upgraded here). Press L / Tab (or click
-// yourself out of combat, or LOADOUT in the pause menu): time stops, the camera dollies onto PHAGOO, the feed switches to the lab
-// and the gene lattice (src/ui/genome.js) powers up around the cell. Click a gene: the reader gantry drives over, the camera
-// closes in, and its CRT plays PHAGOO using that gene (src/ui/genomeDemo.js). Click it again, pull the lever, or press ENTER to
-// express it. Q / E step branches, arrows walk the lattice, wheel zooms, drag pans, F shows the whole lattice, Esc backs out.
-// DOM is minimal and floating (Alagard, ink-outlined, no boxes): BACK, the stores, a hover label. Owner: SKILLTREE.
+// LOADOUT = the GENOME. THE CELL IS THE TREE: press L / Tab (or click yourself out of combat, or GENOME in the pause menu) and
+// time stops, the feed cuts to PHAGOO as a giant cutaway war machine grown in living tissue (src/ui/tree/world.js).
+//   L1  the whole machine, breathing; stencil plates name its 11 sections (6 organelle rooms behind the porthole, 5 pods outside)
+//   L2  click a section: the camera dives through the plasma / the porthole, the room's iris membrane opens on its components
+//   L3  click a component: macro close-up from three-quarters, the readout plate (what it does, before > after, cost, what is
+//       missing) and a porthole with a live 3D clip of PHAGOO using it (genomeDemo.js). INSTALL: the part drops onto its socket,
+//       the clamps bite, fluid surges down its veins, lamps go green, the demo PHAGOO lights up.
+// Esc / right click backs out one level; wheel dives / backs out; drag looks around; arrows / WASD / d-pad walk; Enter / A
+// selects and installs; Q / E / bumpers step sections; Tab / L / Start closes. DOM is only crisp text pinned to 3D anchors.
+// Restores timeScale, the camera override, the render scene, post passes, the pixel pass and pause on close. Owner: SKILLTREE.
 import * as THREE from 'three';
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
 import * as IC from './icons3d.js';
 import { S, bus, slots, stats, buyNode, equip } from '../game/state.js';
 import { PARTS, MUTATIONS, SKILL_INFO } from '../game/data.js';
-import { clamp, lerp, ease } from '../core/math.js';
 import audio from '../audio/audio.js';
-import { GeneRig, BAYS, SOCK_KEYS, hatchShut, TEX, Z_FACE, READ_K, partName, findNode } from './genome.js';
-import { DemoBay } from './genomeDemo.js';
+import { TreeWorld, secName, secRole, findNode, hatchShut } from './tree/world.js';
+import { DemoBay, demoFor } from './genomeDemo.js';
 import './loadout.css';
 
 // ================================================================ data
 const MATS = ['glucose', 'protein', 'lipid', 'enzyme'];
-// gene effect → [label, stats()/slots() key, format]; unknown keys fall back to the gene's own description
+// gene effect -> [label, stats()/slots() key, format]; unknown keys fall back to the gene's own description
 const FX = {
   hp: ['MASKS', 'maxMasks', 'int'], mask: ['MASKS', 'maxMasks', 'int'], armor: ['HEAVY GUARD', 'armor', 'pct0'], regen: ['MASK REGROW', 'regenEvery', 'every'],
   dmg: ['PUNCH', 'dmg', 'pct'], reach: ['REACH', 'reach', 'pct'], fist: ['FIST', 'fist', 'pct'], charge: ['CHARGE', 'charge', 'pct'],
@@ -26,462 +29,443 @@ const FX = {
   speed: ['SWIM', 'speed', 'pct'], spin: ['SPIN', 'spin', 'pct'], dash: ['SPIN RANGE', 'dash', 'pct'], engulf: ['ENGULF', 'engulf', 'pct'], cdr: ['COOLDOWNS', 'cdr', 'neg'], aslot: ['ACTIVE SOCKETS', 'active', 'int'], pslot: ['PASSIVE SOCKETS', 'passive', 'int'],
   gunDmg: ['ROUND DMG', 'gunDmg', 'addpct'], gunMag: ['MAG', 'gunMag', 'mag'], gunRate: ['FIRE RATE', 'gunRate', 'addpct'], gunReload: ['RELOAD', 'gunReload', 'neg'],
 };
-const STATE_WORD = { own: 'EXPRESSED', ready: 'READY', poor: 'SHORT', lock: 'LOCKED', sealed: 'SEALED' };
-const IN_T = 1.3, OUT_T = 1.3, SWAP_IN = 0.3, SWAP_OUT = 0.45, FLY_IN = 1.05;
-let lastFocus = null; // the lattice reopens where you left it
+const fmt = (k, v) => { v = +v || 0; switch (k) { case 'int': return String(Math.round(v)); case 'pct': case 'pct0': return `${Math.round(v * 100)}%`; case 'addpct': return `+${Math.round(v * 100)}%`; case 'mag': return String(14 + Math.round(v)); case 'neg': return v ? `-${Math.round(v * 100)}%` : '0%'; case 'every': return v > 0 ? `${Math.round(v)}S` : 'OFF'; case 'ps': return `${Math.round(v)}/S`; default: return String(Math.round(v * 10) / 10); } };
+const WORD = { own: 'INSTALLED', ready: 'READY', poor: 'SHORT', lock: 'LOCKED', sealed: 'SEALED' };
+const SOCK_KEYS = { active: ['Q', '2', '3'], passive: ['I', 'II', 'III'] };
+const FADE_IN = 0.45, FADE_OUT = 0.32;
 
 // ================================================================ tiny utils
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const have = (k) => Math.floor(k === 'glucose' ? S.glucose || 0 : S.mats?.[k] || 0);
 const nice = (n) => { n = Math.floor(n || 0); return n >= 100000 ? Math.round(n / 1000) + 'K' : String(n); };
-const tkey = (x) => (x ? `${x.kind}:${x.id || x.pk || ''}:${x.sk || ''}:${x.i ?? ''}` : '');
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const artPx = () => (innerHeight >= 1400 ? 4 : innerHeight >= 900 ? 3 : 2); // theme.css --px tiers
-function smoothDamp(c, t, vel, k, T, dt) { // critically damped (Unity SmoothDamp)
-  const w = 2 / Math.max(1e-4, T), x = w * dt, e = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x), ch = c - t, tmp = ((vel[k] || 0) + w * ch) * dt;
-  vel[k] = ((vel[k] || 0) - w * tmp) * e; let o = t + (ch + tmp) * e; if (t - c > 0 === o > t) { o = t; vel[k] = (o - t) / Math.max(dt, 1e-5); } return o;
-}
-const fmt = (k, v) => { v = +v || 0; switch (k) { case 'int': return String(Math.round(v)); case 'pct': case 'pct0': return `${Math.round(v * 100)}%`; case 'addpct': return `+${Math.round(v * 100)}%`; case 'mag': return String(14 + Math.round(v)); case 'neg': return v ? `-${Math.round(v * 100)}%` : '0%'; case 'every': return v > 0 ? `${Math.round(v)}S` : 'OFF'; case 'ps': return `${Math.round(v)}/S`; default: return String(Math.round(v * 10) / 10); } };
+const clamp01 = (x) => Math.max(0, Math.min(1, x)), damp = (a, b, r, dt) => a + (b - a) * (1 - Math.exp(-r * dt));
+const easeIO = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2), easeOut = (x) => 1 - Math.pow(1 - x, 3);
+const tier = () => (innerHeight >= 1400 ? 3 : innerHeight >= 900 ? 2 : 1); // CSS text tiers (integer font multiples)
 const _url = new Map();
 function iconURL(name) { if (!name) return null; if (_url.has(name)) return _url.get(name); let u = null; try { if (IC.ICONS?.[name]) { const c = IC.getIconSprite?.(name, 0); if (c?.width) u = c.toDataURL(); } } catch {} _url.set(name, u); return u; }
-const icon = (name, cls = '') => { const u = iconURL(name); return u ? `<img class="lo-ic ${cls}" src="${u}" alt="">` : ''; };
-const nodeOf = (id) => findNode(id);
+const icon = (name, cls = '') => { const u = iconURL(name); return u ? `<img class="tr-ic ${cls}" src="${u}" alt="">` : ''; };
+const ric = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 400 }) : setTimeout(() => f(null), 60));
+const _v = V3(), _w = V3(), _ndc = new THREE.Vector2(), _ray = new THREE.Raycaster();
 
 // ================================================================ the screen
-const _v = V3(), _w = V3(), _ndc = new THREE.Vector2();
-const fwdMove = (e) => dispatchEvent(new MouseEvent('mousemove', { clientX: e.clientX, clientY: e.clientY }));
-// the lab feed: bright, neutral; the glass is unlit, the machinery toon-lit
-const LAB = { hemiSky: new THREE.Color(0xffffff), hemiGnd: new THREE.Color(0xb3bcb9), key: new THREE.Color(0xfff6ea), fill: new THREE.Color(0xf4f6f2), bg: new THREE.Color(0xd9ddd6), ink: new THREE.Color(0.1, 0.12, 0.13) };
 export class LoadoutScreen {
   constructor(ui) {
-    this.ui = ui; this.phase = null; this.t = 0; this.rig = null; this.demo = null; this.cam = {}; this.vel = {}; this.view = { cx: 0, cy: 0, k: 1 }; this.focus = { kind: 'overview' }; this.insp = null;
+    this.ui = ui; this.phase = null; this.world = null; this.demo = null; this.level = 1; this.pk = null; this.id = null; this.time = 0;
+    this.orb = { yaw: 0, pitch: 0, ty: 0, tp: 0 }; this.par = { x: 0, y: 0 }; this.shake = 0; this.lastPk = null;
+    try { document.fonts?.load?.("17px 'Superwide'"); document.fonts?.load?.("11px 'RuneMono'"); } catch {}
+    setTimeout(() => this.prewarm(), 2500); // build the machine in idle slices during play, so the first open is instant
     this.debug = { // screenshot / test helpers (window.__loadout.debug)
       rich: () => { S.glucose = 9999; for (const k of ['protein', 'lipid', 'enzyme']) S.mats[k] = 99; bus.emit('stats'); return 'ok'; },
       poor: () => { S.glucose = 30; for (const k of ['protein', 'lipid', 'enzyme']) S.mats[k] = 0; bus.emit('stats'); return 'ok'; },
-      ch2: (on = true) => { S.flags.ch2 = !!on; if (!on) delete S.flags.rigHatch; if (this.rig?.built) { this.rig.pendingHatch = !!on && !S.flags.rigHatch; if (this.rig.pendingHatch && this.phase === 'on') this.hatchT = 0.3; if (!on) this.rig.sync(true); } bus.emit('stats'); return 'ok'; },
+      ch2: (on = true) => { S.flags.ch2 = !!on; if (!on) delete S.flags.rigHatch; bus.emit('stats'); this.world?.sync(true); return 'ok'; },
       muts: () => { for (const id of Object.keys(MUTATIONS)) S.mutations[id] = { lv: 1 + (id.length % 3), xp: 0 }; bus.emit('mutation'); return 'ok'; },
-      nodes: (ids) => { for (const id of ids) S.nodes[id] = true; bus.emit('node'); bus.emit('stats'); return 'ok'; },
-      state: () => ({ phase: this.phase, focus: this.focus, insp: this.insp, hover: this.hover, A: this.A, k: this.view.k, kNow: this.kNow, demo: this.demo?.verb, hatch: this.rig?.hatchState, area: this.area }),
-      hover: (t) => { this.forceHover = t ? (typeof t === 'string' ? { kind: 'node', id: t } : t) : null; return 'ok'; },
-      focus: (f) => { this.setFocus(f, true); return 'ok'; },
-      inspect: (id) => { this.inspect(typeof id === 'string' ? { kind: 'node', id } : id); return 'ok'; },
-      express: (id) => this.express(id || this.insp?.id),
-      lever: () => { this.lever(); return 'ok'; },
-      zoom: (k) => { this.zoomTo(k); return 'ok'; },
+      nodes: (ids) => { for (const id of ids) S.nodes[id] = true; bus.emit('node'); bus.emit('stats'); this.world?.sync(true); return 'ok'; },
+      state: () => ({ phase: this.phase, level: this.level, pk: this.pk, id: this.id, sel: this.sel, hover: this.hover, fly: !!this.fly, openMs: this.openMs, built: this.world?.done, base: this.world?.base, demo: this.demo?.verb, draws: engine.renderer.info.render.calls, tris: engine.renderer.info.render.triangles }),
+      cell: () => { this.go({ level: 1 }); return 'ok'; },
+      sec: (pk) => { this.go({ level: 2, pk }); return 'ok'; },
+      inspect: (id) => { const f = findNode(id); if (f) this.go({ level: 3, pk: f.pk, id }); return 'ok'; },
+      install: (id) => this.install(id || this.id),
+      back: () => { this.back(); return 'ok'; },
+      hover: (t) => { this.forceHover = t || null; return 'ok'; },
       demo: (v) => { if (this.demo) { this.demo.verb = v; this.demo.restart(); } return this.demo?.verb; },
       t: (s) => { this.demo && (this.demo.t = s); return 'ok'; },
+      snap: () => { if (this.fly) this.fly.t = this.fly.T; return 'ok'; },
     };
   }
   get isOpen() { return !!this.phase; }
   toggle(o) { if (this.phase) { if (this.phase !== 'out') this.close(); } else this.open(o); }
   sfx(n, o) { const g = this.g; try { if (g?.sfx) g.sfx(n, o); else audio.play(n, o); } catch {} }
+  prewarm() {
+    if (this.world?.done) return; if (!engine.renderer) { setTimeout(() => this.prewarm(), 1000); return; }
+    const step = (dl) => {
+      if (this.phase) return; // the open screen pumps it itself
+      try { this.world ||= new TreeWorld(engine.renderer); this.world.pump(Math.max(2, Math.min(6, dl?.timeRemaining?.() ?? 5))); } catch (e) { console.warn('[genome] prewarm', e); return; }
+      if (!this.world.done) ric(step); else this.compile();
+    };
+    ric(step);
+  }
+  compile() { if (this.compiled || !this.world?.done) return; this.compiled = true; try { engine.renderer.compileAsync?.(this.world.scene, engine.camera)?.catch?.(() => {}); } catch {} }
 
   // ---------------------------------------------------------------- open / close
   open(opts = {}) {
     const g = this.ui.game, P = g?.player;
     if (this.phase || !g || !P || P.dead || g.cutscene || g.paused || g.transitioning || this.ui.open || engine.rig.override) return false;
-    this.g = g; this.P = P; this.m = P.model;
-    this.hover = null; this.press = null; this.forceHover = null; this.fly = null; this.insp = null; this.tipKey = '';
-    try { this.rig ||= new GeneRig(); this.rig.cue = (n, x) => this.cue(n, x); this.rig.pendingHatch = !hatchShut() && !S.flags?.rigHatch; this.rig.attach(engine.scene, P, this.m); this.rig.inspect(null); this.rig.rd.x = this.rig.park.x; this.rig.rd.y = this.rig.park.y; }
-    catch (e) { console.error('[loadout] rig failed', e); this.rig?.detach?.(); return false; }
-    try { this.demo ||= new DemoBay(); this.rig.setScreen(this.demo.texture); this.demo.play(null); } catch (e) { console.warn('[loadout] demo bay', e); this.demo = null; }
-    try { this.buildDom(); } catch (e) { console.error('[loadout] build failed', e); this.dom?.remove(); this.dom = null; this.rig.detach(); return false; }
-    this.phase = 'in'; this.pt = 0; this.t = 0; this.A = 0; this.A0 = 1; this.labK = 0; this.swapped = false; this.blinked = false; this.lastSfx = 0; this.shake = 0; this.kick = null; this.hatchT = 0;
-    const sc = engine.scene, pu = engine.paint?.uniforms, uv = (n) => pu?.get(n)?.value;
+    const t0 = performance.now(); this.g = g; this.P = P;
+    try { this.world ||= new TreeWorld(engine.renderer); const W = this.world; W.cue = (n, s) => this.cue(n, s); if (opts.focus?.pk) W.prioritize(opts.focus.pk); let n = 0; while (!W.base && n++ < 400) W.pump(40); }
+    catch (e) { console.error('[genome] world failed', e); return false; }
+    try { this.demo ||= new DemoBay(256, 192); } catch (e) { console.warn('[genome] demo bay', e); this.demo = null; }
+    try { this.buildDom(); } catch (e) { console.error('[genome] dom failed', e); this.dom?.remove(); this.dom = null; return false; }
+    const W = this.world, cam = engine.camera, pu = engine.paint?.uniforms, uv = (n) => pu?.get(n)?.value;
+    if (!hatchShut() && !S.flags?.rigHatch && [...W.sections.values()].some((s) => s.ch2)) { W.unseal = { t: -1.1 }; S.flags.rigHatch = true; }
     this.prev = {
-      timeScale: engine.timeScale, override: engine.rig.override, fogC: sc.fog?.color?.clone(), fogD: sc.fog?.density, bg: sc.background?.isColor ? sc.background.clone() : null, envI: sc.environmentIntensity,
-      hemi: engine.hemi && { s: engine.hemi.color.clone(), g: engine.hemi.groundColor.clone(), i: engine.hemi.intensity }, key: engine.key && { c: engine.key.color.clone(), i: engine.key.intensity },
-      rim: engine.rim && { c: engine.rim.color.clone(), i: engine.rim.intensity }, fill: engine.fill && { c: engine.fill.color.clone(), i: engine.fill.intensity },
-      vig: engine.vignette && { o: engine.vignette.offset, d: engine.vignette.darkness }, bloom: engine.bloom?.intensity, final: engine.passFinal?.enabled,
+      timeScale: engine.timeScale, override: engine.rig.override, scene: engine.renderPass?.scene, bloom: engine.passDof?.enabled, motion: engine.passMotion?.enabled, skip: engine.skipMain,
+      fov: cam.fov, near: cam.near, far: cam.far, vig: engine.vignette && { o: engine.vignette.offset, d: engine.vignette.darkness },
       paint: pu && { ink: uv('uInkC')?.clone?.(), edge: uv('uEdgeK'), dith: uv('uPaint'), paper: uv('uPaper'), lev: uv('uLevels'), inkK: uv('uInk') },
     };
     g.paused = true; g.loadoutOpen = true; engine.timeScale = 0; g.hud?.show?.(false); try { audio.setLowpass?.(0.72); } catch {}
-    const R = engine.rig, cp = engine.camera.position, U = this.rig.U || 1, zf = Z_FACE * U;
-    this.cam = { cx: (cp.x - P.x) / U, cy: (R.y - P.y) / U, ld: Math.log(Math.max(1, cp.z - P.z - zf)), po: cp.y - R.y }; this.cam0 = { ...this.cam }; this.vel = {};
-    this.pixelate(); this.measure();
-    // reopen where you left it (a branch, never mid-inspect); first time: the gun
-    const f0 = opts.focus || (lastFocus?.kind === 'bay' && this.rig.bays.has(lastFocus.pk) ? lastFocus : this.rig.bays.has('gun') ? { kind: 'bay', pk: 'gun' } : { kind: 'overview' });
-    this.focus = f0; const T = this.viewFor(this.focus); this.view = { ...T };
-    this.fly = { t: 0, T: FLY_IN, from: { ...this.cam }, bump: 0 };
-    this.m?.face?.set?.('determined', 1.2); this.exprT = 1.4; this.puffT = 0.8;
-    this.off = engine.on((dt, raw) => this.tick(raw)); this.offLate = engine.onLate(() => this.late()); this.wall = performance.now();
+    // the feed: the machine's own scene; no bloom / motion blur / DOF; a finer, quieter pixel pass with a deep maroon ink
+    if (engine.renderPass) engine.renderPass.scene = W.scene; engine.skipMain = false;
+    if (engine.passDof) engine.passDof.enabled = false; if (engine.passMotion) engine.passMotion.enabled = false;
+    if (pu) { const s = (n, v) => { const u = pu.get(n); if (u) u.value = v; }; s('uPaint', 0.14); s('uPaper', 1); s('uLevels', 30); s('uInk', 0.55); s('uEdgeK', 0.1); pu.get('uInkC')?.value?.setRGB?.(0.05, 0.008, 0.014); }
+    if (engine.vignette) { engine.vignette.offset = 0.28; engine.vignette.darkness = 0.66; }
+    cam.near = 0.25; cam.far = 420; cam.updateProjectionMatrix();
+    // camera: swoop in from the plasma to the whole machine (or straight to a requested section)
+    this.level = 1; this.pk = null; this.id = null; this.sel = null; this.hover = null; this.forceHover = null; this.press = null; this.orb = { yaw: 0, pitch: 0, ty: 0, tp: 0 }; this.shake = 0;
+    const f0 = opts.focus?.pk && W.sections.has(opts.focus.pk) ? { level: 2, pk: opts.focus.pk } : { level: 1 }; const p1 = this.poseFor({ level: 1 });
+    this.cam = { pos: p1.pos.clone().add(V3(-26, 22, 95)), look: p1.look.clone().add(V3(-6, 8, 0)) };
+    this.setLevel(f0); this.fly = { from: { pos: this.cam.pos.clone(), look: this.cam.look.clone() }, t: 0, T: 1.5, arc: 0, open: true };
+    this.phase = 'in'; this.pt = 0; this.time = 0; this.openT0 = t0; this.openMs = null; this.dirty = true; this.applyOverride();
+    this.off = engine.on((dt, raw) => this.tick(raw)); this.offLate = engine.onLate(() => this.late());
     this.offKey?.(); this.offKey = input.onKey((c, e) => this.onKey(c, e));
-    const dirty = () => (this.dirty = true); this.unsub = ['stats', 'node', 'equip', 'mutation', 'glucose', 'levelup', 'skill'].map((e) => bus.on(e, dirty));
-    this.onResize = () => { this.pixelate(); this.measure(); if (this.focus.kind !== 'free') this.setFocus(this.focus, false, true); }; addEventListener('resize', this.onResize);
+    const dirty = () => { this.dirty = true; this.world?.sync(); }; this.unsub = ['stats', 'node', 'equip', 'mutation', 'glucose', 'levelup', 'skill'].map((e) => bus.on(e, dirty));
+    this.onResize = () => { this.dirty = true; this.portDirty = true; this.setTier(); }; addEventListener('resize', this.onResize);
     this.renderAll(); requestAnimationFrame(() => this.dom?.classList.add('in'));
-    this.sfx('ui_open'); this.sfx('current_whoosh', { vol: 0.35, pitch: 0.7, delay: 0.1 });
+    this.sfx('ui_open'); this.sfx('current_whoosh', { vol: 0.4, pitch: 0.6, delay: 0.08 });
     return true;
   }
   close() {
-    if (!this.phase || this.phase === 'out') return; this.A0 = this.A; this.phase = 'out'; this.pt = 0; this.blinked = false; this.hover = null; this.endPress(); this.fly = null;
-    if (this.focus.kind === 'bay') lastFocus = { ...this.focus }; else if (this.insp?.kind === 'node') { const pk = this.rig.nodes.get(this.insp.id)?.pk; if (pk) lastFocus = { kind: 'bay', pk }; }
-    this.insp = null; this.rig?.inspect(null);
-    this.dom.classList.remove('in', 'ready'); this.dom.classList.add('out'); this.setCursor(null); this.sfx('ui_close'); this.sfx('gun_bolt', { vol: 0.35, pitch: 0.8, delay: 0.12 });
-    this.m?.face?.set?.('happy', 0.6);
+    if (!this.phase || this.phase === 'out') return; this.phase = 'out'; this.pt = 0; this.hover = null; this.endPress();
+    this.lastPk = this.pk; this.dom?.classList.remove('in'); this.dom?.classList.add('out'); this.setCursor(null);
+    this.sfx('ui_close'); this.sfx('gun_bolt', { vol: 0.35, pitch: 0.8, delay: 0.1 });
+    const p = this.poseFor({ level: 1 }); this.fly = { from: { pos: this.cam.pos.clone(), look: this.cam.look.clone() }, to: { pos: p.pos.clone().add(V3(0, 6, 40)), look: p.look }, t: 0, T: FADE_OUT + 0.1, arc: 0 };
   }
   finish() {
-    if (!this.phase) return; const g = this.g, p = this.prev || {}; this.phase = null;
+    if (!this.phase) return; const g = this.g, p = this.prev || {}, cam = engine.camera; this.phase = null;
     this.off?.(); this.offLate?.(); this.offKey?.(); this.offKey = null; this.unsub?.forEach((f) => f()); this.unsub = null; removeEventListener('resize', this.onResize); this.endPress();
-    this.showWorld(); this.applyLab(0); this.rig?.detach();
-    engine.rig.override = p.override || null; engine.timeScale = p.timeScale ?? 1; this.unpixelate();
+    if (engine.renderPass && p.scene) engine.renderPass.scene = p.scene; engine.skipMain = p.skip;
+    if (engine.passDof && p.bloom != null) engine.passDof.enabled = p.bloom; if (engine.passMotion && p.motion != null) engine.passMotion.enabled = p.motion;
+    const pu = engine.paint?.uniforms, q = p.paint; if (pu && q) { const s = (n, v) => { const u = pu.get(n); if (u && v != null) u.value = v; }; s('uPaint', q.dith); s('uPaper', q.paper); s('uLevels', q.lev); s('uInk', q.inkK); s('uEdgeK', q.edge); if (q.ink) pu.get('uInkC')?.value?.copy?.(q.ink); }
+    if (engine.vignette && p.vig) { engine.vignette.offset = p.vig.o; engine.vignette.darkness = p.vig.d; }
+    if (p.fov) { cam.fov = p.fov; cam.near = p.near; cam.far = p.far; cam.updateProjectionMatrix(); }
+    engine.rig.override = p.override || null; engine.timeScale = p.timeScale ?? 1; try { engine.resize(); } catch {}
     if (g) { g.paused = false; g.loadoutOpen = false; g.hud?.show?.(true); } try { audio.setLowpass?.(0); } catch {}
+    if (this.port) this.port.visible = false;
     this.setCursor(null); const dom = this.dom; this.dom = null; dom?.remove();
     bus.emit('loadout:close');
   }
-  // the lattice renders on the UI art-pixel grid (theme.css --px): 360 rows at 720p and 1080p, so 3D pixels match the DOM's
-  pixelate() { const px = artPx(); try { engine.renderer.setPixelRatio(1 / px); engine.renderer.setSize(innerWidth, innerHeight); engine.composer.setSize(innerWidth, innerHeight); } catch {} this.rig?.pfxScale?.(innerHeight / px, engine.camera.fov); }
-  unpixelate() { try { engine.resize(); } catch { try { const pr = engine.pixRatio(); engine.renderer.setPixelRatio(pr); engine.renderer.setSize(innerWidth, innerHeight); engine.composer.setSize(innerWidth, innerHeight); } catch {} } }
-  hideWorld() {
-    if (this.hidden) return; const keep = new Set([this.rig?.root, this.P?.obj, engine.hemi, engine.key, engine.key?.target, engine.rim, engine.fill, this.m?.cape?.mesh].filter(Boolean));
-    this.hidden = []; for (const o of engine.scene.children) if (!keep.has(o) && o.visible) { o.visible = false; this.hidden.push(o); }
-    const sc = engine.scene; if (sc.fog) sc.fog.density = 0; if (sc.background?.isColor) sc.background.copy(LAB.bg); this.swapped = true;
-    if (engine.passFinal) engine.passFinal.enabled = false;
-    const pu = engine.paint?.uniforms; if (pu) { const s = (n, v) => { const u = pu.get(n); if (u) u.value = v; }; s('uPaint', 0); s('uPaper', 1); s('uLevels', 32); s('uInk', 1); s('uEdgeK', 0); pu.get('uInkC')?.value?.copy?.(LAB.ink); }
-  }
-  showWorld() {
-    if (!this.hidden) return; for (const o of this.hidden) o.visible = true; this.hidden = null; const p = this.prev || {}, sc = engine.scene;
-    if (sc.fog && p.fogD != null) { sc.fog.density = p.fogD; if (p.fogC) sc.fog.color.copy(p.fogC); } if (p.bg && sc.background?.isColor) sc.background.copy(p.bg); this.swapped = false;
-    if (engine.passFinal && p.final != null) engine.passFinal.enabled = p.final;
-    const pu = engine.paint?.uniforms, q = p.paint; if (pu && q) { const s = (n, v) => { const u = pu.get(n); if (u && v != null) u.value = v; }; s('uPaint', q.dith); s('uPaper', q.paper); s('uLevels', q.lev); s('uInk', q.inkK); s('uEdgeK', q.edge); if (q.ink) pu.get('uInkC')?.value?.copy?.(q.ink); }
-  }
-  applyLab(k) {
-    const p = this.prev; if (!p) return; this.labK = k;
-    if (engine.hemi && p.hemi) { engine.hemi.color.copy(p.hemi.s).lerp(LAB.hemiSky, k); engine.hemi.groundColor.copy(p.hemi.g).lerp(LAB.hemiGnd, k); engine.hemi.intensity = lerp(p.hemi.i, 1.7, k); }
-    if (engine.key && p.key) { engine.key.color.copy(p.key.c).lerp(LAB.key, k); engine.key.intensity = lerp(p.key.i, 2.1, k); }
-    if (engine.rim && p.rim) engine.rim.intensity = lerp(p.rim.i, 0, k);
-    if (engine.fill && p.fill) { engine.fill.color.copy(p.fill.c).lerp(LAB.fill, k); engine.fill.intensity = lerp(p.fill.i, 3, k); }
-    if (p.envI != null) engine.scene.environmentIntensity = lerp(p.envI, 0.15, k);
-    if (engine.vignette && p.vig) { engine.vignette.offset = lerp(p.vig.o, 0.5, k); engine.vignette.darkness = lerp(p.vig.d, 0, k); }
-    if (engine.bloom && p.bloom != null) engine.bloom.intensity = lerp(p.bloom, 0, k); // lamps read as lit enamel, no glow halos
-  }
 
-  // ---------------------------------------------------------------- DOM: BACK, the stores, a hover label, the feed blink
+  // ---------------------------------------------------------------- levels + camera director
+  setLevel(f) {
+    const W = this.world, prevLevel = this.level; this.level = f.level; this.pk = f.level >= 2 ? f.pk : null; this.id = f.level === 3 ? f.id : null;
+    W.setFocus({ level: f.level, pk: this.pk, id: this.id }); if (this.pk) W.prioritize(this.pk);
+    if (f.level === 3) { const sl = W.slots.get(this.id); this.sel = this.id; if (this.demo && sl) this.demo.play(sl.n); }
+    else if (f.level === 2) { if (!this.sel || !W.slots.get(this.sel) || W.slots.get(this.sel).pk !== this.pk) this.sel = W.sections.get(this.pk)?.slots.find((s) => W.stateOf(s.id) === 'ready')?.id || W.sections.get(this.pk)?.slots[0]?.id; }
+    else this.sel = this.pk || this.lastPk || null;
+    this.orb.ty = this.orb.tp = 0; this.dirty = true; this.portDirty = true; void prevLevel;
+  }
+  // fly the camera to a level (L1 cell / L2 section / L3 part)
+  go(f, snd = true) {
+    if (!this.phase || this.phase === 'out') return; const W = this.world;
+    if (f.level >= 2 && !W.sections.has(f.pk)) return; if (f.level === 3 && !W.slots.has(f.id)) return;
+    const from = { level: this.level, pk: this.pk, id: this.id }; if (from.level === f.level && from.pk === f.pk && from.id === f.id) return;
+    const a = this.cam; this.setLevel(f); const to = this.poseFor(f);
+    const d = a.look.distanceTo(to.look), same = from.level === f.level;
+    const T = f.level === 3 ? (from.level === 3 ? 0.6 : 0.95) : f.level === 2 ? (from.level === 1 ? 1.2 : from.level === 3 ? 0.75 : 1.1) : 1.05;
+    this.fly = { from: { pos: a.pos.clone(), look: a.look.clone() }, t: 0, T, arc: same ? Math.min(14, d * (f.level === 3 ? 0.3 : 0.45)) : 0 };
+    if (snd) { if (f.level > from.level) { this.sfx('current_whoosh', { vol: 0.32, pitch: f.level === 3 ? 1.25 : 0.8 }); this.sfx('ui_click', { vol: 0.4 }); } else this.sfx('ui_back', { vol: 0.45 }); }
+  }
+  back() { if (this.level === 3) this.go({ level: 2, pk: this.pk }); else if (this.level === 2) { this.lastPk = this.pk; this.go({ level: 1 }); } else this.close(); }
+  poseFor(f) {
+    const W = this.world, cam = engine.camera, vf = Math.tan((cam.fov * Math.PI) / 360), asp = innerWidth / innerHeight;
+    if (f.level === 1 || !W?.sections.has(f.pk)) { const b = W.bounds(), dist = Math.max(b.h / 2 / (vf * 0.86), b.w / 2 / (vf * asp * 0.97)); return { pos: b.c.clone().add(V3(0, 2, dist)), look: b.c.clone() }; }
+    const sec = W.sections.get(f.pk);
+    if (f.level === 2) {
+      const w = sec.W + 1.4, h = sec.H + 1.2, dist = Math.max(h / 2 / (vf * 0.74), w / 2 / (vf * asp * (f.pk === 'nucleus' ? 0.62 : 0.9)));
+      const look = sec.center.clone().addScaledVector(sec.up, sec.room ? -0.2 : -0.3); if (f.pk === 'nucleus') look.addScaledVector(sec.right, dist * vf * asp * 0.3);
+      return { pos: look.clone().addScaledVector(sec.normal, dist).addScaledVector(sec.up, dist * 0.05), look };
+    }
+    const sl = W.slots.get(f.id); if (!sl) return this.poseFor({ level: 2, pk: f.pk });
+    const P = sec.frame.localToWorld(V3(sl.x, sl.y, sec.mz + 0.62 + sl.stage * 0.95));
+    const yaw = 0.42, pit = 0.2, dir = sec.normal.clone().multiplyScalar(Math.cos(yaw)).addScaledVector(sec.right, Math.sin(yaw)); dir.multiplyScalar(Math.cos(pit)).addScaledVector(sec.up, Math.sin(pit)).normalize();
+    const dist = 4.3, cr = V3().crossVectors(dir.clone().negate(), sec.up).normalize(), off = dist * vf * asp * 0.34;
+    return { pos: P.clone().addScaledVector(dir, dist).addScaledVector(cr, off), look: P.clone().addScaledVector(cr, off) };
+  }
+  camTick(dt) {
+    const f = { level: this.level, pk: this.pk, id: this.id }; let to = this.poseFor(f); if (this.fly?.to) to = this.fly.to;
+    const c = this.cam;
+    if (this.fly) {
+      const F = this.fly; F.t += dt; const u = clamp01(F.t / F.T), k = F.open ? easeOut(u) : easeIO(u), kl = F.open ? easeOut(u) : easeIO(clamp01(F.t / (F.T * 0.85)));
+      const mid = F.from.pos.clone().lerp(to.pos, 0.5); if (F.arc) { const away = mid.clone().sub(F.from.look.clone().lerp(to.look, 0.5)).normalize(); mid.addScaledVector(away, F.arc); }
+      const a = F.from.pos, b = to.pos, i = 1 - k; c.pos.set(i * i * a.x + 2 * i * k * mid.x + k * k * b.x, i * i * a.y + 2 * i * k * mid.y + k * k * b.y, i * i * a.z + 2 * i * k * mid.z + k * k * b.z);
+      c.look.copy(F.from.look).lerp(to.look, kl); if (u >= 1) this.fly = null;
+    } else { c.pos.lerp(to.pos, 1 - Math.exp(-10 * dt)); c.look.lerp(to.look, 1 - Math.exp(-10 * dt)); }
+    // orbit (drag / right stick, springs back), mouse parallax, idle drift, shake
+    const O = this.orb; if (!this.press?.drag && !this.padOrb) { O.ty = damp(O.ty, 0, 1.6, dt); O.tp = damp(O.tp, 0, 1.6, dt); }
+    O.yaw = damp(O.yaw, O.ty, 9, dt); O.pitch = damp(O.pitch, O.tp, 9, dt);
+    const out = c.pos.clone().sub(c.look), L = out.length(), up = V3(0, 1, 0); out.applyAxisAngle(up, O.yaw); const rt = V3().crossVectors(up, out).normalize(); out.applyAxisAngle(rt, -O.pitch);
+    const pos = c.look.clone().add(out), look = c.look.clone();
+    const mx = this.par.x, my = this.par.y, pk = L * (this.level === 3 ? 0.012 : 0.02);
+    const sr = V3().crossVectors(out, up).normalize().negate(); pos.addScaledVector(sr, mx * pk).addScaledVector(up, -my * pk * 0.6); look.addScaledVector(sr, mx * pk * 0.35);
+    if (this.level === 1 && !this.fly) { pos.x += Math.sin(this.time * 0.17) * 2.2; pos.y += Math.sin(this.time * 0.23) * 1.2; }
+    if (this.shake > 0) { this.shake = Math.max(0, this.shake - dt * 1.8); const s = this.shake * this.shake * L * 0.012; pos.x += (Math.random() - 0.5) * s; pos.y += (Math.random() - 0.5) * s; }
+    this.view = { pos, look, L };
+  }
+  applyOverride() { const v = this.view || { pos: this.cam.pos, look: this.cam.look }; engine.rig.override = { x: v.pos.x, y: v.pos.y, z: v.pos.z, lx: v.look.x, ly: v.look.y, lz: v.look.z }; }
+
+  // ---------------------------------------------------------------- frame
+  tick(raw) {
+    if (!this.phase) return; const dt = Math.min(raw || 0.016, 1 / 20); this.time += dt; this.pt += dt; const W = this.world;
+    if (!W.done) { W.pump(this.phase === 'in' ? 7 : 5); if (W.done) this.compile(); }
+    this.pad(dt); this.hoverTick();
+    W.hover = this.hover; W.update(dt, this.time);
+    if (W.unseal && !W.unseal.done && W.unseal.t < 0) W.unseal.t += dt;
+    this.camTick(dt); this.applyOverride();
+    const near = this.view.L; W.aimLight(this.view.look, this.level === 1 ? 70 : this.level === 2 ? Math.max(9, near * 0.5) : 4.5);
+    if (this.level === 3 && this.demo && this.phase !== 'out') { try { this.demo.update(dt); this.demo.render(engine.renderer); } catch (e) { console.warn('[genome] demo', e); this.demo = null; } }
+    // fades
+    if (this.phase === 'in') { this.fadeK = 1 - clamp01(this.pt / FADE_IN); if (this.pt > 0.6 || !this.fly) this.phase = 'on'; }
+    else if (this.phase === 'out') { this.fadeK = clamp01(this.pt / FADE_OUT); if (this.pt >= FADE_OUT + 0.02) { this.finish(); return; } }
+    else this.fadeK = 0;
+    if (this.fadeEl) this.fadeEl.style.opacity = this.fadeK.toFixed(3);
+    this.face(dt);
+  }
+  late() {
+    if (!this.phase || !this.dom) return; const cam = engine.camera; cam.updateMatrixWorld();
+    if (this.openMs == null) this.openMs = Math.round(performance.now() - this.openT0);
+    if (this.dirty) { this.dirty = false; this.renderAll(); }
+    this.placeDom(); this.placePort();
+  }
+  face(dt) { const F = this.world?.face; if (!F) return; this.exprT = (this.exprT || 0) - dt; if (this.exprT <= 0 && F.target !== 'determined') F.set('determined', 1); F.lookX = damp(F.lookX || 0, this.par.x * 0.8, 4, dt); F.lookY = damp(F.lookY || 0, -this.par.y * 0.5, 4, dt); }
+
+  // ---------------------------------------------------------------- DOM
   buildDom() {
-    const el = (this.dom = document.createElement('div')); el.className = 'loadout';
+    const el = (this.dom = document.createElement('div')); el.className = 'tr';
+    const W = this.world, tags = [...W.sections.values()].map((s) => `<button class="tr-tag" data-pk="${s.pk}"><i>${s.no}</i><b>${esc(secName(s.pk))}</b><em></em></button>`).join('');
+    const labs = [...W.slots.values()].map((s) => `<button class="tr-lab" data-id="${s.id}"><b>${esc(s.n.name)}</b><em></em></button>`).join('');
     el.innerHTML = `
-      <div class="lo-stage"></div>
-      <div class="lo-tip"></div>
-      <button class="lo-back" data-act="close"><i></i><span>BACK</span></button>
-      <div class="lo-res">${MATS.map((k) => `<div class="lo-mat" data-res="${k}">${icon(k)}<b>${nice(have(k))}</b></div>`).join('')}</div>
-      <div class="lo-shut"></div>`;
+      <div class="tr-stage"></div>
+      <div class="tr-pins">${tags}${labs}</div>
+      <header class="tr-top"><div class="tr-title"><span class="tr-logo">GENOME</span><span class="tr-crumb"></span></div>
+        <div class="tr-res">${MATS.map((k) => `<div class="tr-mat" data-res="${k}">${icon(k)}<b>${nice(have(k))}</b></div>`).join('')}</div></header>
+      <section class="tr-sec"></section>
+      <aside class="tr-insp"><div class="tr-port"><span class="tr-port-cap"></span><i class="tr-bolt a"></i><i class="tr-bolt b"></i><i class="tr-bolt c"></i><i class="tr-bolt d"></i></div><div class="tr-plate"></div></aside>
+      <aside class="tr-rack"></aside>
+      <footer class="tr-keys"></footer>
+      <button class="tr-back" data-act="back"><span>BACK</span></button>
+      <div class="tr-fade"></div>`;
     (this.ui.root || document.getElementById('ui')).appendChild(el);
     const q = (s) => el.querySelector(s);
-    Object.assign(this, { stage: q('.lo-stage'), tip: q('.lo-tip'), back: q('.lo-back'), res: q('.lo-res'), shut: q('.lo-shut') });
+    Object.assign(this, { stage: q('.tr-stage'), crumb: q('.tr-crumb'), secEl: q('.tr-sec'), insp: q('.tr-insp'), plate: q('.tr-plate'), portEl: q('.tr-port'), portCap: q('.tr-port-cap'), rack: q('.tr-rack'), keysEl: q('.tr-keys'), fadeEl: q('.tr-fade') });
+    this.fadeEl.style.opacity = '1';
+    this.tags = new Map([...el.querySelectorAll('.tr-tag')].map((e) => [e.dataset.pk, { el: e, em: e.querySelector('em') }]));
+    this.labs = new Map([...el.querySelectorAll('.tr-lab')].map((e) => [e.dataset.id, { el: e, em: e.querySelector('em') }]));
+    this.mat = {}; for (const k of MATS) { const e = q(`.tr-mat[data-res="${k}"]`); this.mat[k] = { el: e, b: e.querySelector('b'), v: have(k) }; }
     el.addEventListener('click', (e) => this.onClick(e));
-    el.addEventListener('pointerover', (e) => { const t = e.target.closest?.('[data-act]'); if (t && t !== this.hovEl) { this.hovEl = t; this.sfx('ui_hover', { vol: 0.25 }); } });
-    el.addEventListener('pointerout', (e) => { const t = e.target.closest?.('[data-act]'); if (t && !t.contains(e.relatedTarget) && this.hovEl === t) this.hovEl = null; });
-    el.addEventListener('pointermove', (e) => { this.mx = e.clientX; this.my = e.clientY; this.overStage = e.target === this.stage; });
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); const r = e.target.closest?.('[data-sock]'); if (r) { const [k, i] = r.dataset.sock.split(':'); this.eject(k, +i); } else if (this.phase === 'on') this.back(); });
+    el.addEventListener('pointermove', (e) => { this.mx = e.clientX; this.my = e.clientY; this.par.x = (e.clientX / innerWidth) * 2 - 1; this.par.y = (e.clientY / innerHeight) * 2 - 1; this.overStage = e.target === this.stage; this.kbd = false; const tg = e.target.closest?.('.tr-tag, .tr-lab'); this.tagHover = tg ? (tg.dataset.pk ? { kind: 'sec', pk: tg.dataset.pk } : { kind: 'slot', id: tg.dataset.id }) : null; });
+    el.addEventListener('pointerover', (e) => { const t = e.target.closest?.('button'); if (t && t !== this.hovEl) { this.hovEl = t; this.sfx('ui_hover', { vol: 0.2 }); } });
     this.stage.addEventListener('pointerdown', (e) => this.onDown(e));
     this.stage.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); this.onWheel(e); }, { passive: false });
-    this.stage.addEventListener('dblclick', () => { if (this.phase === 'on') this.setFocus({ kind: 'overview' }, true); });
-    el.addEventListener('contextmenu', (e) => e.preventDefault());
-    this.mat = {}; for (const k of MATS) { const e = q(`.lo-mat[data-res="${k}"]`); this.mat[k] = { el: e, b: e.querySelector('b'), v: have(k), shown: have(k) }; }
+    this.setTier();
   }
-  renderAll() { this.renderRes(); this.renderReadout(); this.tipKey = ''; }
-  measure() { // the camera frames into the whole screen under the BACK / stores line
-    if (!this.dom) return; const W = innerWidth, H = innerHeight, px = artPx(), top = (this.res?.offsetTop || 0) + (this.res?.offsetHeight || px * 24);
-    this.area = { l: px * 6, r: W - px * 6, t: top + px * 2, b: H - px * 6 };
+  setTier() { if (this.dom) this.dom.dataset.tier = tier(); }
+  setCursor(c) { const el = this.ui.cursor; if (!el) return; el.classList.toggle('gn-hot', c === 'hot'); el.classList.toggle('gn-grab', c === 'grab'); }
+  renderAll() { this.renderRes(); this.renderPins(); this.renderCrumb(); this.renderSec(); this.renderInsp(); this.renderRack(); this.renderKeys(); this.dom?.setAttribute('data-level', this.level); }
+  renderRes() { for (const k of MATS) { const L = this.mat?.[k]; if (!L) continue; const v = have(k); if (v !== L.v) { L.el.classList.remove('up', 'down'); void L.el.offsetWidth; L.el.classList.add(v > L.v ? 'up' : 'down'); } L.v = v; L.b.textContent = nice(v); } }
+  costHtml(n, st) { if (st === 'own' || st === 'sealed') return ''; return MATS.filter((k) => n.cost?.[k]).map((k) => `<i class="${have(k) >= n.cost[k] ? '' : 'short'}">${icon(k)}${nice(n.cost[k])}</i>`).join(''); }
+  renderPins() {
+    const W = this.world;
+    for (const [pk, t] of this.tags) { const s = W.secStats(pk); t.em.innerHTML = s.sealed ? '<span class="bad">SEALED</span>' : `${s.own}/${s.n}${s.ready ? ` <span class="rdy">+${s.ready}</span>` : ''}`; t.el.classList.toggle('sealed', !!s.sealed); t.el.classList.toggle('done', s.own === s.n); }
+    for (const [id, t] of this.labs) { const sl = W.slots.get(id), st = W.stateOf(id); t.el.dataset.st = st; t.em.innerHTML = st === 'own' ? 'INSTALLED' : st === 'lock' ? 'LOCKED' : st === 'sealed' ? 'SEALED' : this.costHtml(sl.n, st); }
   }
-  renderRes() { for (const k of MATS) { const L = this.mat?.[k]; if (!L) continue; const v = have(k); if (v !== L.v) { L.el.classList.remove('up', 'down'); void L.el.offsetWidth; L.el.classList.add(v > L.v ? 'up' : 'down'); } L.v = v; } }
-  nodeState(id) { const nd = this.rig?.nodes?.get(id); return nd ? this.rig.nodeState(nd) : 'lock'; }
-  // the reader's LCD: what the inspected gene does, what it costs, what stands in the way
-  renderReadout() {
-    const r = this.rig; if (!r) return; const t = this.insp; let info = null;
-    if (t?.kind === 'node') {
-      const nd = r.nodes.get(t.id), n = nd?.n; if (n) {
-        const st = r.nodeState(nd); let body = n.desc || '', sub = '';
-        if (st === 'lock') { const miss = (n.req || []).filter((q) => !S.nodes?.[q]).map((q) => nodeOf(q)?.n?.name || q); const sk = n.reqSkill && !S.skills?.[n.reqSkill] ? SKILL_INFO[n.reqSkill]?.name || n.reqSkill : null; sub = 'NEEDS ' + [...miss, ...(sk ? [sk] : [])].join(' + ').toUpperCase(); body = `${body}\n${sub}`; sub = ''; }
-        if (st === 'sealed') body = 'Bolted shut. Clear CHAPTER I (the Gum Breach) to unseal it.';
-        const fx = this.fxLine(n); if (fx && st !== 'sealed' && st !== 'lock') body = `${body}\n${fx}`;
-        const cost = st === 'own' || st === 'sealed' ? [] : MATS.filter((k) => n.cost?.[k]).map((k) => ({ k, n: nice(n.cost[k]), ok: have(k) >= n.cost[k] }));
-        info = { title: n.name, body, cost, state: STATE_WORD[st], tone: st, sub: st === 'own' ? partName(nd.pk) : '' };
-      }
-    } else if (t?.kind === 'socket') {
-      const sl = slots(), lock = t.i >= (sl[t.sk] || 0), id = S.equipped?.[t.sk]?.[t.i], d = MUTATIONS[id], lv = S.mutations?.[id]?.lv || 1;
-      const owned = Object.keys(MUTATIONS).filter((m) => MUTATIONS[m].type === t.sk && (S.mutations?.[m]?.lv || 0) > 0);
-      const opener = PARTS.nucleus?.nodes.find((n) => n.fx?.[t.sk === 'active' ? 'aslot' : 'pslot'] && !S.nodes?.[n.id]);
-      info = lock ? { title: 'SEALED SOCKET', body: opener ? `Bolted shut. Express ${opener.name} in the NUCLEUS to open it.` : 'Bolted shut. Defeat a boss to open it.', state: `${t.sk.toUpperCase()} ${SOCK_KEYS[t.sk][t.i]}`, tone: 'lock', sub: '' }
-        : d ? { title: d.name, body: d.lv?.[lv - 1] ? `${d.desc} (${d.lv[lv - 1]})` : d.desc, state: `LV ${'I'.repeat(lv)}`, tone: 'own', sub: [t.sk === 'active' ? `KEY ${SOCK_KEYS.active[t.i]}` : '', owned.length > 1 ? 'LEVER: SWAP' : '', 'X: EJECT'].filter(Boolean).join('   ') }
-          : { title: 'EMPTY SOCKET', body: owned.length ? `${owned.length} stolen gene${owned.length > 1 ? 's' : ''} ready. Pull the lever to plug one in.` : 'No stolen genes of this kind yet. Eat germs to steal them.', state: `${t.sk.toUpperCase()} ${SOCK_KEYS[t.sk][t.i]}`, tone: owned.length ? 'ready' : 'lock', sub: '' };
-    }
-    const key = JSON.stringify(info); if (key !== this.roKey) { this.roKey = key; r.drawReadout(info); }
-    r.leverReady = !!(t && ((t.kind === 'node' && r.nodeState(r.nodes.get(t.id)) === 'ready' && !r.nodes.get(t.id)?.seq) || (t.kind === 'socket' && info?.tone !== 'lock')));
+  renderCrumb() {
+    const p = this.pk, sl = this.id && this.world.slots.get(this.id);
+    this.crumb.innerHTML = `<span data-go="1">PHAGOO</span>${p ? `<i>/</i><span data-go="2">${esc(secName(p))}</span>` : ''}${sl ? `<i>/</i><span>${esc(sl.n.name)}</span>` : ''}`;
+  }
+  renderSec() {
+    const p = this.pk; if (!p || this.level !== 2) { this.secEl.innerHTML = ''; return; }
+    const s = this.world.secStats(p), sec = this.world.sections.get(p);
+    this.secEl.innerHTML = `<div class="tr-kick">${sec.no} / ${esc(secRole(p))}</div><h2>${esc(secName(p))}</h2><p>${esc(PARTS[p]?.desc || '')}</p>
+      <div class="tr-meter">${sec.slots.map((q) => `<i class="${this.world.stateOf(q.id)}"></i>`).join('')}<b>${s.sealed ? 'SEALED: CLEAR CHAPTER I' : `${s.own}/${s.n} INSTALLED${s.ready ? ` / ${s.ready} READY` : ''}`}</b></div>`;
   }
   fxLine(n) { // the one stat line that changes, before > after
-    let a = {}, b = {}; const k = Object.keys(n.fx || {}).find((q) => FX[q]); if (!k) return '';
-    try { const was = S.nodes[n.id]; S.nodes[n.id] = false; a = { ...stats(), ...slots() }; S.nodes[n.id] = true; b = { ...stats(), ...slots() }; if (was === undefined) delete S.nodes[n.id]; else S.nodes[n.id] = was; } catch { return ''; }
-    const f = FX[k]; if (a[f[1]] === undefined) return ''; const A = fmt(f[2], a[f[1]]), B = fmt(f[2], b[f[1]]); return A === B ? '' : `${f[0]} ${A} > ${B}`;
+    let a = {}, b = {}; const k = Object.keys(n.fx || {}).find((q) => FX[q]); if (!k) return null;
+    try { const was = S.nodes[n.id]; S.nodes[n.id] = false; a = { ...stats(), ...slots() }; S.nodes[n.id] = true; b = { ...stats(), ...slots() }; if (was === undefined) delete S.nodes[n.id]; else S.nodes[n.id] = was; } catch { return null; }
+    const f = FX[k]; if (a[f[1]] === undefined) return null; const A = fmt(f[2], a[f[1]]), B = fmt(f[2], b[f[1]]); return A === B ? null : { label: f[0], a: A, b: B };
   }
-  // the floating hover label over a gene / hub (Alagard, ink-outlined, no box)
-  renderTip() {
-    const h = this.hover, k = tkey(h) + '|' + (this.insp ? tkey(this.insp) : '');
-    if (k === this.tipKey) return; this.tipKey = k; let html = '';
-    if (h?.kind === 'node' && !(this.insp?.kind === 'node' && this.insp.id === h.id)) {
-      const nd = this.rig.nodes.get(h.id), n = nd?.n, st = this.nodeState(h.id);
-      if (n) html = `<b>${esc(n.name)}</b>${st === 'own' ? '<em class="own">EXPRESSED</em>' : st === 'sealed' ? '<em class="bad">SEALED</em>' : `<span>${MATS.filter((q) => n.cost?.[q]).map((q) => `<i class="${have(q) >= n.cost[q] ? '' : 'short'}">${icon(q)}${nice(n.cost[q])}</i>`).join('')}</span>${st === 'lock' ? '<em class="lock">LOCKED</em>' : ''}`}`;
-    } else if (h?.kind === 'hub') { const r = this.rig.bays.get(h.pk); if (r) html = `<b>${partName(h.pk)}</b><em class="${r.sealed ? 'bad' : r.ready ? 'rdy' : ''}">${r.sealed ? 'SEALED' : `${r.own}/${r.n}`}</em>`; }
-    else if (h?.kind === 'socket' && !(this.insp?.kind === 'socket' && this.insp.sk === h.sk && this.insp.i === h.i)) { const id = S.equipped?.[h.sk]?.[h.i], d = MUTATIONS[id], lock = h.i >= (slots()[h.sk] || 0); html = `<b>${lock ? 'LOCKED' : d ? esc(d.name) : 'EMPTY'}</b><em>${h.sk.toUpperCase()} ${SOCK_KEYS[h.sk][h.i]}</em>`; }
-    else if (h?.kind === 'lever' && this.insp) html = `<b>${this.insp.kind === 'socket' ? 'NEXT GENE' : 'EXPRESS'}</b>`;
-    this.tip.innerHTML = html; this.tip.classList.toggle('on', !!html); this.tipFor = h;
+  renderInsp() {
+    const sl = this.level === 3 && this.world.slots.get(this.id); this.insp.classList.toggle('on', !!sl); if (!sl) return;
+    const n = sl.n, st = this.world.stateOf(sl.id), sec = sl.sec, fx = st !== 'sealed' ? this.fxLine(n) : null;
+    const reqs = (n.req || []).map((r) => { const f = findNode(r); return `<li class="${S.nodes?.[r] ? 'ok' : 'no'}">${esc(f?.n?.name || r)}</li>`; });
+    if (n.reqSkill) reqs.push(`<li class="${S.skills?.[n.reqSkill] ? 'ok' : 'no'}">${esc(SKILL_INFO?.[n.reqSkill]?.name || n.reqSkill)} (SKILL)</li>`);
+    const btn = st === 'own' ? ['INSTALLED', 'own', true] : st === 'ready' ? ['INSTALL', 'go', false] : st === 'poor' ? ['NOT ENOUGH MATERIAL', 'poor', true] : st === 'sealed' ? ['SEALED', 'lock', true] : ['LOCKED', 'lock', true];
+    const tierN = (sec.lay.depth[n.id] || 0) + 1;
+    this.plate.innerHTML = `
+      <div class="tr-kick">${sec.no} ${esc(secName(sl.pk))} / TIER ${tierN}</div>
+      <h2>${esc(n.name)}</h2>
+      <div class="tr-state ${st}">${WORD[st]}</div>
+      <p class="tr-desc">${esc(n.desc || '')}</p>
+      ${st === 'sealed' ? '<p class="tr-warn">Bolted shut. Clear CHAPTER I (the Gum Breach) to unseal it.</p>' : ''}
+      ${fx ? `<div class="tr-fx"><span>${fx.label}</span><b>${fx.a}</b><i>&gt;</i><b class="new">${fx.b}</b></div>` : ''}
+      ${reqs.length ? `<div class="tr-req"><span>REQUIRES</span><ul>${reqs.join('')}</ul></div>` : ''}
+      ${st !== 'own' && st !== 'sealed' ? `<div class="tr-cost">${this.costHtml(n, st)}</div>` : ''}
+      <button class="tr-buy ${btn[1]}" data-act="install" ${btn[2] ? 'disabled' : ''}><span>${btn[0]}</span>${btn[1] === 'go' ? `<kbd>${this.padSeen ? 'A' : 'ENTER'}</kbd>` : ''}</button>`;
+    this.portCap.textContent = `LIVE / ${String(demoFor(n)).toUpperCase()}`; this.portDirty = true;
+  }
+  renderRack() {
+    const on = this.pk === 'nucleus' && this.level === 2; this.rack.classList.toggle('on', on); if (!on) return;
+    const sl = slots(), row = (kind) => [0, 1, 2].map((i) => { const lock = i >= (sl[kind] || 0), id = S.equipped?.[kind]?.[i], d = MUTATIONS[id], lv = S.mutations?.[id]?.lv || 1;
+      return `<button class="tr-sock ${lock ? 'lock' : d ? 'full' : 'empty'}" data-sock="${kind}:${i}" ${lock ? 'disabled' : ''}><i>${SOCK_KEYS[kind][i]}</i>${d ? `${icon(d.icon)}<b>${esc(d.name)}</b><em>LV ${lv}</em>` : `<b>${lock ? 'LOCKED' : 'EMPTY'}</b><em>${lock ? (kind === 'active' ? 'GENE SLOT NODE' : 'GENE SLOT NODE') : 'CLICK TO SPLICE'}</em>`}</button>`; }).join('');
+    const owned = Object.keys(MUTATIONS).filter((m) => (S.mutations?.[m]?.lv || 0) > 0).length;
+    this.rack.innerHTML = `<div class="tr-kick">SPLICE RACK</div><div class="tr-row"><span>ACTIVE</span>${row('active')}</div><div class="tr-row"><span>PASSIVE</span>${row('passive')}</div>
+      <p>${owned ? 'Click a socket to cycle your mutations. Right click ejects.' : 'No mutations carried yet. Digest germs to catch some.'}</p>`;
+  }
+  renderKeys() {
+    const P = this.padSeen, k = (a, b) => `<span><kbd>${P ? b : a}</kbd>`;
+    const L = this.level === 1 ? `${k('CLICK', 'A')}DIVE IN</span>${k('ARROWS', 'D-PAD')}SELECT</span>${k('DRAG', 'R-STICK')}LOOK</span>${k('ESC', 'B')}CLOSE</span>`
+      : this.level === 2 ? `${k('CLICK', 'A')}INSPECT</span>${k('Q / E', 'LB / RB')}SECTION</span>${k('WHEEL', 'B')}BACK OUT</span>${k('ESC', 'B')}BACK</span>`
+        : `${k('ENTER', 'A')}INSTALL</span>${k('ARROWS', 'D-PAD')}NEXT PART</span>${k('DRAG', 'R-STICK')}TURN</span>${k('ESC', 'B')}BACK</span>`;
+    this.keysEl.innerHTML = L;
+  }
+  // pins follow their 3D anchors (integer pixels, kept on screen)
+  placeDom() {
+    const W = this.world, cam = engine.camera, w = innerWidth, h = innerHeight, show1 = this.level === 1 && !this.fly?.open, hv = this.hover;
+    const proj = (P) => { _v.copy(P).project(cam); return _v.z < 1 && _v.z > -1 ? [Math.round((_v.x * 0.5 + 0.5) * w), Math.round((-_v.y * 0.5 + 0.5) * h)] : null; };
+    for (const [pk, t] of this.tags) {
+      const s = W.sections.get(pk), p = show1 ? proj(s.tagAt) : null; t.el.classList.toggle('on', !!p); if (!p) continue;
+      t.el.style.transform = `translate(${p[0]}px,${p[1]}px)`; t.el.classList.toggle('hot', hv?.kind === 'sec' && hv.pk === pk);
+    }
+    const show2 = this.level === 2 && (!this.fly || this.fly.t > this.fly.T * 0.6);
+    for (const [id, t] of this.labs) {
+      const sl = W.slots.get(id), on = show2 && sl.pk === this.pk; let p = null; if (on) { sl.sec.frame.localToWorld(_w.set(sl.x, sl.y - 0.92, sl.sec.mz + 0.3)); p = proj(_w); }
+      t.el.classList.toggle('on', !!p); if (!p) continue; t.el.style.transform = `translate(${p[0]}px,${p[1]}px)`; t.el.classList.toggle('hot', hv?.kind === 'slot' && hv.id === id);
+    }
+  }
+  // the porthole: a camera-locked quad behind the DOM frame, showing the demo bay's render target pixel for pixel
+  placePort() {
+    const on = this.level === 3 && !!this.demo && this.phase !== 'out' && (!this.fly || this.fly.t > this.fly.T * 0.5);
+    if (!this.port && this.demo) { this.hud = new THREE.Group(); this.world.scene.add(this.hud); this.port = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.demo.texture, depthTest: false, depthWrite: false, fog: false })); this.port.renderOrder = 1000; this.port.frustumCulled = false; this.hud.add(this.port); }
+    if (!this.port) return; this.port.visible = on; if (!on) return;
+    if (this.portDirty || !this.portRect) { const r = this.portEl.getBoundingClientRect(); this.portRect = { x: r.left + 3 * tier(), y: r.top + 3 * tier(), w: r.width - 6 * tier(), h: r.height - 6 * tier() }; this.portDirty = false; const pr = engine.renderer.getPixelRatio(); this.demo.resize(this.portRect.w * pr, this.portRect.h * pr); }
+    const cam = engine.camera, d = 1, k = (2 * d * Math.tan((cam.fov * Math.PI) / 360)) / innerHeight, R = this.portRect;
+    this.hud.position.copy(cam.position); this.hud.quaternion.copy(cam.quaternion);
+    this.port.scale.set(R.w * k, R.h * k, 1); this.port.position.set((R.x + R.w / 2 - innerWidth / 2) * k, -(R.y + R.h / 2 - innerHeight / 2) * k, -d);
   }
 
-  // ---------------------------------------------------------------- interaction: DOM
-  onClick(e) {
-    const b = e.target.closest('[data-act]'); if (!b || !this.dom?.contains(b) || (this.phase !== 'on' && this.phase !== 'in')) return; if (e.detail) b.blur?.();
-    if (b.dataset.act === 'close') this.close();
-  }
-  setCursor(c) { const el = this.ui.cursor; if (!el) return; el.classList.toggle('gn-hot', c === 'hot'); el.classList.toggle('gn-grab', c === 'grab'); }
-
-  // ---------------------------------------------------------------- interaction: 3D stage (pick, click, drag-pan, wheel-zoom)
+  // ---------------------------------------------------------------- input: pointer
   ndc(x, y) { return _ndc.set((x / innerWidth) * 2 - 1, -(y / innerHeight) * 2 + 1); }
+  pick(x, y) { if (x == null) return null; _ray.setFromCamera(this.ndc(x, y), engine.camera); const hit = _ray.intersectObjects(this.world.pickList(this.level, this.pk), false)[0]; return hit?.object.userData.pick || null; }
+  hoverTick() {
+    if (this.phase !== 'on' && this.phase !== 'in') { this.hover = null; return; }
+    let h = this.forceHover || null;
+    if (!h && !this.kbd && this.overStage && !this.press?.drag && !this.fly) h = this.pick(this.mx, this.my);
+    if (!h && this.tagHover) h = this.tagHover;
+    if (!h && this.kbd && this.sel) h = this.level === 1 ? { kind: 'sec', pk: this.sel } : { kind: 'slot', id: this.sel };
+    if (h?.kind === 'slot' && this.level === 3 && h.id === this.id) h = { ...h, self: true };
+    const key = h ? `${h.kind}:${h.pk || h.id}` : ''; if (key !== this.hoverKey) { this.hoverKey = key; if (h && !this.kbd) this.sfx('ui_tick', { vol: 0.18, pitch: 1.5 }); }
+    this.hover = h; this.setCursor(this.press?.drag ? 'grab' : h ? 'hot' : null);
+  }
   onDown(e) {
-    if (this.phase !== 'on') return; if (e.button !== 0 && e.button !== 2 && e.button !== 1) return; e.preventDefault(); this.endPress();
-    this.mx = e.clientX; this.my = e.clientY; this.overStage = true;
-    const hit = this.rig ? this.rig.pick(this.ndc(e.clientX, e.clientY), engine.camera) : null;
-    const d = (this.press = { x: e.clientX, y: e.clientY, btn: e.button, hit, moved: false, cx: this.view.cx, cy: this.view.cy });
-    const mv = (ev) => {
-      this.mx = ev.clientX; this.my = ev.clientY; fwdMove(ev); const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
-      if (!d.moved && Math.hypot(dx, dy) > 5) { d.moved = true; this.fly = null; this.focus = { kind: 'free' }; }
-      if (!d.moved) return;
-      const upu = 1 / (artPx() * TEX * this.view.k); this.view.cx = d.cx - dx * upu; this.view.cy = d.cy + dy * upu; this.clampView(this.view, this.view.A); this.setCursor('grab');
-    };
-    const up = () => { const moved = d.moved; this.dragOff?.(); this.dragOff = null; this.press = null; this.setCursor(null); if (!moved) (d.btn === 2 ? this.rightClick(hit) : d.btn === 0 && this.clickStage(hit)); };
-    this.dragOff = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); };
-    addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
+    if (this.phase !== 'on' && this.phase !== 'in') return; e.preventDefault(); this.endPress();
+    if (e.button === 2) return; const p = (this.press = { x: e.clientX, y: e.clientY, b: e.button, drag: false, y0: this.orb.ty, p0: this.orb.tp });
+    const mv = (ev) => { const dx = ev.clientX - p.x, dy = ev.clientY - p.y; if (!p.drag && Math.hypot(dx, dy) > 5) p.drag = true; if (p.drag) { this.orb.ty = Math.max(-0.5, Math.min(0.5, p.y0 - dx * 0.004)); this.orb.tp = Math.max(-0.35, Math.min(0.35, p.p0 + dy * 0.003)); } };
+    const up = (ev) => { const was = p.drag; this.endPress(); if (!was && ev.button === 0) this.clickStage(this.pick(ev.clientX, ev.clientY)); };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up, { once: true }); this.dragOff = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
   }
   endPress() { this.dragOff?.(); this.dragOff = null; this.press = null; }
-  stops() { const o = this.viewFor({ kind: 'overview' }).k; return [...new Set([o, 1, 1.5, 2, 3, 4].filter((k) => k >= o - 1e-3).map((k) => Math.round(k * 1000) / 1000))].sort((a, b) => a - b); }
-  zoomTo(k1, sx, sy) {
-    const v = this.view, k0 = v.k; if (Math.abs(k1 - k0) < 1e-4) return;
-    const A = v.A || this.area, px = sx ?? (A.l + A.r) / 2, py = sy ?? (A.t + A.b) / 2, p = this.rig.planePoint(this.ndc(px, py), engine.camera, Z_FACE, _w);
-    if (p) { v.cx = p.x + (v.cx - p.x) * (k0 / k1); v.cy = p.y + (v.cy - p.y) * (k0 / k1); }
-    v.k = k1; this.clampView(v, v.A); this.fly = null; this.focus = { kind: 'free' };
-    this.sfx('ui_tick', { vol: 0.18, pitch: k1 > k0 ? 1.2 : 0.85 });
+  clickStage(h) {
+    if (this.phase !== 'on') return;
+    if (!h) { if (this.level === 3) this.go({ level: 2, pk: this.pk }); return; }
+    if (h.kind === 'sec') { this.sel = h.pk; this.go({ level: 2, pk: h.pk }); return; }
+    if (h.kind === 'slot') { if (this.level === 3 && h.id === this.id) { this.install(h.id); return; } const sl = this.world.slots.get(h.id); this.go({ level: 3, pk: sl.pk, id: h.id }); }
   }
   onWheel(e) {
-    if (this.phase !== 'on') return; const now = performance.now(); if (now - (this.wheelT || 0) < 90) return; this.wheelT = now;
-    const st = this.stops(), k = this.view.k, k1 = e.deltaY < 0 ? st.find((s) => s > k + 1e-3) : [...st].reverse().find((s) => s < k - 1e-3);
-    if (k1 == null) { this.sfx('ui_tick', { vol: 0.12, pitch: 0.6 }); return; }
-    if (k1 === st[0]) { this.setFocus({ kind: 'overview' }, true); return; }
-    this.zoomTo(k1, e.clientX, e.clientY);
+    if (this.phase !== 'on') return; const now = performance.now(); if (now - (this.wheelT || 0) < 380) return; this.wheelT = now;
+    if (e.deltaY < 0) { const h = this.pick(e.clientX, e.clientY); if (this.level === 1 && h?.kind === 'sec') this.go({ level: 2, pk: h.pk }); else if (this.level === 2 && h?.kind === 'slot') this.go({ level: 3, pk: this.pk, id: h.id }); else if (this.level === 1 && this.sel) this.go({ level: 2, pk: this.sel }); }
+    else this.back();
   }
-  clickStage(hit) {
-    if (!hit) { if (this.insp) this.uninspect(); return; }
-    const same = (t) => this.insp && tkey(this.insp) === tkey(t);
-    if (hit.kind === 'node') { const t = { kind: 'node', id: hit.id }; if (same(t)) this.lever(); else this.inspect(t); }
-    else if (hit.kind === 'socket') { const t = { kind: 'socket', sk: hit.sk, i: hit.i }; if (same(t)) this.lever(); else this.inspect(t); }
-    else if (hit.kind === 'lever') this.lever();
-    else if (hit.kind === 'hub') { this.uninspect(true); this.setFocus({ kind: 'bay', pk: hit.pk }, true); this.sfx('ui_click', { vol: 0.6 }); }
-    else if (hit.kind === 'head') { this.demo?.restart(); this.sfx('ui_tick', { vol: 0.3 }); }
+  onClick(e) {
+    const b = e.target.closest('[data-act],[data-pk],[data-id],[data-sock],[data-go]'); if (!b || !this.dom?.contains(b) || this.phase !== 'on') return; if (e.detail) b.blur?.();
+    if (b.dataset.act === 'back') return this.back();
+    if (b.dataset.act === 'install') return this.install(this.id);
+    if (b.dataset.go) { const l = +b.dataset.go; if (l === 1) this.go({ level: 1 }); else if (l === 2 && this.pk) this.go({ level: 2, pk: this.pk }); return; }
+    if (b.dataset.sock) { const [k, i] = b.dataset.sock.split(':'); this.cycleCart(k, +i); return; }
+    if (b.dataset.pk) return this.go({ level: 2, pk: b.dataset.pk });
+    if (b.dataset.id) { const sl = this.world.slots.get(b.dataset.id); if (sl) this.go({ level: 3, pk: sl.pk, id: sl.id }); }
   }
-  rightClick(hit) { if (hit?.kind === 'socket') this.eject(hit.sk, hit.i); else if (this.insp) this.uninspect(); }
-  // ---------------- inspect: the reader drives over, the camera closes in, the demo plays
-  inspect(t, quiet) {
-    if (!this.rig || !t) return; this.insp = t; this.rig.inspect(t); this.roKey = null; this.renderReadout(); this.tipKey = '';
-    const n = t.kind === 'node' ? this.rig.nodes.get(t.id)?.n : t.kind === 'socket' ? MUTATIONS[S.equipped?.[t.sk]?.[t.i]] && { ...MUTATIONS[S.equipped[t.sk][t.i]], id: S.equipped[t.sk][t.i] } : null;
-    this.demo?.play(n || (t.kind === 'socket' ? { id: 'mutate', demo: 'mutate' } : null));
-    this.setFocus({ kind: t.kind === 'node' ? 'node' : 'socket', id: t.id, sk: t.sk, i: t.i }, !quiet);
-    if (!quiet) this.sfx('ui_click', { vol: 0.55 });
-    if (t.kind === 'node') { const st = this.nodeState(t.id); if (st === 'ready') { this.m?.face?.set?.('smug', 0.8); this.exprT = 1; } }
-  }
-  uninspect(silent) {
-    if (!this.insp) return; const pk = this.insp.kind === 'node' ? this.rig.nodes.get(this.insp.id)?.pk : null; this.insp = null; this.rig.inspect(null); this.renderReadout(); this.demo?.play(null); this.tipKey = '';
-    if (!silent) { this.setFocus(pk && this.rig.bays.has(pk) ? { kind: 'bay', pk } : { kind: 'overview' }, true); this.sfx('ui_back', { vol: 0.5 }); }
-  }
-  lever() {
-    const t = this.insp; if (!t || this.phase !== 'on') return;
-    if (t.kind === 'node') { const st = this.nodeState(t.id); if (st === 'ready' && !this.rig.nodes.get(t.id)?.seq) this.express(t.id); else { this.rig.pullLever(); this.refuse(t.id, st); } }
-    else if (t.kind === 'socket') { this.rig.pullLever(); this.cycleCart(t.sk, t.i); }
-  }
-  // ---------------- camera targets: a focus → a view { cx, cy, k, A } (rig-local centre, zoom = render px per board texel)
-  viewFor(f) {
-    const px = artPx(), r = this.rig, A = this.area;
-    const B = f.kind === 'bay' ? r.bayBox(f.pk) || r.tree : f.kind === 'node' || f.kind === 'socket' ? r.inspectBox(f.kind === 'node' ? { kind: 'node', id: f.id } : { kind: 'socket', sk: f.sk, i: f.i }) || r.tree : r.tree;
-    const fit = Math.min((A.r - A.l) / px / ((B.x1 - B.x0) * TEX), (A.b - A.t) / px / ((B.y1 - B.y0) * TEX));
-    let k;
-    if (f.kind === 'node' || f.kind === 'socket') k = fit >= READ_K ? READ_K : fit >= 1.5 ? 1.5 : fit;
-    else if (f.kind === 'bay') k = fit >= 2 ? 2 : fit >= 1.5 ? 1.5 : fit >= 1 ? 1 : fit;
-    else k = fit >= 1 ? 1 : fit;
-    const v = { cx: (B.x0 + B.x1) / 2, cy: (B.y0 + B.y1) / 2, k, A }; this.clampView(v, A); return v;
-  }
-  clampView(v, A = this.area) {
-    if (!A || !this.rig?.tree) return v; const px = artPx(), T = this.rig.boardBox || this.rig.tree, hw = (A.r - A.l) / px / (TEX * v.k) / 2, hh = (A.b - A.t) / px / (TEX * v.k) / 2, pad = 0.2;
-    const fit = (c, h, lo, hi) => (hi - lo <= 2 * h ? (lo + hi) / 2 : clamp(c, lo + h, hi - h));
-    v.cx = fit(v.cx, hw, T.x0 - pad, T.x1 + pad); v.cy = fit(v.cy, hh, T.y0 - pad, T.y1 + pad); return v;
-  }
-  setFocus(f, snd, instant) {
-    if (!this.rig) return; const same = tkey(f) === tkey(this.focus); this.focus = f;
-    const T = this.viewFor(f), c = this.cam, d0 = Math.hypot(T.cx - c.cx, T.cy - c.cy);
-    this.view = T; if (!instant) this.fly = { t: 0, T: clamp(0.55 + d0 * 0.03, 0.55, 0.95), from: { ...c }, bump: clamp(d0 * 0.025, 0, 0.3) };
-    if (snd && !same) this.sfx('current_whoosh', { vol: 0.22, pitch: 1.5 });
-  }
-  // ---------------- genes
-  express(id) {
-    const nd = this.rig?.nodes.get(id); if (!nd || this.phase !== 'on' || nd.seq) return false;
-    if (this.nodeState(id) !== 'ready' || !buyNode(nd.pk, id)) { this.refuse(id, this.nodeState(id)); return false; }
-    if (!this.insp || this.insp.id !== id) this.inspect({ kind: 'node', id }, true);
-    this.rig.express(id); this.kick = { id, t: 0 }; this.m?.face?.set?.('determined', 1); this.exprT = 1.5; this.dirty = true;
-    return true;
-  }
-  refuse(id, st) {
-    this.rig?.refuse(id); this.sfx('ui_error', { vol: 0.6 });
-    if (st === 'poor') this.short(this.rig?.nodes.get(id)?.n?.cost); else if (st === 'sealed') this.sfx('wall_bonk', { vol: 0.4 });
-    this.m?.face?.set?.('sad', 0.8); this.exprT = 1;
-  }
-  short(cost) { if (cost) for (const k of MATS) if (cost[k] && have(k) < cost[k]) { const p = this.mat[k]?.el; p?.classList.remove('short'); void p?.offsetWidth; p?.classList.add('short'); } }
-  cue(name, x) { // rig → sound / camera / model / demo, in sync with its mechanics
-    if (name === 'lever') { this.sfx('gun_bolt', { vol: 0.8, pitch: 0.85 }); this.sfx('ui_click', { vol: 0.5, delay: 0.06 }); this.shake = Math.max(this.shake, 0.12); }
-    else if (name === 'charge') { this.sfx('current_whoosh', { vol: 0.45, pitch: 1.7 }); this.sfx('bubble', { pitch: 1.3, vol: 0.4, delay: 0.1 }); }
-    else if (name === 'lit') {
-      this.sfx('ui_upgrade'); this.sfx('sparkle', { vol: 0.5, delay: 0.05 }); this.sfx('gun_magin', { vol: 0.6 }); this.shake = Math.max(this.shake, 0.38);
-      if (this.m) { this.m.flash = 0.6; this.m.squash?.(0.26); this.m.face?.set?.('joy', 1.3); } this.exprT = 1.5;
-      const a = this.demo?.actor; if (a) { a.flash = 0.7; a.squash(0.3); a.face.set('joy', 1.4); }
-      this.roKey = null; this.renderReadout(); this.renderRes(); this.tipKey = '';
-    }
-    else if (name === 'unlock') { this.sfx('ui_tick', { vol: 0.45, pitch: 1.4, delay: 0.2 }); this.sfx('gun_shell_in', { vol: 0.3, delay: 0.24 }); }
-    else if (name === 'ping') this.sfx('ui_tick', { vol: 0.2, pitch: 1.8 });
-    else if (name === 'drive') { if (this.phase === 'on') this.sfx('current_whoosh', { vol: 0.14, pitch: 0.55 }); }
-    else if (name === 'dock') this.sfx('gun_magin', { vol: 0.3, pitch: 0.8 });
-    else if (name === 'bolt') this.sfx('gun_shell', { vol: 0.3, pitch: 0.8 + Math.random() * 0.4 });
-    else if (name === 'hatch') { this.sfx('door', { vol: 0.7 }); this.sfx('alarm', { vol: 0.2 }); this.shake = Math.max(this.shake, 0.4); }
-    else if (name === 'hatchDone') { this.sfx('hammer_smash', { vol: 0.5, pitch: 0.8 }); this.shake = Math.max(this.shake, 0.45); S.flags.rigHatch = true; this.rig.pendingHatch = false; this.dirty = true; }
-    void x;
-  }
-  // ---------------- mutation sockets
-  loadCart(id, kind, i) {
-    const d = MUTATIONS[id], sl = slots(); if (!d || d.type !== kind || i >= sl[kind]) { this.sfx('ui_error'); return; }
-    equip(kind, i, id); this.sfx('mutation', { vol: 0.6 }); this.sfx('gun_shell_in', { vol: 0.4, delay: 0.05 }); this.m?.squash?.(0.2); this.m?.face?.set?.('smug', 1); this.exprT = 1.3; this.shake = Math.max(this.shake, 0.15);
-    this.rig?.sync(); this.roKey = null; this.renderReadout(); if (this.insp?.kind === 'socket') this.demo?.play({ ...d, id });
-  }
-  cycleCart(kind, i) { // the lever (or ENTER) steps a socket through the owned genes of its kind, then empty
-    const sl = slots(); if (i >= sl[kind]) { this.sfx('ui_error', { vol: 0.6 }); this.rig?.refuse(`${kind}:${i}`); return; }
-    const owned = Object.keys(MUTATIONS).filter((m) => MUTATIONS[m].type === kind && (S.mutations?.[m]?.lv || 0) > 0); if (!owned.length) { this.sfx('ui_error', { vol: 0.6 }); this.rig?.refuse(`${kind}:${i}`); return; }
-    const cur = S.equipped?.[kind]?.[i], j = owned.indexOf(cur), nx = owned[j + 1];
-    if (nx) this.loadCart(nx, kind, i); else this.eject(kind, i);
-  }
-  eject(kind, i) { if (!S.equipped?.[kind]?.[i]) return; S.equipped[kind][i] = null; bus.emit('equip'); this.sfx('gun_magout', { vol: 0.6 }); this.rig?.sync(); this.roKey = null; this.renderReadout(); if (this.insp?.kind === 'socket') this.demo?.play({ id: 'mutate', demo: 'mutate' }); }
 
-  // ---------------------------------------------------------------- keyboard (event-driven: input.onKey fires on keydown)
+  // ---------------------------------------------------------------- input: keyboard + gamepad
   onKey(code, e) {
     if (!this.phase || this.phase === 'out' || !this.dom || e?.ctrlKey || e?.metaKey || e?.altKey) return;
     if (['Tab', 'Escape', 'Enter', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace'].includes(code)) e?.preventDefault?.();
-    try { this.keys(code); } catch (err) { console.error('[loadout] key', code, err); if (code === 'Tab' || code === 'KeyL' || code === 'Escape') this.close(); }
+    try { this.keys(code); } catch (err) { console.error('[genome] key', code, err); if (code === 'Tab' || code === 'KeyL' || code === 'Escape') this.close(); }
   }
   keys(code) {
     const hit = (c) => c === code;
     if (hit('Tab') || hit('KeyL')) return this.close();
-    if (hit('Escape') || hit('Backspace')) {
-      if (this.insp) return this.uninspect();
-      if (this.focus.kind !== 'overview') { this.setFocus({ kind: 'overview' }, true); this.sfx('ui_back', { vol: 0.5 }); return; }
-      return this.close();
-    }
+    if (hit('Escape') || hit('Backspace')) return this.back();
     if (this.phase !== 'on') return;
-    if (hit('KeyF')) { this.uninspect(true); this.setFocus({ kind: 'overview' }, true); return; }
-    if (hit('Equal') || hit('NumpadAdd') || hit('Minus') || hit('NumpadSubtract')) { const st = this.stops(), k = this.view.k, inn = hit('Equal') || hit('NumpadAdd'), k1 = inn ? st.find((s) => s > k + 1e-3) : [...st].reverse().find((s) => s < k - 1e-3); if (k1 == null) return; if (k1 === st[0]) this.setFocus({ kind: 'overview' }, true); else this.zoomTo(k1); return; }
-    if (hit('KeyQ') || hit('KeyE')) {
-      const L = BAYS.map((b) => b.pk).filter((pk) => this.rig.bays.has(pk)), curPk = this.focus.kind === 'bay' ? this.focus.pk : this.insp?.kind === 'node' ? this.rig.nodes.get(this.insp.id)?.pk : null, cur = L.indexOf(curPk), s = hit('KeyE') ? 1 : -1, pk = L[(cur + s + L.length + (cur < 0 && s < 0 ? 1 : 0)) % L.length];
-      this.uninspect(true); this.setFocus({ kind: 'bay', pk }, true); this.sfx('ui_click', { vol: 0.5 }); return;
+    if (hit('KeyF') || hit('Home')) return this.go({ level: 1 });
+    if (hit('KeyQ') || hit('KeyE') || hit('BracketLeft') || hit('BracketRight')) {
+      const L = this.world.order, cur = L.indexOf(this.pk || this.sel), s = hit('KeyE') || hit('BracketRight') ? 1 : -1, pk = L[(cur + s + L.length) % L.length] || L[0];
+      this.kbd = true; this.sel = pk; this.go({ level: 2, pk }); return;
     }
-    const dx = (hit('KeyD') || hit('ArrowRight')) - (hit('KeyA') || hit('ArrowLeft')), dy = (hit('KeyS') || hit('ArrowDown')) - (hit('KeyW') || hit('ArrowUp')), go = hit('Enter') || hit('Space');
-    if (dx || dy) { this.navigate(dx, dy); return; }
-    if (hit('KeyX') && this.insp?.kind === 'socket') { this.eject(this.insp.sk, this.insp.i); return; }
-    if (go) { if (this.insp) this.lever(); else this.navigate(0, 0); }
+    if (this.pk === 'nucleus' && this.level === 2) { const d = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'].indexOf(code); if (d >= 0) { this.cycleCart(d < 3 ? 'active' : 'passive', d % 3); return; } }
+    const dx = (hit('KeyD') || hit('ArrowRight')) - (hit('KeyA') || hit('ArrowLeft')), dy = (hit('KeyS') || hit('ArrowDown')) - (hit('KeyW') || hit('ArrowUp'));
+    if (dx || dy) { this.kbd = true; this.navigate(dx, dy); return; }
+    if (hit('Enter') || hit('Space') || hit('NumpadEnter')) { this.kbd = true; this.confirm(); }
   }
-  navigate(dx, dy) { // spatial: the nearest gene / socket in the pressed screen direction; the reader follows
-    const cam = engine.camera, W = innerWidth, H = innerHeight, list = [], P = (v) => { v.project(cam); return { x: (v.x * 0.5 + 0.5) * W, y: (-v.y * 0.5 + 0.5) * H, z: v.z }; };
-    for (const nd of this.rig.nodes.values()) list.push({ t: { kind: 'node', id: nd.id }, p: P(this.rig.nodeCentre(nd.id, V3())) });
-    for (const k of this.rig.socks) list.push({ t: { kind: 'socket', sk: k.kind, i: k.i }, p: P(this.rig.socketCentre(k.kind, k.i, V3())) });
-    const curK = this.insp ? tkey(this.insp) : null, cur = list.find((x) => tkey(x.t) === curK);
-    const A = this.area || { l: 0, r: W, t: 0, b: H }, o = cur ? cur.p : { x: (A.l + A.r) / 2, y: (A.t + A.b) / 2 };
-    let best = null, bs = Infinity;
-    for (const x of list) {
-      if (x === cur || x.p.z > 1) continue; const vx = x.p.x - o.x, vy = x.p.y - o.y, d = Math.hypot(vx, vy) || 1e-3;
-      let s; if (!dx && !dy) s = d; else { const along = vx * dx + vy * dy; if (along <= 4) continue; s = along + Math.abs(vx * dy - vy * dx) * 2.2; }
-      if (s < bs) { bs = s; best = x; }
-    }
-    if (!best) { this.sfx('ui_tick', { vol: 0.2, pitch: 0.6 }); return; }
-    this.sfx('ui_tick', { vol: 0.4 }); this.inspect(best.t, true);
+  confirm() {
+    if (this.level === 1) { const pk = this.hover?.kind === 'sec' ? this.hover.pk : this.sel || this.world.order[0]; this.go({ level: 2, pk }); }
+    else if (this.level === 2) { const id = this.hover?.kind === 'slot' ? this.hover.id : this.sel; const sl = this.world.slots.get(id); if (sl) this.go({ level: 3, pk: sl.pk, id }); }
+    else this.install(this.id);
+  }
+  // spatial: the nearest section / component in the pressed screen direction
+  navigate(dx, dy) {
+    const W = this.world, cam = engine.camera, items = this.level === 1 ? [...W.sections.values()].map((s) => ({ k: s.pk, P: s.center })) : W.sections.get(this.pk).slots.map((s) => ({ k: s.id, P: s.world }));
+    const curK = this.level === 3 ? this.id : this.sel, cur = items.find((i) => i.k === curK);
+    if (!cur) { this.sel = items[0]?.k; this.sfx('ui_tick', { vol: 0.3 }); return; }
+    const sp = (P) => { _v.copy(P).project(cam); return [_v.x * innerWidth, -_v.y * innerHeight]; }, c = sp(cur.P); let best = null, bs = Infinity;
+    for (const it of items) { if (it === cur) continue; const p = sp(it.P), vx = p[0] - c[0], vy = p[1] - c[1], d = Math.hypot(vx, vy); if (d < 1) continue; const along = (vx * dx + vy * dy) / d; if (along < 0.35) continue; const s = d * (2.2 - along); if (s < bs) { bs = s; best = it; } }
+    if (!best) { this.sfx('ui_error', { vol: 0.25 }); return; }
+    this.sel = best.k; this.sfx('ui_tick', { vol: 0.35, pitch: 1.3 });
+    if (this.level === 3) this.go({ level: 3, pk: this.pk, id: best.k }, false);
+  }
+  pad(dt) {
+    let gp = null; try { for (const g of navigator.getGamepads?.() || []) if (g?.connected) { gp = g; break; } } catch {} if (!gp) { this.padOrb = false; return; }
+    const b = (i) => !!gp.buttons[i]?.pressed, prev = this.padPrev || {}, now = {}, edge = (k, v) => { now[k] = v; return v && !prev[k]; };
+    const ax = gp.axes[0] || 0, ay = gp.axes[1] || 0, rx = gp.axes[2] || 0, ry = gp.axes[3] || 0, any = gp.buttons.some((q) => q.pressed) || Math.abs(ax) + Math.abs(ay) + Math.abs(rx) + Math.abs(ry) > 0.5;
+    if (any && !this.padSeen) { this.padSeen = true; this.dirty = true; } if (any) this.kbd = true;
+    if (edge('a', b(0))) this.keys('Enter'); if (edge('b', b(1))) this.keys('Escape'); if (edge('lb', b(4))) this.keys('KeyQ'); if (edge('rb', b(5))) this.keys('KeyE'); if (edge('st', b(9))) this.keys('Tab'); if (edge('y', b(3))) this.keys('KeyF');
+    let dx = (b(15) ? 1 : 0) - (b(14) ? 1 : 0), dy = (b(13) ? 1 : 0) - (b(12) ? 1 : 0); if (!dx && !dy && Math.hypot(ax, ay) > 0.55) { if (Math.abs(ax) > Math.abs(ay)) dx = Math.sign(ax); else dy = Math.sign(ay); }
+    const dk = dx || dy ? `${dx},${dy}` : ''; if (dk) { if (dk !== this.padDir) { this.padRep = 0.42; this.navigate(dx, dy); } else if ((this.padRep -= dt) <= 0) { this.padRep = 0.16; this.navigate(dx, dy); } } this.padDir = dk;
+    this.padOrb = Math.hypot(rx, ry) > 0.2; if (this.padOrb) { this.orb.ty = Math.max(-0.5, Math.min(0.5, this.orb.ty - rx * dt * 1.2)); this.orb.tp = Math.max(-0.35, Math.min(0.35, this.orb.tp + ry * dt * 0.9)); }
+    this.padPrev = now;
   }
 
-  // ---------------------------------------------------------------- per frame
-  tick(raw) {
-    if (!this.phase) return; const dt = Math.min(raw || 1 / 60, 1 / 20), now = performance.now(), wdt = clamp((now - (this.wall || now)) / 1000, 0, 0.25); this.wall = now;
-    this.t += dt; this.pt += Math.max(dt, wdt); const g = this.g;
-    if (!g || g !== this.ui.game || !this.P || this.P !== g.player) { this.finish(); return; }
-    if (this.phase === 'in') {
-      this.applyLab(clamp(this.pt / SWAP_IN)); if (this.pt >= SWAP_IN - 0.07 && !this.blinked) { this.blinked = true; this.blink(); }
-      if (this.pt >= SWAP_IN && !this.swapped) this.hideWorld();
-      this.A = clamp((this.pt - SWAP_IN) / (IN_T - SWAP_IN));
-      if (this.pt >= IN_T) { this.phase = 'on'; this.A = 1; this.blinked = false; this.dom.classList.add('ready'); if (this.rig.pendingHatch) this.hatchT = 0.3; }
-    } else if (this.phase === 'out') {
-      this.A = Math.min(this.A0, 1 - clamp(this.pt / SWAP_OUT)); if (this.pt >= SWAP_OUT - 0.07 && !this.blinked) { this.blinked = true; this.blink(); }
-      if (this.pt >= SWAP_OUT) { if (this.swapped) this.showWorld(); this.applyLab(Math.min(this.labK, 1 - clamp((this.pt - SWAP_OUT) / 0.3))); }
-    }
-    if (this.phase === 'on' && this.hatchT > 0 && (this.hatchT -= dt) <= 0 && this.rig.openHatch()) { this.uninspect(true); this.setFocus({ kind: 'overview' }); }
-    if (this.dirty) { this.dirty = false; this.rig?.sync(); this.renderRes(); this.roKey = null; this.renderReadout(); this.tipKey = ''; }
-    this.matTick(dt); this.hoverTick(dt); this.camTick(dt); this.poseTick(dt);
-    if (this.rig) { this.rig.update(dt, { t: this.t, A: this.A, hover: this.hover, snap: this.snap }); this.renderReadout(); }
-    // the demo bay renders into the reader's screen before the main frame
-    if (this.demo && this.swapped) { try { this.demo.update(dt); this.demo.render(engine.renderer); } catch (e) { if (!this.demoWarned) { this.demoWarned = true; console.warn('[loadout] demo', e); } } }
-    if (this.phase === 'out') { let err = 0; for (const k of ['cx', 'cy', 'ld', 'po']) err = Math.max(err, Math.abs(this.cam[k] - this.cam0[k])); if ((this.pt > SWAP_OUT + 0.3 && err < 0.004) || this.pt >= OUT_T) this.finish(); }
+  // ---------------------------------------------------------------- install / refuse / cues
+  install(id) {
+    const W = this.world, sl = W.slots.get(id); if (!sl || this.phase !== 'on' || sl.inst) return false;
+    const st = W.stateOf(id); if (st !== 'ready' || !buyNode(sl.pk, id)) { this.refuse(id, W.stateOf(id)); return false; }
+    if (this.level !== 3 || this.id !== id) this.go({ level: 3, pk: sl.pk, id }, false);
+    W.install(id); this.sfx('gun_bolt', { vol: 0.7, pitch: 0.8 }); this.sfx('current_whoosh', { vol: 0.35, pitch: 1.6, delay: 0.1 });
+    this.world.face?.set('determined', 1); this.exprT = 1.4; this.dirty = true; return true;
   }
-  blink() { const s = this.shut; if (!s) return; s.classList.remove('on'); void s.offsetWidth; s.classList.add('on'); this.sfx('ui_tick', { vol: 0.5, pitch: 0.5 }); }
-  hoverTick() {
-    if (this.phase !== 'on' || !this.rig) { if (this.hover) { this.hover = null; this.setCursor(null); } return; }
-    let h = this.forceHover || null;
-    if (!h && this.overStage && !this.press && this.mx != null) h = this.rig.pick(this.ndc(this.mx, this.my), engine.camera);
-    if (h?.kind === 'head' || (h?.kind === 'lever' && !this.insp)) h = h.kind === 'lever' ? null : h;
-    if (tkey(h) !== tkey(this.hover)) {
-      this.hover = h; if (!this.press) this.setCursor(h && h.kind !== 'head' ? 'hot' : null);
-      if (h && h.kind !== 'head' && this.t - this.lastSfx > 0.05) { this.lastSfx = this.t; this.sfx('ui_hover', { vol: h.kind === 'node' ? 0.3 : 0.2, pitch: h.kind === 'node' ? 1 : 1.2 }); }
-      if (h?.kind === 'node' && this.nodeState(h.id) === 'ready') { this.m?.face?.set?.('smug', 0.8); this.exprT = 1; }
-    }
-    this.renderTip();
+  refuse(id, st) {
+    this.world?.refuse(id); this.sfx('ui_error', { vol: 0.6 }); this.shake = Math.max(this.shake, 0.25);
+    if (st === 'poor') { const n = this.world.slots.get(id)?.n; for (const k of MATS) if (n?.cost?.[k] && have(k) < n.cost[k]) { const p = this.mat[k]?.el; p?.classList.remove('short'); void p?.offsetWidth; p?.classList.add('short'); } }
+    else if (st === 'sealed') this.sfx('wall_bonk', { vol: 0.4 });
+    this.world.face?.set('sad', 0.8); this.exprT = 1; const a = this.demo?.actor; if (a) a.face.set('sad', 1);
   }
-  matTick(dt) {
-    for (const k of MATS) {
-      const L = this.mat?.[k]; if (!L) continue; const v = Math.min(99999, have(k)); if (L.shown === v) continue; const d = v - L.shown, step = Math.max(1, Math.ceil(Math.abs(d) * Math.min(1, dt * 9))); L.shown += Math.sign(d) * Math.min(Math.abs(d), step);
-      const s = nice(L.shown); if (L.b.textContent !== s) { L.b.textContent = s; if (d < 0 && Math.floor(this.t * 30) % 3 === 0) this.sfx('ui_tick', { vol: 0.12, pitch: 1.8 }); }
-    }
+  cue(name, sl) {
+    if (name === 'clamp') {
+      this.sfx('gun_magin', { vol: 0.8, pitch: 0.75 }); this.sfx('hammer_smash', { vol: 0.35, pitch: 1.3, delay: 0.02 }); this.sfx('bubble', { vol: 0.4, pitch: 0.8, delay: 0.15 }); this.shake = Math.max(this.shake, 0.5);
+      this.world.face?.set('joy', 1.6); this.exprT = 1.8; const a = this.demo?.actor; if (a) { a.flash = 0.8; a.squash?.(0.32); a.face.set('joy', 1.5); }
+      this.dirty = true;
+    } else if (name === 'done') { this.sfx('ui_upgrade'); this.sfx('sparkle', { vol: 0.5, delay: 0.05 }); this.dirty = true; void sl; }
+    else if (name === 'unseal') { this.sfx('door', { vol: 0.7 }); this.sfx('alarm', { vol: 0.25 }); this.sfx('hammer_smash', { vol: 0.5, pitch: 0.7, delay: 0.3 }); this.shake = Math.max(this.shake, 0.6); this.dirty = true; }
   }
-  // camera: always frontal; rests on whole-pixel scales of the exhibit plane, flies between focuses
-  distFor(k) { const U = this.rig?.U || 1, Hr = innerHeight / artPx(), th = Math.tan((engine.camera.fov * Math.PI) / 360); return (U * Hr) / (2 * th * TEX * k); }
-  camTick(dt) {
-    const c = this.cam, out = this.phase === 'out', P = this.P, U = this.rig?.U || 1, W = innerWidth, H = innerHeight, px = artPx();
-    const T = out && this.pt >= SWAP_OUT * 0.5 ? this.cam0 : { cx: this.view.cx, cy: this.view.cy, ld: Math.log(this.distFor(this.view.k)), po: 0 };
-    if (this.fly && !out) { const f = this.fly; f.t += dt; const u = clamp(f.t / f.T), e = ease.inOut(u); for (const k of ['cx', 'cy', 'ld', 'po']) { c[k] = lerp(f.from[k], T[k], e); this.vel[k] = 0; } c.ld += Math.sin(Math.PI * u) * f.bump; if (u >= 1) this.fly = null; }
-    else { const ST = out ? 0.2 : this.press?.moved ? 0.05 : 0.16; for (const k of ['cx', 'cy', 'ld', 'po']) c[k] = smoothDamp(c[k], T[k], this.vel, k, ST, dt); }
-    const d = Math.exp(c.ld), th = Math.tan((engine.camera.fov * Math.PI) / 360), kNow = (U * (H / px)) / (2 * th * TEX * d); this.kNow = kNow;
-    const A = this.view.A || this.area, labK = this.phase === 'in' ? clamp((this.pt - SWAP_IN * 0.5) / (FLY_IN * 0.6)) : out ? 1 - clamp(this.pt / SWAP_OUT) : 1;
-    const ox = A ? (((A.l + A.r) / 2 - W / 2) / px / (TEX * kNow)) * labK : 0, oy = A ? (-((A.t + A.b) / 2 - H / 2) / px / (TEX * kNow)) * labK : 0;
-    let x = c.cx - ox, y = c.cy - oy;
-    const rest = !this.fly && !this.press?.moved && Math.abs(this.vel.cx || 0) + Math.abs(this.vel.cy || 0) + Math.abs(this.vel.ld || 0) < 0.02 && this.phase === 'on';
-    if (rest && Math.abs(kNow - Math.round(kNow)) < 0.01) { const g = 1 / (TEX * Math.round(kNow)); x = Math.round(x / g) * g; y = Math.round(y / g) * g; }
-    this.snap = rest && Math.abs(kNow - READ_K) < 0.01 ? { x, y } : null; // the reader head lands its screens on whole pixels too
-    const zf = Z_FACE * U, pz = P.z || 0, cam = { x: P.x + x * U, y: P.y + y * U, z: pz + zf + d };
-    this.shake = Math.max(0, this.shake - dt * 2.4); const s2 = this.shake * this.shake * 0.035 * (d / 12), tt = this.t * 31;
-    const sx = (Math.sin(tt * 1.3) + Math.sin(tt * 2.9)) * s2, sy = (Math.sin(tt * 1.7 + 2) + Math.sin(tt * 3.3)) * s2;
-    if (this.kick) { this.kick.t += dt; const k = this.kick.t < 0.12 ? this.kick.t / 0.12 : Math.max(0, 1 - (this.kick.t - 0.12) / 0.55), nc = this.rig?.nodeCentre(this.kick.id, _v); if (nc) { cam.x += (nc.x - cam.x) * 0.02 * k; cam.y += (nc.y - cam.y) * 0.02 * k; } if (this.kick.t > 0.7) this.kick = null; }
-    engine.rig.override = { x: cam.x + sx, y: cam.y + sy + c.po, z: cam.z, lx: cam.x + sx * 0.5, ly: cam.y + sy * 0.5, lz: pz + zf, focus: _w.set(cam.x, cam.y, pz + zf).clone() };
+  // ---------------- mutation sockets (the nucleus's splice rack)
+  loadCart(id, kind, i) {
+    const d = MUTATIONS[id], sl = slots(); if (!d || d.type !== kind || i >= sl[kind]) { this.sfx('ui_error'); return; }
+    equip(kind, i, id); this.sfx('mutation', { vol: 0.6 }); this.sfx('gun_shell_in', { vol: 0.4, delay: 0.05 }); this.world.face?.set('smug', 1.2); this.exprT = 1.3; this.shake = Math.max(this.shake, 0.15); this.dirty = true;
   }
-  poseTick(dt) { // the specimen watches whatever you point at
-    const m = this.m; if (!m) return; const P = this.P, out = this.phase === 'out', R = P.R || 0.55;
-    let ax = 0.3, ay = -0.1; const h = this.hover || this.insp;
-    if (!out && h && this.rig) { const p = h.kind === 'node' ? this.rig.nodeCentre(h.id, _w) : h.kind === 'hub' ? this.rig.hubCentre(h.pk, _w) : h.kind === 'socket' ? this.rig.socketCentre(h.sk, h.i, _w) : h.kind === 'lever' || h.kind === 'head' ? this.rig.headPos(_w) : null; if (p) { ax = clamp((p.x - P.x) / (R * 6), -1, 1); ay = clamp((p.y - P.y) / (R * 6), -1, 1); } }
-    try { m.aim?.(0.99, 0.1); } catch {}
-    if ((this.exprT -= dt) <= 0 && !out) { this.exprT = 99; m.face?.set?.('neutral'); }
-    if ((this.puffT -= dt) <= 0) { this.puffT = 2.6 + Math.random() * 1.4; m.squash?.(0.06, Math.PI / 2); }
-    try { m.update(dt, { vx: 0, vy: 0, aimX: ax, aimY: ay }); } catch (e) { if (!this.warned) { this.warned = true; console.warn('[loadout] model.update', e); } }
+  cycleCart(kind, i) { // steps a socket through the carried mutations of its kind, then empty
+    const sl = slots(); if (i >= (sl[kind] || 0)) { this.sfx('ui_error', { vol: 0.6 }); return; }
+    const owned = Object.keys(MUTATIONS).filter((m) => MUTATIONS[m].type === kind && (S.mutations?.[m]?.lv || 0) > 0); if (!owned.length) { this.sfx('ui_error', { vol: 0.6 }); return; }
+    const cur = S.equipped?.[kind]?.[i], j = owned.indexOf(cur), nx = owned[j + 1];
+    if (nx) this.loadCart(nx, kind, i); else this.eject(kind, i);
   }
-  late() { // the hover label follows its gene (snapped to the art-pixel grid, kept on screen)
-    if (!this.phase || !this.dom || !this.rig || !this.tip) return; const h = this.tipFor, on = this.A > 0.9 && this.phase !== 'out' && this.tip.classList.contains('on');
-    if (!on || !h) { this.tip.style.visibility = 'hidden'; return; }
-    const cam = engine.camera; cam.updateMatrixWorld(); this.rig.root.updateMatrixWorld(true);
-    const p = h.kind === 'node' ? this.rig.nodeTag(h.id, _v) : h.kind === 'hub' ? this.rig.hubCentre(h.pk, _v)?.add(_w.set(0, 0.62 * (this.rig.U || 1), 0)) : h.kind === 'socket' ? this.rig.socketCentre(h.sk, h.i, _v)?.add(_w.set(0, 0.52 * (this.rig.U || 1), 0)) : h.kind === 'lever' ? this.rig.grip?.getWorldPosition(_v).add(_w.set(0, 0.25 * (this.rig.U || 1), 0)) : null;
-    if (!p) { this.tip.style.visibility = 'hidden'; return; } p.project(cam);
-    const W = innerWidth, H = innerHeight, px = artPx(), tw = this.tip.offsetWidth, th = this.tip.offsetHeight;
-    let x = (p.x * 0.5 + 0.5) * W - tw / 2, y = (-p.y * 0.5 + 0.5) * H - th - px * 2; x = clamp(x, px * 4, W - tw - px * 4); y = clamp(y, (this.area?.t ?? 0), H - th - px * 4);
-    x = Math.round(x / px) * px; y = Math.round(y / px) * px; this.tip.style.visibility = 'visible'; this.tip.style.transform = `translate(${x}px,${y}px)`;
-  }
+  eject(kind, i) { if (!S.equipped?.[kind]?.[i]) return; S.equipped[kind][i] = null; bus.emit('equip'); this.sfx('gun_magout', { vol: 0.6 }); this.dirty = true; }
 }
-if (typeof window !== 'undefined') window.__LoadoutScreen = LoadoutScreen;

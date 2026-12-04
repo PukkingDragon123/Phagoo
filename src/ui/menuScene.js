@@ -1,6 +1,6 @@
 // Title vista (round 6): an eye-level shot inside an artery. PHAGOO on a tissue ledge, a colossal river of blood running
-// down the folded lumen into the bright haze, far immune cells drifting. No logo and no panel: the floating Alagard words
-// sit over the left third. The camera drifts slowly and leans a little toward the mouse (parallax); push-in / dive on start.
+// down the folded lumen into the deep arterial haze, far immune cells drifting. The PHAGOO sign and the steel menu tags
+// (menus.js) sit over the left third. The camera drifts slowly and leans a little toward the mouse (parallax); push-in / dive on start.
 import * as THREE from 'three';
 import { engine } from '../core/engine.js';
 import { Room, THEMES } from '../world/level.js';
@@ -32,8 +32,8 @@ export class MenuScene {
     const scene = (this.scene = engine.scene); this.t = 0; this.objs = [];
     const def = { id: 'menu', theme: 'blood', open: true, openEdges: true, noBackdrop: true, map: menuMap(), flow: [0, 0], rough: 1 };
     const room = (this.room = new Room(def)); room.build(scene); if (room.group) room.group.position.y = -OFF;
-    const T = THEMES.blood; scene.fog.color.set(0xffc4b4); scene.fog.density = 0.0062; scene.background.set(0xffcabc);
-    engine.hemi.color.set(0xfff4ee); engine.hemi.groundColor.set(0xb05060); engine.key.color.set(0xfff2e8); engine.rim.color.set(0xffd0c4); engine.hemi.intensity = 1.5; engine.key.intensity = 3.0;
+    const T = THEMES.blood; scene.fog.color.set(0x6a1a1c); scene.fog.density = 0.0078; scene.background.set(0x4a1014);
+    engine.hemi.color.set(0xffd8c8); engine.hemi.groundColor.set(0x5a1020); engine.key.color.set(0xffe6cc); engine.rim.color.set(0xff8a60); engine.hemi.intensity = 1.15; engine.key.intensity = 3.4;
     // PHAGOO hero pose
     const m = (this.hero = new CellModel({ R: 0.62, face: { teeth: true, eyeSize: 1.05 }, scene, opacity: 0.9, core: 0.45 }));
     m.addHat('heli'); if (S.flags?.cape) m.addCape(); scene.add(m.root); m.root.position.set(15.25, 12.32, 0.9); m.face.set('determined');
@@ -44,7 +44,7 @@ export class MenuScene {
     // the blood river flows down its middle. Its far end is the vanishing point behind the words.
     {
       const R0 = 44, L = 560, tube = new THREE.CylinderGeometry(R0, R0, L, 72, 110, true), tp = tube.attributes.position, tv = new THREE.Vector3(), col = [];
-      const cA = new THREE.Color(0xf0b0a6), cB = new THREE.Color(0xc85a5e), cV = new THREE.Color(0x8a2a3c), cL = new THREE.Color(0xffe0d4), cc = new THREE.Color();
+      const cA = new THREE.Color(0xc0565a), cB = new THREE.Color(0x8a1e28), cV = new THREE.Color(0x4a0c1a), cL = new THREE.Color(0xf0a088), cc = new THREE.Color();
       for (let i = 0; i < tp.count; i++) {
         tv.fromBufferAttribute(tp, i); const a = Math.atan2(tv.z, tv.x), y = tv.y;
         const fold = Math.pow(Math.max(0, Math.sin(y * 0.09 + Math.sin(a * 3) * 0.6)), 3) * 5.5, n = noise3(Math.cos(a) * 2.2, Math.sin(a) * 2.2, y * 0.02), n2 = noise3(Math.cos(a) * 7, Math.sin(a) * 7, y * 0.07);
@@ -60,13 +60,13 @@ export class MenuScene {
       for (const [x, y, z, s] of [[70, 22, -110, 4.2], [104, -4, -150, 6], [52, 28, -170, 5]]) {
         const g = new THREE.IcosahedronGeometry(1, 3), gp = g.attributes.position, gv = new THREE.Vector3();
         for (let i = 0; i < gp.count; i++) { gv.fromBufferAttribute(gp, i); gv.multiplyScalar(1 + noise3(gv.x * 2 + x, gv.y * 2, gv.z * 2) * 0.16); gp.setXYZ(i, gv.x, gv.y, gv.z); } g.computeVertexNormals();
-        const cell = new THREE.Mesh(g, cellMaterial({ color: 0xf6f0ff, sheen: 0xc9b8ff, opacity: 0.9, core: 0.6, wobble: 0.02 })); cell.scale.setScalar(s); cell.position.set(x, y, z);
-        const nuc = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), new THREE.MeshStandardMaterial({ color: 0x9a7fd4, roughness: 0.6, flatShading: true, transparent: true, opacity: 0.55 })); nuc.position.set(0.2, -0.1, 0.5); cell.add(nuc);
+        const cell = new THREE.Mesh(g, cellMaterial({ color: 0xeadcc6, sheen: 0xd8a888, opacity: 0.9, core: 0.6, wobble: 0.02 })); cell.scale.setScalar(s); cell.position.set(x, y, z);
+        const nuc = new THREE.Mesh(new THREE.IcosahedronGeometry(0.62, 1), new THREE.MeshStandardMaterial({ color: 0x8a3a3a, roughness: 0.6, flatShading: true, transparent: true, opacity: 0.55 })); nuc.position.set(0.2, -0.1, 0.5); cell.add(nuc);
         scene.add(cell); this.add(cell); this.drifters.push({ m: cell, x, y, z, ph: x * 0.1 });
       }
     }
     // heart glow far away
-    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xfff0e4, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
+    const glow = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex(), color: 0xffb890, transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending }));
     glow.position.copy(this.vanish); glow.scale.setScalar(140); glow.visible = true; scene.add(glow); this.add(glow); this.glow = glow; // the warm light at the far end of the artery
     this.heartLight = new THREE.PointLight(0xff5a40, 0, 200, 1.2); this.heartLight.position.set(40, 20, -40); scene.add(this.heartLight); this.add(this.heartLight);
     const heroLight = new THREE.PointLight(0xffe8f0, 9, 9, 1.6); heroLight.position.set(16.5, 13.6, 3); scene.add(heroLight); this.add(heroLight);

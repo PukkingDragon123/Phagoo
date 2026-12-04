@@ -1,5 +1,5 @@
-// FIELD KIT — PHAGOO's in-game HUD. Not a console: the soldier cell's own kit, grown from its organelles and strapped to
-// olive cotton webbing, drawn as lit objects by relief.js (one warm key light from the top-left, real cast shadows).
+// FIELD KIT — PHAGOO's in-game HUD. Not a console: the soldier cell's own kit, meat and metal — bone plates clipped to a
+// living tendon with blackened-steel clips, drawn as lit objects by relief.js (one warm key light top-left, real cast shadows).
 //   VITALS (top-left, one object):
 //     · CYTOPLASM BOTTLE = the digest vessel (player.vessel 0..1). A WW2-style field plasma bottle: glass body, moulded
 //       graduations I / II / III (one heal each), rubber stopper with a steel crimp, leather strap. Engulfed germs drop in
@@ -13,7 +13,7 @@
 //     stack, the top round sits in the feed lips, the follower rises as it empties; on reload the old mag is pulled out
 //     and a fresh one dropped in on reloadP), and the mutation ports: brass portholes with the ability inside whose steel
 //     iris closes on use and opens as the cooldown runs; the shield port's glass cracks as the membrane shield wears.
-import { Relief, col3, hash2, fbm, stamp, stencil } from './relief.js';
+import { Relief, col3, hash2 } from './relief.js';
 import { getIconSprite, ICONS } from '../icons3d.js';
 import { S, bus } from '../../game/state.js';
 import { MUTATIONS } from '../../game/data.js';
@@ -65,7 +65,7 @@ class Host {
 }
 
 // ================================================================ VITALS
-const PL_W = 16, PL_H = 26, PL_STEP = 20, BOT_W = 32, STRAP_Y = 16, PL_Y = 2, POCK_Y = 17, TAL_Y = 44;
+const PL_W = 16, PL_H = 25, PL_STEP = 20, BOT_W = 32, STRAP_Y = 17, PL_Y = 1, POCK_Y = 19, TAL_Y = 45;
 export class Vitals {
   constructor(hud, parent) {
     this.hud = hud; this.el = document.createElement('div'); this.el.className = 'fk-vitals'; parent.appendChild(this.el);
@@ -123,33 +123,35 @@ export class Vitals {
     const W = this.W, H = 64, R = new Relief(W, H, { seed: 7 }); this.host.size(W, H);
     const X0 = BOT_W + 5; // first plate slot
     // ---- webbing: olive cotton strap, stitched edges, bar-tacks between pockets, a ladder-lock buckle and its tail
-    const strap = R.rect(BOT_W - 8, STRAP_Y, W - (BOT_W - 8) - 7, 11, { r: 1 }); R.solid(strap, { h: 2, bevel: 1, mat: 'canvas' }); R.stitch(strap, 1, { col: '#8e8a5e' });
-    R.grime(strap, { k: 0.25, seed: 3 });
-    const bk = W - 9, buckle = R.rect(bk, STRAP_Y - 2, 6, 15, { r: 1 }); R.solid(buckle, { z: 1.5, h: 2, mat: 'gunmetal', bevel: 1 }); R.deboss(R.rect(bk + 1, STRAP_Y, 4, 3), 1.5, { col: '#141414', a: 0.8 }); R.deboss(R.rect(bk + 1, STRAP_Y + 7, 4, 3), 1.5, { col: '#141414', a: 0.8 });
-    R.solid(R.rect(bk + 6, STRAP_Y + 1, 3, 9), { z: 0.5, h: 1.5, mat: 'canvas', bevel: 1 });
+    const strap = R.rect(BOT_W - 8, STRAP_Y, W - (BOT_W - 8) - 7, 11, { r: 2 }); R.solid(strap, { h: 2.4, bevel: 2, mat: 'sinew', profile: 'pillow' });
+    R.grime(strap, { k: 0.3, seed: 3, col: '#5a1a1a' });
+    const bk = W - 9, buckle = R.rect(bk, STRAP_Y - 2, 6, 15, { r: 1 }); R.solid(buckle, { z: 1.5, h: 2.2, mat: 'black', bevel: 1 }); R.chips(buckle, { seed: 4, primer: '#6a6e70', metal: '#c8ccce', amt: 1.2 }); R.deboss(R.rect(bk + 1, STRAP_Y, 4, 3), 1.5, { col: '#141414', a: 0.8 }); R.deboss(R.rect(bk + 1, STRAP_Y + 7, 4, 3), 1.5, { col: '#141414', a: 0.8 });
+    R.solid(R.rect(bk + 6, STRAP_Y + 1, 3, 9), { z: 0.5, h: 1.5, mat: 'sinew', bevel: 1 });
     // ---- plates in their pockets
     for (let k = 0; k < s.n; k++) {
       const x = X0 + k * PL_STEP, full = k < s.masks, growing = !full && k === s.masks && s.focusing, gT = this.gainT[k];
       const dy = gT != null ? Math.round(-8 * Math.pow(1 - clamp(gT / 0.25), 2)) + (gT > 0.25 && gT < 0.4 ? 1 : 0) : 0;
-      // pocket back (the dark mouth you see into when the plate is gone)
-      const pb = R.rect(x - 1, POCK_Y - 2, PL_W + 2, 6, { r: 1 }); R.solid(pb, { z: 1.6, h: 0.6, mat: 'canvas', col: '#2c2d1a', bevel: 1 });
-      const pm = R.rect(x, PL_Y + dy, PL_W, PL_H, { chamTL: 4, chamTR: 4, chamBL: 1, chamBR: 1 });
+      // the bed under each plate: raw wet flesh on the tendon (you only see it when the plate is gone)
+      const lt0 = this.lostT[k], pb = R.rect(x + 1, PL_Y + 6, PL_W - 2, POCK_Y - PL_Y - 4, { r: 3 }); R.solid(pb, { z: 1.6, h: 1.6, bevel: 2, mat: 'flesh', profile: 'pillow', seed: 80 + k });
+      const pm = R.rect(x, PL_Y + dy, PL_W, PL_H, { chamTL: 5, chamTR: 5, chamBL: 1, chamBR: 1 });
       if (full || growing) {
         const fillY = growing ? PL_Y + PL_H - Math.round(s.fp * (PL_H - 6)) - 6 : -99, m = growing ? R.and(pm, R.rect(x, fillY, PL_W, PL_H)) : pm, top = k === s.masks - 1;
-        R.solid(m, { z: 2.5, h: 3.4, bevel: 3, mat: growing ? 'tissue' : 'ivory', profile: 'pillow', seed: 20 + k, col: (X, Y) => { const t = (Y - PL_Y - dy) / PL_H; return growing ? lerpC(col3('#d87070'), TISSUE_D, t * 0.7) : lerpC(IVORY_T, IVORY_B, t); } });
+        R.solid(m, { z: 3.4, h: 2.6, bevel: 2.4, mat: growing ? 'flesh' : 'bone', profile: 'lin', seed: 20 + k, col: (X, Y) => { const t = (Y - PL_Y - dy) / PL_H; return growing ? lerpC(col3('#d87070'), TISSUE_D, t * 0.7) : lerpC(IVORY_T, IVORY_B, t); } });
         if (!growing) {
-          const D = R.dist(pm); for (let i = 0; i < pm.length; i++) if (pm[i] && D[i] >= 2 && D[i] < 3) { R.A[i * 3] *= 0.86; R.A[i * 3 + 1] *= 0.76; R.A[i * 3 + 2] *= 0.74; } // lipid bilayer line
-          for (let p = 0; p < 6; p++) { const px_ = x + 4 + Math.floor(hash2(k, p, 9) * 8), py_ = PL_Y + dy + 5 + Math.floor(hash2(k, p, 11) * 10); const i = py_ * W + px_; if (pm[i]) { R.A[i * 3] *= 0.9; R.A[i * 3 + 1] *= 0.85; R.A[i * 3 + 2] *= 0.83; R.H[i] -= 0.3; } } // pores
+          const D = R.dist(pm), cart = col3('#c6a86c'); for (let i = 0; i < pm.length; i++) if (pm[i] && D[i] < 2.2) { const t = 0.55 - D[i] * 0.2; R.A[i * 3] += (cart[0] - R.A[i * 3]) * t; R.A[i * 3 + 1] += (cart[1] - R.A[i * 3 + 1]) * t; R.A[i * 3 + 2] += (cart[2] - R.A[i * 3 + 2]) * t; } // yellowed cartilage rim
+          for (let p = 0; p < 6; p++) { const px_ = x + 3 + Math.floor(hash2(k, p, 9) * 10), py_ = PL_Y + dy + 4 + Math.floor(hash2(k, p, 11) * 13); const i = py_ * W + px_; if (pm[i]) { R.A[i * 3] *= 0.9; R.A[i * 3 + 1] *= 0.85; R.A[i * 3 + 2] *= 0.83; R.H[i] -= 0.3; } } // pores
+          R.paint(R.and(pm, bits(R, String(k + 1), x + PL_W / 2 - 2, PL_Y + dy + 6, DIG4)), '#7a1018', { a: 0.9, wear: 0.12, seed: 70 + k }); // stencilled plate number
+          R.deboss(R.and(pm, R.rect(x + 3, PL_Y + dy + 15, PL_W - 6, 1)), 0.6, { col: '#8a7048', a: 0.5 }); // growth seam
           if (top && s.chip > 0.02) { const cm = R.and(crackMask(R, x, PL_Y + dy, PL_W, PL_H - 8, s.chip, 31 + k), pm); R.deboss(cm, 1.3, { col: '#5a0e14', a: 0.95 }); R.emit(cm, '#7a1018', 0.25 + this.beat * 0.4); }
           if (this.beat > 0.01 && top) R.paint(pm, '#c8484a', { a: this.beat * 0.24 });
         } else R.paint(R.and(m, R.rect(x, fillY, PL_W, 1)), '#f0a8a0', { a: 0.7 });
-      }
-      // pocket front: olive canvas, stitched, a bar-tack and a brass press-stud on its tab; it sags open when empty
-      const sag = full || growing ? 0 : 1, lt = this.lostT[k];
-      const pf = R.poly([[x - 2, POCK_Y + sag], [x + PL_W / 2, POCK_Y + sag * 2], [x + PL_W + 2, POCK_Y + sag], [x + PL_W + 2, POCK_Y + 12], [x - 2, POCK_Y + 12]]);
-      R.solid(pf, { z: 5.2, h: 2.2, bevel: 1.5, mat: 'canvas', seed: 40 + k }); R.stitch(pf, 1, { col: '#8e8a5e' }); R.grime(pf, { k: 0.2, seed: 60 + k, bottom: true, y0: POCK_Y + 4, span: 8 });
-      const tab = R.rect(x + PL_W / 2 - 3, POCK_Y - 3 + sag * 2, 6, 6, { r: 2 }); R.solid(tab, { z: 7, h: 1.2, bevel: 1, mat: 'canvas', seed: 50 + k });
-      R.rivet(x + PL_W / 2, POCK_Y + sag * 2, 1.6, { mat: 'brass', z: 8.2 });
+      } else { if (lt0 != null && lt0 < 0.12) R.paint(pb, '#f0e0c8', { a: 0.6 }); if (this.beat > 0.01) R.emit(pb, '#d02030', this.beat * 0.14); }
+      // holder: a bent blackened-steel clip riveted through the tendon, worn bright on its edges; it springs up when empty
+      const sag = full || growing ? 0 : -1, lt = this.lostT[k];
+      const pf = R.rect(x - 2, POCK_Y + sag, PL_W + 4, 11, { cham: 2 });
+      R.solid(pf, { z: 6.4, h: 2.2, bevel: 1.5, mat: 'black', seed: 40 + k }); R.chips(pf, { seed: 40 + k, primer: '#5e6466', metal: '#c4c8ca', amt: 1.3 }); R.rust(pf, { seed: 40 + k, k: 0.6 });
+      R.paint(R.and(pf, R.rect(x - 2, POCK_Y + sag + 8, PL_W + 4, 1)), '#e8ac1c', { a: 0.85, wear: 0.25, seed: 9 + k }); // hazard edge mark
+      R.rivet(x + 1, POCK_Y + sag + 4.5, 1.4, { mat: 'brass', z: 8.6 }); R.rivet(x + PL_W - 1, POCK_Y + sag + 4.5, 1.4, { mat: 'brass', z: 8.6 });
       if (lt != null && lt < 0.12) R.paint(pf, '#f0e0c8', { a: 0.5 });
     }
     // ---- cytoplasm bottle (vessel)
@@ -162,11 +164,11 @@ export class Vitals {
     const bx = 2, vS = this.vShown, lv = this.levelY(vS), cx = bx + 14;
     // IV line: a rubber tube from the stopper arcing over to the first pocket (pink pulses travel along it while focusing)
     const tube = R.draw((g) => { g.lineWidth = 2; g.beginPath(); g.moveTo(cx + 3, 4); g.bezierCurveTo(cx + 12, -2, BOT_W + 4, 0, BOT_W + 6, STRAP_Y - 2); g.stroke(); });
-    R.solid(tube, { z: 3, h: 1.4, mat: 'rubber', col: '#5a4438', bevel: 1 });
+    R.solid(tube, { z: 3, h: 1.6, mat: 'vein', bevel: 1 });
     if (s.focusing) { const pos = this.tube; R.paint(tube, (x) => { const u = (x - cx) / (BOT_W + 6 - cx); return Math.abs(((u - pos + 1) % 1) - 0.5) < 0.18 ? '#d84858' : null; }, { a: 0.95 }); }
     const body = R.rect(bx, 20, 28, 37, { r: 6 }), sh = R.poly([[bx + 1, 26], [bx + 8, 13], [bx + 20, 13], [bx + 27, 26]]), neck = R.rect(bx + 9, 8, 10, 7), glass = R.or(R.or(body, sh), neck);
     // behind the glass: the webbing and the far wall of the bottle, dim and greenish
-    R.solid(glass, { h: 0.4, mat: 'glassIn', profile: 'flat', col: (x, y) => { const t = Math.abs(x - cx) / 14; return [0.27 - 0.1 * t, 0.29 - 0.1 * t, 0.22 - 0.08 * t]; } });
+    R.solid(glass, { h: 0.4, mat: 'glassIn', profile: 'flat', col: (x, y) => { const t = Math.abs(x - cx) / 14; return [0.22 - 0.08 * t, 0.15 - 0.06 * t, 0.13 - 0.05 * t]; } });
     // the cytoplasm: deep red-pink, lighter and glowing near the surface, granules suspended, a tilted sloshing surface
     const tilt = this.slosh * 0.5;
     const liq = R.and(glass, R.draw((g) => { g.beginPath(); g.moveTo(bx - 2, lv + tilt * 8); g.lineTo(bx + 30, lv - tilt * 8); g.lineTo(bx + 30, 64); g.lineTo(bx - 2, 64); g.closePath(); g.fill(); }));
@@ -178,23 +180,23 @@ export class Vitals {
       for (const b of this.bubbles) { const m = R.and(liq, ring(R, b.x + bx, b.y, b.r - 0.9, b.r + 0.4)); R.paint(m, '#ffc8c8', { a: 0.8 }); }
       for (const b of this.bits) if (b.r > 0.6) { const m = R.and(liq, R.ellipse(b.x + bx, b.y, b.r, b.r * 0.8)); R.paint(m, b.col, { a: 0.8 * b.life }); }
     }
-    // moulded graduations on the glass: one tick per heal, with tiny roman numerals
-    for (let k = 1; k <= 3; k++) { const y = this.levelY(k / 3); R.paint(R.and(glass, R.rect(bx + 3, y, 5, 1)), '#efe8d4', { a: 0.6 }); R.paint(bits(R, ['I', 'II', 'III'][k - 1], bx + 9, y - 2), '#efe8d4', { a: 0.42 }); }
+    // moulded graduations on the glass: one tick per heal
+    for (let k = 1; k <= 3; k++) { const y = this.levelY(k / 3); R.paint(R.and(glass, R.rect(bx + 3, y, 6, 1)), '#efe8d4', { a: 0.7 }); R.paint(R.and(glass, R.rect(bx + 3, y + 1, 6, 1)), '#1a1a14', { a: 0.25 }); }
     R.glass(glass, { h: 9, profile: 'cylY', k: 1 });
     // rubber stopper + steel crimp + leather strap with a brass buckle
-    R.solid(R.rect(bx + 8, 1, 12, 8, { r: 1 }), { z: 1, h: 3.5, profile: 'cylY', mat: 'rubber', col: '#62342a' });
-    R.solid(R.rect(bx + 7, 7, 14, 3, { r: 1 }), { z: 1.5, h: 3.5, profile: 'cylY', mat: 'steel' });
-    const lb = R.rect(bx - 1, 40, 30, 6, { r: 1 }); R.solid(lb, { z: 5, h: 1.6, bevel: 1, mat: 'leather' }); R.stitch(lb, 1, { col: '#c8a878', per: 2 });
+    R.solid(R.rect(bx + 8, 1, 12, 8, { r: 1 }), { z: 1, h: 3.5, profile: 'cylY', mat: 'black' }); for (let xx = bx + 9; xx < bx + 20; xx += 2) R.deboss(R.rect(xx, 2, 1, 5), 0.5, { col: '#0c0c0c', a: 0.5 });
+    R.solid(R.rect(bx + 7, 7, 14, 3, { r: 1 }), { z: 1.5, h: 3.5, profile: 'cylY', mat: 'brass' });
+    const lb = R.rect(bx - 1, 40, 30, 6, { r: 2 }); R.solid(lb, { z: 5, h: 1.8, bevel: 1.5, mat: 'sinew', profile: 'pillow', seed: 12 });
     const bb = R.rect(bx + 19, 39, 6, 8, { r: 1 }); R.solid(bb, { z: 6.4, h: 1.4, bevel: 1, mat: 'brass' }); R.deboss(R.rect(bx + 21, 41, 2, 4), 1, { col: '#3a2a10', a: 0.6 });
   }
   drawTally(R, x, y) {
     // chrome hand tally: ring to the webbing, stamped GLU, four drums in a window, a thumb plunger
     const W = 40, H = 15;
-    R.solid(ring(R, x + 4, y - 2, 1.4, 3.2), { z: 4, h: 1.4, profile: 'dome', mat: 'steel' });
-    const body = R.rect(x, y, W, H, { r: 5 }); R.solid(body, { z: 2, h: 3, bevel: 3, mat: 'chrome', profile: 'pillow' }); R.scratches(body, 5, { seed: 4, col: '#ffffff' });
-    R.solid(R.rect(x + W - 8, y - 3, 5, 4, { r: 1 }), { z: 3, h: 2.5, profile: 'cylY', mat: 'chrome' });
-    R.deboss(bits(R, 'GLU', x + 4, y + 5), 0.8, { col: '#2a2a2a', a: 0.7 });
-    const wx = x + 16, wy = y + 3, win = R.rect(wx - 1, wy - 1, 4 * 5 + 1, 10); R.deboss(win, 1.6, { col: '#0c0c0c', a: 0.95 });
+    R.solid(ring(R, x + 4, y - 2, 1.4, 3.2), { z: 4, h: 1.4, profile: 'dome', mat: 'brass' });
+    const body = R.rect(x, y, W, H, { r: 5 }); R.solid(body, { z: 2, h: 3, bevel: 3, mat: 'gunmetal', profile: 'pillow' }); R.chips(body, { seed: 6, primer: '#5e6466', metal: '#c8ccce', amt: 0.8 }); R.scratches(body, 5, { seed: 4, col: '#9aa0a4' });
+    R.solid(R.rect(x + W - 8, y - 3, 5, 4, { r: 1 }), { z: 3, h: 2.5, profile: 'cylY', mat: 'brass' });
+    R.paint(bits(R, 'GLU', x + 3, y + 5, DIG3, 1), '#e8ac1c', { a: 0.9, wear: 0.15 });
+    const wx = x + 17, wy = y + 3, win = R.rect(wx - 1, wy - 1, 4 * 5 + 1, 10); R.deboss(win, 1.6, { col: '#0c0c0c', a: 0.95 });
     const val = String(Math.max(0, Math.min(9999, this.gluShown))).padStart(4, '0'), nxt = String(Math.max(0, Math.min(9999, this.gluShown + Math.sign(this.glu - this.gluShown) * Math.max(1, Math.floor(Math.abs(this.glu - this.gluShown) / 6))))).padStart(4, '0');
     for (let d = 0; d < 4; d++) {
       const dx = wx + d * 5, drum = R.rect(dx, wy, 4, 8); R.solid(drum, { z: R.at(dx, wy), h: 1.1, profile: 'cylX', mat: 'rubber', col: '#1c1c1a' });
@@ -244,11 +246,12 @@ export class Armory {
     if (sig !== this.sig && this.drawT <= 0) { this.sig = sig; this.drawT = 1 / 30; this.draw(ports, { mag, magMax, rel, rp, armed }); }
   }
   draw(ports, g) {
-    const np = ports.length, W = np * PORT + 8 + MAG_W, H = 82, R = new Relief(W, H, { seed: 19 }); this.host.size(W, H);
+    const np = ports.length, W = np * PORT + 8 + MAG_W, H = 92, R = new Relief(W, H, { seed: 19 }); this.host.size(W, H);
     // ---- the bracket: an olive steel strap bolted along the bottom, carrying the portholes and the magazine clip
-    const by = H - 24, br = R.rect(2, by, W - 5, 16, { cham: 2 }); R.solid(br, { h: 2.4, bevel: 1.5, mat: 'olive' }); R.chips(br, { seed: 5, amt: 0.9 }); R.scratches(br, 7, { seed: 2 }); R.grime(br, { k: 0.3, bottom: true, y0: by + 6, span: 10 });
+    const by = H - 24, br = R.rect(2, by, W - 5, 16, { cham: 2 }); R.solid(br, { h: 2.4, bevel: 1.5, mat: 'black' }); R.chips(br, { seed: 5, amt: 1.2, primer: '#5e6466', metal: '#c4c8ca' }); R.rust(br, { seed: 5, k: 0.8 }); R.scratches(br, 7, { seed: 2, col: '#8a9094' }); R.grime(br, { k: 0.3, bottom: true, y0: by + 6, span: 10 });
+    R.paint(R.and(br, R.draw((gg) => { for (let xx = -20; xx < W; xx += 6) { gg.beginPath(); gg.moveTo(xx, by + 16); gg.lineTo(xx + 3, by + 16); gg.lineTo(xx + 7, by + 12); gg.lineTo(xx + 4, by + 12); gg.fill(); } })), (xx, yy) => (yy >= by + 13 ? '#e8ac1c' : null), { a: 0.9, wear: 0.2, seed: 3 }); // hazard chevrons along the bottom lip
     for (let k = 0; k <= np; k++) R.screw(4 + k * PORT, by + 12, 1.3, { mat: 'steel', z: 2.4 });
-    stencil(R, 'AB-47', W - MAG_W + 3, by + 9, { font: 'RuneMono', size: 12, col: '#e9e1c8', seed: 4, overspray: false });
+    R.paint(bits(R, 'AB47', W - MAG_W + 6, by + 6, DIG3), '#e8ac1c', { a: 0.92, wear: 0.12, seed: 4 });
     ports.forEach((p, i) => this.port(R, 4 + i * PORT + PORT / 2, by - 2, p));
     this.magazine(R, W - MAG_W + 5, by, g);
     R.render({ rim: true, drop: [2, 2], into: this.host.cv });
@@ -283,8 +286,6 @@ export class Armory {
     my += this.kick > 0.5 ? 1 : 0; if (this.seat > 0.1) my += 1;
     const rounds = g.rel ? (g.rp >= 0.4 ? g.magMax : g.mag) : g.mag;
     if (my > -60) this.mag(R, mx, my, rounds, g.magMax, g.armed, g.rel);
-    // the spring clip that holds it to the bracket
-    const clip = R.rect(x0 - 2, by - 6, 22, 5, { r: 1 }); R.solid(clip, { z: 6, h: 1.6, bevel: 1, mat: 'gunmetal' }); R.rivet(x0 + 9, by - 3.5, 1.3, { mat: 'steel', z: 7.6 });
   }
   mag(R, x, y, rounds, max, armed, rel) {
     // AB-47 magazine: smoked translucent polymer so the brass stack shows; gunmetal floorplate with a two-drum counter
@@ -301,9 +302,9 @@ export class Armory {
     if (fy < bot - 2) { R.solid(R.and(body, R.rect(x, fy, 19, 2)), { z: 2.6, h: 1, mat: 'orange', profile: 'flat' }); for (let yy = fy + 3; yy < bot; yy += 3) R.paint(R.and(body, R.line(x + 3, yy, x + 15, yy + 2, 1)), '#7a7e80', { a: 0.85 }); }
     R.glass(body, { h: 4, profile: 'cylY', k: 0.8, tint: '#8a5a30' });
     // feed lips and ribs
-    R.solid(R.rect(x + 1, y + 3, 14, 3, { r: 1 }), { z: 2.4, h: 2, bevel: 1, mat: 'bakelite', col: '#3a2416' });
+    R.solid(R.rect(x + 1, y + 3, 14, 3, { r: 1 }), { z: 2.4, h: 2, bevel: 1, mat: 'black' });
     // floorplate with the round counter
-    const fp = R.rect(x - 1, y + 50, 21, 13, { r: 1 }); R.solid(fp, { z: 2.2, h: 3, bevel: 1.5, mat: 'gunmetal' }); R.chips(fp, { seed: 12, amt: 0.7, primer: '#5a5f62', metal: '#b8bcbe' });
+    const fp = R.rect(x - 1, y + 50, 21, 13, { r: 1 }); R.solid(fp, { z: 2.2, h: 3, bevel: 1.5, mat: 'black' }); R.chips(fp, { seed: 12, amt: 1, primer: '#5e6466', metal: '#c4c8ca' });
     const wx = x + 5, wy = y + 52; R.deboss(R.rect(wx - 1, wy - 1, 11, 10), 1.6, { col: '#0c0c0c', a: 0.95 });
     const str = armed ? (rel ? '--' : String(Math.min(99, rounds)).padStart(2, '0')) : '--', low = armed && !rel && rounds <= Math.max(1, Math.ceil(max * 0.25));
     for (let d = 0; d < 2; d++) { const drum = R.rect(wx + d * 5, wy, 4, 8); R.solid(drum, { z: R.at(wx + d * 5, wy), h: 1.1, profile: 'cylX', mat: 'rubber', col: '#1c1c1a' }); R.paint(R.and(drum, bits(R, str[d], wx + d * 5, wy + 1, DIG4)), low ? '#f06a40' : '#ece6d4'); }

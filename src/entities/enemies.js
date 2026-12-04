@@ -22,7 +22,7 @@ function prep(o, opts = {}) {
   o.traverse((c) => { if (c.isMesh) { const a = c.material.opacity ?? 1; c.material = upgradeMaterial(c.material, { rough: 0.35, wobble: opts.wobble ?? 0.015, color: opts.color, emissive: opts.emissive, emissiveIntensity: opts.ei, sheen: opts.sheen ?? 0xffe0c0, opacity: a < 1 ? a : 1 }); if (a < 1) { c.material.transparent = true; c.material.depthWrite = false; } c.castShadow = true; c.receiveShadow = true; us.push(c.material.userData.u); } });
   return us;
 }
-function addFace(group, R, opt, z = 1.0) { const f = new Face({ size: 128, ...opt }); const m = faceDecal(f, R * z, 1.2); group.add(m); return f; }
+function addFace(group, R, opt, z = 1.0) { const f = new Face({ size: 128, germ: true, ...opt }); const m = faceDecal(f, R * z, 1.2); group.add(m); return f; }
 const std = (color) => new THREE.MeshStandardMaterial({ color });
 // procedural chapter II germs (no GLB): spiky pollen spore, spider-legged phage, helical pylori, dust mite
 function sporeGeo() { const parts = [new THREE.IcosahedronGeometry(0.46, 1)]; const n = 34, cone = new THREE.ConeGeometry(0.075, 0.3, 6).toNonIndexed(); for (let i = 0; i < n; i++) { const y = 1 - (i / (n - 1)) * 2, r = Math.sqrt(1 - y * y), a = i * 2.39996, d = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r); const c = cone.clone(); c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d)); c.translate(d.x * 0.5, d.y * 0.5, d.z * 0.5); parts.push(c); } const g = mergeGeometries(parts.map((p) => { p.deleteAttribute('uv'); return p; })); g.computeVertexNormals(); return g; }

@@ -9,7 +9,11 @@
 //   R.solid(m, { z: 0, h: 4, bevel: 2, mat: 'olive' });   // raise it, give it a material
 //   R.deboss(R.text('PHAGOO', 6, 8, { font: 'Superwide', size: 10 }), 1);
 //   R.chips(m, { seed: 3 }); const canvas = R.render({ rim: true, drop: [2, 2] });
-import { fontsReady } from '../pix.js';
+// the UI fonts (src/ui/fonts), registered here so canvas text never rasterises with a fallback face (pix.js re-exports this)
+const FONT_FILES = { NarrowPixel: new URL('../fonts/NarrowPixel.ttf', import.meta.url), Superwide: new URL('../fonts/Superwide.ttf', import.meta.url), RuneMono: new URL('../fonts/RuneMono.ttf', import.meta.url), PixelSans: new URL('../fonts/PixelSans.ttf', import.meta.url), QuestSquare: new URL('../fonts/QuestSquare.ttf', import.meta.url) };
+export const fontsReady = (async () => {
+  try { await Promise.all(Object.entries(FONT_FILES).map(async ([fam, u]) => { if ([...document.fonts].some((f) => f.family.replace(/"/g, '') === fam && f.status === 'loaded')) return; const f = new FontFace(fam, `url(${u.href})`); await f.load(); document.fonts.add(f); })); } catch (e) { console.warn('fonts', e); }
+})();
 
 // ---------------------------------------------------------------- colour helpers (floats 0..1)
 const HEXC = new Map();
@@ -29,33 +33,48 @@ const B4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 // spec: specular strength · shin: Blinn exponent · metal: 0 dielectric (white spec) → 1 metal (spec tinted by albedo)
 // rough: albedo noise amplitude · grain: noise scale · wrap: light wrap for soft / wet tissue · amb: ambient multiplier
 export const MATS = {
-  olive: { col: '#5b6136', spec: 0.18, shin: 14, rough: 0.07, grain: 0.35, chip: true },       // olive drab enamel on steel
-  olive2: { col: '#747b45', spec: 0.18, shin: 14, rough: 0.07, grain: 0.35, chip: true },
-  gunmetal: { col: '#4a5156', spec: 0.5, shin: 26, metal: 0.6, rough: 0.06, grain: 0.6, chip: true },
-  teal: { col: '#3f6b66', spec: 0.22, shin: 16, rough: 0.06, grain: 0.35, chip: true },        // oxidised machine paint
-  yellow: { col: '#e0a820', spec: 0.22, shin: 16, rough: 0.06, grain: 0.4, chip: true },       // safety yellow
+  // ---- metal (blackened, oiled, hot brass / copper, rust)
+  black: { col: '#26292c', spec: 0.55, shin: 30, metal: 0.7, rough: 0.05, grain: 0.7, chip: true },        // blackened (parkerised) steel
+  gunmetal: { col: '#3c4247', spec: 0.85, shin: 44, metal: 0.8, rough: 0.05, grain: 0.6, chip: true, oil: 1 }, // oiled gunmetal
+  steel: { col: '#a3a9ac', spec: 0.9, shin: 36, metal: 0.85, rough: 0.05, grain: 1.2 },                     // bare / worn steel
+  chrome: { col: '#c2c7ca', spec: 1.1, shin: 60, metal: 0.9, rough: 0.03, grain: 1.0 },
+  brass: { col: '#b98a34', spec: 1.0, shin: 30, metal: 0.95, rough: 0.07, grain: 0.7 },                     // hot brass
+  brassHi: { col: '#d6a64e', spec: 1.1, shin: 40, metal: 0.95, rough: 0.05, grain: 0.7 },
+  copper: { col: '#b0603a', spec: 0.95, shin: 30, metal: 0.95, rough: 0.07, grain: 0.7 },
+  rust: { col: '#7e4024', spec: 0.06, shin: 8, rough: 0.16, grain: 0.8 },
+  oxide: { col: '#7a3024', spec: 0.12, shin: 10, rough: 0.08, grain: 0.5 },                                  // red-oxide primer
+  hazard: { col: '#e8ac1c', spec: 0.25, shin: 16, rough: 0.06, grain: 0.4, chip: true },                    // hazard-yellow paint
+  olive: { col: '#4e5232', spec: 0.18, shin: 14, rough: 0.07, grain: 0.35, chip: true },                    // military enamel (accents)
+  olive2: { col: '#646a3c', spec: 0.18, shin: 14, rough: 0.07, grain: 0.35, chip: true },
+  teal: { col: '#3f6b66', spec: 0.22, shin: 16, rough: 0.06, grain: 0.35, chip: true },
+  yellow: { col: '#e8ac1c', spec: 0.25, shin: 16, rough: 0.06, grain: 0.4, chip: true },
   orange: { col: '#d65a24', spec: 0.22, shin: 16, rough: 0.06, grain: 0.4, chip: true },
-  oxide: { col: '#8c3b2e', spec: 0.12, shin: 10, rough: 0.08, grain: 0.5 },                   // red-oxide primer
-  steel: { col: '#a7adb0', spec: 0.85, shin: 34, metal: 0.85, rough: 0.05, grain: 1.2 },      // bare / worn steel
-  chrome: { col: '#c9ced1', spec: 1.1, shin: 60, metal: 0.9, rough: 0.03, grain: 1.0 },
-  brass: { col: '#b8893a', spec: 1.0, shin: 30, metal: 0.95, rough: 0.07, grain: 0.7 },
-  brassHi: { col: '#d8ad58', spec: 1.1, shin: 40, metal: 0.95, rough: 0.05, grain: 0.7 },
-  copper: { col: '#a8603a', spec: 0.9, shin: 28, metal: 0.95, rough: 0.07, grain: 0.7 },
-  rust: { col: '#8a4a2a', spec: 0.06, shin: 8, rough: 0.16, grain: 0.8 },
-  canvas: { col: '#5f6239', spec: 0.04, shin: 6, rough: 0.05, weave: 1 },                      // olive cotton webbing
-  khaki: { col: '#8c8458', spec: 0.04, shin: 6, rough: 0.05, weave: 1 },
-  leather: { col: '#6b3f22', spec: 0.32, shin: 12, rough: 0.09, grain: 1.6 },
-  paper: { col: '#e4dcc4', spec: 0.03, shin: 4, rough: 0.035, grain: 1.4, amb: 1.08 },
-  manila: { col: '#cdb784', spec: 0.03, shin: 4, rough: 0.04, grain: 1.4, amb: 1.05 },
-  board: { col: '#7a5634', spec: 0.1, shin: 8, rough: 0.06, grain: 0.25 },                    // masonite clipboard
-  felt: { col: '#3a2a22', spec: 0.0, shin: 2, rough: 0.08, grain: 2.0 },
-  rubber: { col: '#26282a', spec: 0.22, shin: 10, rough: 0.04, grain: 1.0 },
-  bakelite: { col: '#6a2c1a', spec: 0.55, shin: 36, rough: 0.04, grain: 0.5 },
-  ivory: { col: '#ddd0b8', spec: 0.6, shin: 40, rough: 0.04, grain: 0.6, wrap: 0.25 },          // hardened membrane ceramic
-  tissue: { col: '#b03a3c', spec: 0.75, shin: 34, rough: 0.1, grain: 0.5, wrap: 0.4 },         // wet living tissue
-  glassIn: { col: '#20262a', spec: 0.1, shin: 10, rough: 0.0 },                                // what sits behind clear glass
-  liquid: { col: '#e0505a', spec: 0.35, shin: 40, rough: 0.0, wrap: 0.5, emit: 0.18 },
-  ink: { col: '#1e1a16', spec: 0.05, shin: 6, rough: 0.0 },
+  // ---- the body (wet, fibrous, living)
+  flesh: { col: '#a3283a', spec: 0.95, shin: 42, rough: 0.07, grain: 0.5, wrap: 0.45, fibre: 'x', wet: 1, sss: '#5a0a14' },   // wet crimson muscle
+  maroon: { col: '#5a121c', spec: 0.8, shin: 36, rough: 0.06, grain: 0.5, wrap: 0.35, wet: 1, sss: '#2a0408' },               // deep arterial maroon
+  vein: { col: '#4a1a3a', spec: 0.9, shin: 40, rough: 0.05, grain: 0.6, wrap: 0.3, wet: 1, fibre: 'x' },                       // vessel cable, bruise-violet
+  sinew: { col: '#d09486', spec: 0.75, shin: 34, rough: 0.05, grain: 0.6, wrap: 0.3, fibre: 'x', wet: 0.6 },                   // tendon / sinew strap
+  sinewY: { col: '#d09486', spec: 0.75, shin: 34, rough: 0.05, grain: 0.6, wrap: 0.3, fibre: 'y', wet: 0.6 },
+  bone: { col: '#ddcfae', spec: 0.32, shin: 18, rough: 0.05, grain: 1.1, pores: 1 },                                          // bone ivory
+  cartilage: { col: '#cdb47e', spec: 0.6, shin: 28, rough: 0.05, grain: 0.8, wrap: 0.25 },                                    // yellowed cartilage
+  fat: { col: '#dc9c3c', spec: 0.7, shin: 30, rough: 0.06, grain: 0.9, wrap: 0.35, wet: 0.6 },
+  bile: { col: '#6e8a24', spec: 0.6, shin: 30, rough: 0.05, grain: 0.7, wrap: 0.3, wet: 0.5 },
+  bruise: { col: '#4a2c48', spec: 0.4, shin: 20, rough: 0.06, grain: 0.6, wrap: 0.3 },
+  hide: { col: '#4a2018', spec: 0.32, shin: 14, rough: 0.08, grain: 1.6 },                                                    // cured hide / leather
+  leather: { col: '#5a2e1c', spec: 0.32, shin: 12, rough: 0.09, grain: 1.6 },
+  ivory: { col: '#ddcfae', spec: 0.6, shin: 40, rough: 0.04, grain: 0.6, wrap: 0.2 },
+  tissue: { col: '#b03a3c', spec: 0.75, shin: 34, rough: 0.1, grain: 0.5, wrap: 0.4, wet: 1 },
+  // ---- misc
+  canvas: { col: '#4a4a30', spec: 0.04, shin: 6, rough: 0.05, weave: 1 },
+  khaki: { col: '#7a7048', spec: 0.04, shin: 6, rough: 0.05, weave: 1 },
+  paper: { col: '#d4c8a8', spec: 0.03, shin: 4, rough: 0.035, grain: 1.4, amb: 1.04 },
+  board: { col: '#5a3a22', spec: 0.1, shin: 8, rough: 0.06, grain: 0.25 },
+  felt: { col: '#2a1416', spec: 0.0, shin: 2, rough: 0.08, grain: 2.0 },
+  rubber: { col: '#222426', spec: 0.22, shin: 10, rough: 0.04, grain: 1.0 },
+  bakelite: { col: '#4a1e14', spec: 0.55, shin: 36, rough: 0.04, grain: 0.5 },
+  glassIn: { col: '#1a1416', spec: 0.1, shin: 10, rough: 0.0 },                                // what sits behind clear glass
+  liquid: { col: '#e0505a', spec: 0.35, shin: 40, rough: 0.0, wrap: 0.5 },
+  ink: { col: '#1a1210', spec: 0.05, shin: 6, rough: 0.0 },
 };
 
 // ---------------------------------------------------------------- the renderer
@@ -139,6 +158,11 @@ export class Relief {
       const n = M.rough ? (fbm(x * (M.grain || 0.5), y * (M.grain || 0.5), seed) - 0.5) * 2 * M.rough : 0;
       let r = c[0] + n, gg = c[1] + n, b = c[2] + n;
       if (M.weave) { const wv = ((x + (y >> 1)) & 1) ? 0.045 : -0.03, rib = (y % 3 === 0) ? -0.04 : 0; r += wv + rib; gg += wv + rib; b += wv * 0.7 + rib; this.H[i] += (((x + y) & 1) ? 0.12 : 0) + (y % 3 === 0 ? -0.1 : 0); }
+      if (M.fibre) { // muscle / tendon striations: long fibres along the axis, fine cross-banding, a little height
+        const fx = M.fibre === 'x', u = fx ? x : y, v = fx ? y : x, f = vnoise(u * 0.09, v * 0.9, seed + 3), f2 = vnoise(u * 0.25, v * 1.7, seed + 8), str = (f - 0.5) * 0.16 + (f2 - 0.5) * 0.08;
+        r += str; gg += str * 0.8; b += str * 0.8; this.H[i] += (f - 0.5) * 0.5 + (f2 - 0.5) * 0.2;
+      }
+      if (M.pores && hash2(x, y, seed + 17) < 0.05) { r *= 0.86; gg *= 0.82; b *= 0.78; this.H[i] -= 0.35; }
       if (o.tint) { r *= o.tint[0]; gg *= o.tint[1]; b *= o.tint[2]; }
       this.A[i * 3] = r; this.A[i * 3 + 1] = gg; this.A[i * 3 + 2] = b; this.E[i * 3] = this.E[i * 3 + 1] = this.E[i * 3 + 2] = 0;
     }
@@ -176,6 +200,8 @@ export class Relief {
       }
     }
   }
+  /** rust blooms: orange-brown patches that collect low (crevices, bottom edges) */
+  rust(m, o = {}) { const { w } = this, D = this.dist(m), s = o.seed ?? this.seed, k = o.k ?? 1, a = col3('#8a4220'), b = col3('#5a2a14'); for (let i = 0; i < m.length; i++) { if (!m[i] || !this.C[i]) continue; const x = i % w, y = (i / w) | 0, n = fbm(x * 0.22, y * 0.22, s + 51), e = D[i] < 3 ? 0.1 : -0.06; if (n + e > 0.88 - 0.08 * k) { const c = n > 0.9 ? b : a, t = 0.75; this.A[i * 3] += (c[0] - this.A[i * 3]) * t; this.A[i * 3 + 1] += (c[1] - this.A[i * 3 + 1]) * t; this.A[i * 3 + 2] += (c[2] - this.A[i * 3 + 2]) * t; this.H[i] += 0.15; } } }
   /** thin scratches (lighter, slightly sunk) and grime streaks (darker, downward) */
   scratches(m, n = 6, o = {}) { const { w } = this, bb = this.bbox(m), s = o.seed ?? this.seed, c = col3(o.col || '#c8c8bc'); for (let k = 0; k < n; k++) { let x = bb.x + hash2(k, 1, s) * bb.w, y = bb.y + hash2(k, 2, s) * bb.h; const a = hash2(k, 3, s) * Math.PI, L = 3 + hash2(k, 4, s) * (o.len ?? 9); for (let t = 0; t < L; t++) { const X = Math.round(x + Math.cos(a) * t), Y = Math.round(y + Math.sin(a) * t * 0.5); const i = Y * w + X; if (X < 0 || Y < 0 || X >= w || Y >= this.h || !m[i]) continue; this.A[i * 3] += (c[0] - this.A[i * 3]) * 0.35; this.A[i * 3 + 1] += (c[1] - this.A[i * 3 + 1]) * 0.35; this.A[i * 3 + 2] += (c[2] - this.A[i * 3 + 2]) * 0.35; this.H[i] -= 0.15; } } }
   grime(m, o = {}) { const { w } = this, s = o.seed ?? this.seed, c = col3(o.col || '#2a2016'), k = o.k ?? 0.35; for (let i = 0; i < m.length; i++) { if (!m[i] || !this.C[i]) continue; const x = i % w, y = (i / w) | 0; const n = fbm(x * 0.25, y * 0.12 - x * 0.02, s + 33), v = clamp((n - 0.5) * 3) * k * (o.bottom ? clamp((y - (o.y0 ?? 0)) / (o.span ?? 20)) : 1); if (v > 0) { this.A[i * 3] += (c[0] - this.A[i * 3]) * v; this.A[i * 3 + 1] += (c[1] - this.A[i * 3 + 1]) * v; this.A[i * 3 + 2] += (c[2] - this.A[i * 3 + 2]) * v; } } }
@@ -210,7 +236,10 @@ export class Relief {
       const wrap = Mt.wrap || 0, nd = nx * lx + ny * ly + nz * lz, diff = Math.max(0, (nd + wrap) / (1 + wrap));
       const occ = clamp((B[i] - hc) * aoK, 0, 0.55), sky = 0.3 + 0.14 * (-ny * 0.5 + 0.5) + 0.06 * nz;
       const amb = sky * (Mt.amb || 1) * (1 - occ), kd = 0.78 * sh;
-      const sp = Math.pow(Math.max(0, nx * Hx + ny * Hy + nz * Hz), Mt.shin || 10) * (Mt.spec || 0) * (sh > 0.8 ? 1 : 0.15);
+      let spK = Mt.spec || 0, shin = Mt.shin || 10;
+      if (Mt.wet) { const wn = vnoise(x * 0.35, y * 0.35, 5); spK *= 0.55 + wn * 0.9 * Mt.wet; if (hash2(x, y, 41) < 0.012 * Mt.wet) spK += 1.4; } // wet film: patchy gloss + droplets
+      if (Mt.oil) { const on = vnoise(x * 0.2, y * 0.5, 9); spK *= 0.7 + on * 0.8; }                                                   // oiled: streaky sheen
+      const sp = Math.pow(Math.max(0, nx * Hx + ny * Hy + nz * Hz), shin) * spK * (sh > 0.8 ? 1 : 0.15);
       const ar = A[i * 3], ag = A[i * 3 + 1], ab = A[i * 3 + 2], met = Mt.metal || 0;
       let R, Gc, Bc;
       if (Mt.unlit) { const f = 0.62 + 0.38 * sh; R = ar * f; Gc = ag * f; Bc = ab * f; } // pre-shaded pixel art (icons): keep its colours
@@ -223,6 +252,7 @@ export class Relief {
       }
       // grime: crevices pick up a warm dark tint
       if (occ > 0.12) { const gk = (occ - 0.12) * 0.6; R -= gk * 0.10; Gc -= gk * 0.12; Bc -= gk * 0.14; }
+      if (Mt.sss) { const sc = col3(Mt.sss), back = 0.35 * (1 - diff); R += sc[0] * back; Gc += sc[1] * back; Bc += sc[2] * back; } // light scattered through living tissue
       R += E[i * 3]; Gc += E[i * 3 + 1]; Bc += E[i * 3 + 2];
       // glass: fresnel darkening on the rim, a broad key reflection, a thin far-edge line, sharp glint
       const gk = G[i];

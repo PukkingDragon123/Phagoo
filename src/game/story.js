@@ -126,7 +126,7 @@ function spawnMalignus(g, x, y, z) {
   const grp = new THREE.Group(); const m = part('cancer', 'cancer', () => new THREE.Mesh(new THREE.IcosahedronGeometry(4, 1)));
   m.traverse((c) => { if (c.isMesh) c.material = upgradeMaterial(c.material, { emissive: 0xff1a80, emissiveIntensity: 2.2, wobble: 0.08, sheen: 0x8a2060 }); }); grp.add(m);
   for (let i = 1; i <= 6; i++) { const t = partInPlace('cancer', 'tendril_' + i); if (t) { t.traverse((c) => { if (c.isMesh) c.material = upgradeMaterial(c.material, { emissive: 0xff1a80, emissiveIntensity: 1.4, wobble: 0.1 }); }); grp.add(t); } }
-  const f = new (G.FaceClass)({ size: 256, ink: '#000', brows: true, eyeSize: 1.3 }); f.set('evil'); const fm = G.faceDecal(f, 4.05, 1.1); grp.add(fm);
+  const f = new (G.FaceClass)({ size: 256, germ: true, ink: '#000', brows: true, eyeSize: 1.3 }); f.set('evil'); const fm = G.faceDecal(f, 4.05, 1.1); grp.add(fm);
   grp.scale.setScalar(1.6); grp.position.set(x, y, z); g.scene.add(grp);
   const light = new THREE.PointLight(0xff2080, 60, 30, 1.6); light.position.set(x + 4, y, z + 6); g.scene.add(light);
   const ent = { grp, light, face: f, t: 0 };

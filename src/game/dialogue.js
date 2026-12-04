@@ -1,8 +1,9 @@
-// Floating in-world text (round 4b, after Limbo Phobia's cineText / floatChoices). No boxes, no panels, no bubbles: Alagard
-// letters with a stepped dark extrusion float over the speaker, drop in one by one on the voice's letter clock and dissolve
-// out; choices float beside the hero at different depths, the hot one comes forward with a thread of light to the speaker.
-// Barks, float texts and damage numbers use the same outlined Alagard at smaller sizes. API: say, choose, float, bark,
-// number, update, clear (unchanged).
+// Field speech (round 5, meat and metal). Lines float by the speaker, no box: bone-ivory PixelSans letters with a hard
+// ink rim and a one-pixel steel-dark under-cut, hot-stamped in one by one on the voice's letter clock (each letter lands
+// amber-hot and cools to ivory), the speaker's name on a small blackened-steel tag with a stencil stripe in the voice's
+// colour. Choices are a stack of steel dog tags beside the hero; the hot one slides out and a sinew cable runs from it to
+// the speaker; timed choices drain an IV line. Barks, float texts and damage numbers use the same stamped letters.
+// API: say, choose, float, bark, number, update, clear (unchanged).
 import * as THREE from 'three';
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
@@ -13,9 +14,7 @@ const v = new THREE.Vector3();
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // any colour the game passes → a light, readable tone for outlined text (hex only; names / rgb pass through)
 const tone = (col, k = 0.12) => { if (!col) return ''; let c = String(col); if (/^#[0-9a-f]{3}$/i.test(c)) c = '#' + [...c.slice(1)].map((x) => x + x).join(''); if (!/^#[0-9a-f]{6}$/i.test(c)) return c; const m = mute(c, k), n = parseInt(m.slice(1), 16), r = n >> 16, g = (n >> 8) & 255, b = n & 255, L = 0.3 * r + 0.59 * g + 0.11 * b; if (L >= 150) return m; const t = (150 - L) / (255 - L); return '#' + [r, g, b].map((x) => Math.round(x + (255 - x) * t).toString(16).padStart(2, '0')).join(''); };
-// speaker name colours by voice (light accents that read on any background with the ink outline)
-const VOICE = { boss: '#f6a38f', crab: '#f6a38f', villain: '#f6a38f', nurse: '#bfe2cf', mom: '#f8d58a', dad: '#f8d58a', firefighter: '#f8d58a', npc: '#f8d58a' };
-// cineText tones (ui.css .ct-<voice>: --glow / --ctc)
+// voices with their own tag stripe / text tone (ui.css .ct-<voice>: --vc stripe, --ctc text)
 const GLOW = { boss: 1, crab: 1, villain: 1, nurse: 1, mom: 1, dad: 1, firefighter: 1, npc: 1, phagoo: 1, player: 1, radio: 1 };
 
 export class Dialogue {
@@ -25,9 +24,8 @@ export class Dialogue {
   }
   project(x, y, z = 0) { v.set(x, y, z).project(engine.camera); return [(v.x * 0.5 + 0.5) * innerWidth, (-v.y * 0.5 + 0.5) * innerHeight, v.z]; }
   anchorOf(sp) { return sp ? () => [sp.x, sp.y + (sp.headH ?? 1.2) + 0.25, 0.5] : () => [engine.rig.x, engine.rig.y + 2, 0]; }
-  // speaker: entity (with x,y,headH,face|faceObj,voice,name). Limbo Phobia cineText: the line floats over the speaker in
-  // Alagard; every letter drops and turns in from the lens on the voice's letter clock, trailing the voice's glow, settles
-  // on a stepped dark extrusion, the whole line drifts in 3D, then dissolves letter by letter. One line per speaker.
+  // speaker: entity (with x,y,headH,face|faceObj,voice,name). The line floats over the speaker; every letter is stamped
+  // in on the voice's letter clock and cools from amber to ivory; then the line flakes off letter by letter. One line per speaker.
   say(sp, text, o = {}) {
     return new Promise((resolve) => {
       const voice = o.voice ?? sp?.voice ?? 'npc';
@@ -43,7 +41,7 @@ export class Dialogue {
         if (c === ' ') { word = null; const s = document.createElement('span'); s.className = 'ct-g sp'; s.textContent = ' '; s.style.setProperty('--d', Math.round((k++ * 1000) / cps) + 'ms'); body.appendChild(s); glyphs.push(s); continue; }
         if (!word) { word = document.createElement('span'); word.className = 'ct-w'; body.appendChild(word); }
         const g = document.createElement('span'); g.className = 'ct-g'; g.textContent = c;
-        g.style.setProperty('--d', Math.round((k++ * 1000) / cps) + 'ms'); g.style.setProperty('--r', ((Math.random() - 0.5) * 24).toFixed(1) + 'deg');
+        g.style.setProperty('--d', Math.round((k++ * 1000) / cps) + 'ms'); 
         word.appendChild(g); glyphs.push(g);
       }
       this.el.appendChild(el);
@@ -71,19 +69,18 @@ export class Dialogue {
     item.el.classList.add(fast ? 'out-fast' : 'out');
     setTimeout(() => { item.el.remove(); this.items.delete(item); }, fast ? 300 : Math.min(1400, 520 + gs.length * 14));
   }
-  // Limbo Phobia floatChoices: the options float beside the hero at different depths and slants, no panel; the one under
-  // the pointer comes forward and brightens and a thread of light runs from it to the speaker; the picked one flies to
-  // the speaker while the rest dissolve. Keys 1-n, W/S or arrows + E/Enter, mouse. A glowing fuse burns down for timed
-  // choices. options: [{text, value}] → Promise(value)
+  // choices: steel dog tags stacked beside the hero; the hot one slides out (brass key number, amber words) and a sinew
+  // cable runs from it to the speaker; the picked tag flies to the speaker while the rest flake away. Keys 1-n, W/S or
+  // arrows + E/Enter, mouse. Timed choices drain an IV line. options: [{text, value}] → Promise(value)
   choose(sp, options, o = {}) {
     return new Promise((resolve) => {
       const el = document.createElement('div'); el.className = 'wt fc-list'; this.choosing++;
       let cur = o.def ?? 0;
       const btns = options.map((op, i) => {
         const b = document.createElement('button'); b.className = 'fc-c';
-        b.style.setProperty('--z', [0, -40, 20, -60, 10][i % 5] + 'px'); b.style.setProperty('--ry', [-10, -16, -6, -13, -9][i % 5] + 'deg'); b.style.setProperty('--ph', (i * -1.3).toFixed(1) + 's');
+        b.style.setProperty('--i', i); b.style.setProperty('--ph', (i * -1.3).toFixed(1) + 's');
         const t = document.createElement('span'); t.className = 'fc-t';
-        [...String(op.text)].forEach((c, j) => { const g = document.createElement('span'); g.className = 'ct-g'; g.textContent = c; g.style.setProperty('--d', i * 120 + j * 18 + 'ms'); g.style.setProperty('--r', ((Math.random() - 0.5) * 20).toFixed(1) + 'deg'); t.appendChild(g); });
+        [...String(op.text)].forEach((c, j) => { const g = document.createElement('span'); g.className = 'ct-g'; g.textContent = c; g.style.setProperty('--d', i * 120 + j * 18 + 'ms');  t.appendChild(g); });
         b.innerHTML = `<i class="fc-n">${i + 1}</i>`; b.appendChild(t);
         b.onmouseenter = () => sel(i); b.onclick = () => pickI(i); el.appendChild(b); return b;
       });
@@ -130,7 +127,7 @@ export class Dialogue {
     const el = document.createElement('div'); el.className = 'wt wt-bark'; el.innerHTML = `<div class="wt-in"><span>${esc(text)}</span></div>`; if (o.color) el.style.color = tone(o.color); this.el.appendChild(el);
     const item = { el, anchor: this.anchorOf(sp), t: 0 }; this.items.add(item); const face = sp?.face ?? sp?.model?.face; if (face && o.expr) face.set(o.expr, 1); if (face) face.talk = 0.4; this.game.voice?.(sp?.voice ?? 'npc', text); setTimeout(() => this.close(item), (o.life ?? 1.6) * 1000);
   }
-  // damage numbers: plain → bone, heavy → saffron, crit → coral with '!', o.color overrides (lightened)
+  // damage numbers: plain → bone, heavy → hazard amber, crit → blood with '!', o.color overrides (lightened)
   number(x, y, n, heavy, o = {}) {
     const crit = !!(o.crit || heavy === 'crit'), cls = crit ? 'crit' : heavy ? 'heavy' : '', col = o.color ? tone(o.color) : '';
     const el = document.createElement('div'); el.className = 'wt wt-num ' + cls; el.innerHTML = `<b${col ? ` style="color:${col}"` : ''}>${Math.round(n)}${crit ? '!' : ''}</b>`; this.el.appendChild(el);

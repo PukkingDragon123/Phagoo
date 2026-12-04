@@ -1,8 +1,8 @@
-// M: the body chart. Round 6, after Limbo Phobia's survey map: a dark plotter glass sunk in a riveted sage-steel housing
-// (cell/pxkit.js pxFrame), what you have scouted drawn on it in amber phosphor, names floating over it in Alagard. Rooms auto-laid-out from their door
-// connections (every region CONTENT adds is picked up automatically: BFS from 'lonely', disconnected rooms parked to
-// the right); explored rooms drawn as cave silhouettes (paper open space, region-tinted tissue, ink edges), neighbours as
-// dashed "unscouted" boxes. Markers: you (coral ping), benches (mint cross), bosses (skull), your husk (shade). Rendered at
+// M: the body chart — a riveted blackened-steel map case (cell/kit.js via pix.js skin()) with an oiled gunmetal plotting
+// board inside. Rooms auto-laid-out from their door connections (every region CONTENT adds is picked up automatically: BFS
+// from 'lonely', disconnected rooms parked to the right); explored rooms are drawn as cut-away cavities (raw tissue red
+// open space, bone-ivory walls, region-tinted flesh), neighbours as dashed brass "unscouted" boxes. Markers: you (hazard
+// ping), nurses (medic cross), bosses (bone skull), your husk (shade). Names are stencilled RuneMono labels. Rendered at
 // UI art-pixel resolution (1 canvas px = 1 art px); zoom is an integer number of art px per tile so edges stay sharp.
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
@@ -10,19 +10,18 @@ import { ROOMS } from '../world/rooms.js';
 import { S } from '../game/state.js';
 import { clamp } from '../core/math.js';
 import { cv, outline, artPx, sprite, skin, mix, hex, pxText as kitText } from './pix.js';
-import { pxFrame, pxHazard, pxVent, pxLamps, pxWeld } from './cell/pxkit.js';
 import { regionName } from './hud.js';
 import { getIconSprite } from './icons3d.js';
 import audio from '../audio/audio.js';
 
 const sfx = (n) => { try { audio.play(n); } catch {} };
-const INK = '#06090a', PAPER = '#fbf9f2', GLASS = '#0c1411', AMB = '#ffc85a', CREAM = '#fff4cf';
+const INK = '#140a0a', PAPER = '#ecdcc0', GLASS = '#1d1f21', AMB = '#e8ac1c', CREAM = '#ecdcc0', CAV = '#2a0a10';
 const REGION_COL = { intro: 0xe58a7c, bloodstream: 0xe8604c, crossroads: 0xd9a04a, lymph: 0xc9b84a, marrow: 0xe8704c, liver: 0x86b04a, heart: 0xe0704a, brain: 0x6ea6d8 };
 const regions = () => ROOMS.__regions || {};
 const tints = {};
 function tint(r) {
   if (tints[r]) return tints[r]; let c = regions()[r]?.color ?? REGION_COL[r]; if (c == null) { let n = 7; for (const ch of String(r)) n = (n * 31 + ch.charCodeAt(0)) >>> 0; c = [0xe8604c, 0x6ea6d8, 0x86b04a, 0xd9a04a, 0x9a7fd4][n % 5]; }
-  const h = hex(c); return (tints[r] = { light: mix(h, GLASS, 0.8), mid: mix(h, GLASS, 0.3), edge: mix(AMB, h, 0.3), label: mix(h, '#ffffff', 0.45) });
+  const h = hex(c); return (tints[r] = { light: mix(h, CAV, 0.82), open: mix(h, '#7a1a24', 0.78), mid: mix(h, '#5a5c5e', 0.55), edge: mix(h, '#d8c8a8', 0.7), label: mix(h, '#ecdcc0', 0.6) });
 }
 let LAYOUT = null, LAYOUT_N = 0;
 function parse(def) {
@@ -48,10 +47,10 @@ function layout() {
   for (const id of ids) if (P[id] && !out[id] && id !== 'home' && id !== 'panic' && ROOMS[id].region !== 'intro') { out[id] = { x: mx + 8, y: py }; py -= P[id].H + 3; }
   return (LAYOUT = { P, pos: out });
 }
-const label = (t, col, font = 'RuneMono', size = 12) => kitText(t, col, font, size, { outline: PAPER });
+const label = (t, col, font = 'RuneMono', size = 12) => kitText(t, col, font, size, { outline: INK });
 const SPR = {};
-const CROSS = () => SPR.med || (SPR.med = outline(sprite(['.ppp.', 'pphpp', 'phhhp', 'pphpp', '.ppp.'], { p: '#3f9a5c', h: '#ffffff' }), INK));
-const SKULL = () => SPR.sk || (SPR.sk = outline(sprite(['.rrrrr.', 'rrrrrrr', 'r##r##r', 'r##r##r', 'rrr#rrr', '.rrrrr.', '.r.r.r.'], { r: '#f6a38f', '#': '#9c2a22' }), INK));
+const CROSS = () => SPR.med || (SPR.med = outline(sprite(['.ppp.', 'pphpp', 'phhhp', 'pphpp', '.ppp.'], { p: '#ddcfae', h: '#c8202c' }), INK));
+const SKULL = () => SPR.sk || (SPR.sk = outline(sprite(['.rrrrr.', 'rrrrrrr', 'r##r##r', 'r##r##r', 'rrr#rrr', '.rrrrr.', '.r.r.r.'], { r: '#ddcfae', '#': '#7a1018' }), INK));
 
 export class MapView {
   constructor(ui) { this.ui = ui; this.el = null; }
@@ -64,14 +63,13 @@ export class MapView {
       <div class="mwrap"><div class="mglass"><canvas></canvas><div class="mlabs"></div><span class="mzoom"></span></div></div>
       <footer><span data-lg="you">You</span><span data-lg="nurse">Nurse · Rest</span><span data-lg="boss">Boss</span>${S.shade ? '<span data-lg="shade">Your Husk</span>' : ''}<span data-lg="unk">Unscouted</span><span class="k"><kbd>M</kbd><kbd>Esc</kbd> Close · Drag · Wheel Zoom</span></footer></div>`;
     this.ui.layer.appendChild(el); requestAnimationFrame(() => el.classList.add('on'));
-    // the housing (sage steel, the bottom lip's vent, hazard strip and lamps) and the plotter glass in its bezel
+    // the housing: a riveted map case with a vein cable clamped along the top and hazard chevrons on the bottom lip
     const scale = () => Math.max(1, Math.min(3, Math.round(artPx()))), house = el.querySelector('.mhouse');
-    const fit = (c, x, y, w, ht) => { const by = y + ht - 7; pxVent(c, x + 16, by, Math.min(36, Math.floor(w * 0.1)), 4); pxHazard(c, x + Math.floor(w * 0.4), by + 1, Math.floor(w * 0.2), 3, 5); pxLamps(c, x + w - 34, by + 2, ['g', 'a', 0]); if (ht > 90) { pxWeld(c, x + 2, y + Math.floor(ht * 0.3), Math.floor(ht * 0.4), false); pxWeld(c, x + w - 5, y + Math.floor(ht * 0.3), Math.floor(ht * 0.4), false); } };
-    this.frames = [pxFrame(house, { tone: 'sage', seed: 41, wear: 0.7, chamfer: 8, scale, extra: fit }), pxFrame(el.querySelector('.mwrap'), { tone: 'dark', seed: 44, well: 3, wellTint: 0x0c1411, screws: false, wear: 0.2, chamfer: 4, scale })];
+    requestAnimationFrame(() => { const px = artPx(), hd = Math.max(0, Math.round(el.querySelector('.mwrap').offsetTop / px) - 8); skin(house, 'case', { frame: 8, head: hd, hazard: true, vein: true, serial: 'MAP-' + String(S.room || '').length.toString().padStart(2, '0') + '7', seed: 'map', well: false }); });
     // the legend's marks: the same pixel sprites the glass uses
-    const lg = { you: () => { const c = cv(9, 9), g = c.getContext('2d'); g.fillStyle = '#ff8a6c'; for (const [x, y] of [[0, 4], [8, 4], [4, 0], [4, 8], [1, 1], [7, 1], [1, 7], [7, 7]]) g.fillRect(x, y, 1, 1); g.fillStyle = CREAM; g.fillRect(2, 2, 5, 5); g.fillStyle = '#e8604c'; g.fillRect(3, 3, 3, 3); return c; },
+    const lg = { you: () => { const c = cv(9, 9), g = c.getContext('2d'); g.fillStyle = AMB; for (const [x, y] of [[0, 4], [8, 4], [4, 0], [4, 8], [1, 1], [7, 1], [1, 7], [7, 7]]) g.fillRect(x, y, 1, 1); g.fillStyle = INK; g.fillRect(2, 2, 5, 5); g.fillStyle = CREAM; g.fillRect(3, 3, 3, 3); return c; },
       nurse: () => CROSS(), boss: () => SKULL(), shade: () => { const c = cv(10, 10); c.getContext('2d').drawImage(getIconSprite('shade', 0), 0, 0, 20, 20, 0, 0, 10, 10); return c; },
-      unk: () => { const c = cv(9, 9), g = c.getContext('2d'); g.fillStyle = '#8a7240'; for (let i = 0; i < 9; i += 2) { g.fillRect(i, 0, 1, 1); g.fillRect(i, 8, 1, 1); g.fillRect(0, i, 1, 1); g.fillRect(8, i, 1, 1); } return c; } };
+      unk: () => { const c = cv(9, 9), g = c.getContext('2d'); g.fillStyle = '#b98a34'; for (let i = 0; i < 9; i += 2) { g.fillRect(i, 0, 1, 1); g.fillRect(i, 8, 1, 1); g.fillRect(0, i, 1, 1); g.fillRect(8, i, 1, 1); } return c; } };
     for (const sp of el.querySelectorAll('footer [data-lg]')) { const src = lg[sp.dataset.lg]?.(); if (!src) continue; const c = cv(src.width, src.height); c.getContext('2d').drawImage(src, 0, 0); c.style.width = src.width * scale() + 'px'; c.style.height = src.height * scale() + 'px'; sp.prepend(c); }
     el.querySelector('.where').textContent = R0?.name || ''; this.cv = el.querySelector('.mglass canvas'); this.wrap = el.querySelector('.mglass'); this.labEl = el.querySelector('.mlabs'); this.labPool = []; this.zEl = el.querySelector('.mzoom'); this.t = 0;
     const L = layout(), cur = L.pos[S.room] || { x: 0, y: 0 }, cp = L.P[S.room];
@@ -87,8 +85,8 @@ export class MapView {
       this.draw(); if (armed && (input.hit('KeyM') || input.hit('Escape'))) this.close(); armed = true;
     });
   }
-  close() { if (!this.el) return; const el = this.el; this.el = null; el.classList.remove('on'); setTimeout(() => { this.frames?.forEach((f) => f.dispose()); el.remove(); }, 250); this.off(); sfx('ui_close'); const g = this.ui.game; g.paused = false; engine.timeScale = 1; g.hud?.show(true); }
-  // names float over the glass as Alagard words (a small pool of spans, moved each frame)
+  close() { if (!this.el) return; const el = this.el; this.el = null; el.classList.remove('on'); setTimeout(() => { el.remove(); }, 250); this.off(); sfx('ui_close'); const g = this.ui.game; g.paused = false; engine.timeScale = 1; g.hud?.show(true); }
+  // names: stencilled RuneMono labels over the board (a small pool of spans, moved each frame)
   labels(list, px) {
     const pool = this.labPool; while (pool.length < list.length) { const b = document.createElement('b'); this.labEl.appendChild(b); pool.push(b); }
     pool.forEach((b, i) => { const L = list[i]; if (!L) { if (b.style.display !== 'none') b.style.display = 'none'; return; } const [t, x, y, cls, col] = L; if (b.textContent !== t) b.textContent = t; if (b.className !== cls) b.className = cls; b.style.display = ''; b.style.color = col || ''; b.style.left = Math.round(x * px) + 'px'; b.style.top = Math.round(y * px) + 'px'; });
@@ -100,7 +98,7 @@ export class MapView {
     const L = layout(), z = this.cam.z, ox = Math.round(W / 2 - this.cam.x * z), oy = Math.round(H / 2 + this.cam.y * z), tx = (x) => ox + Math.round(x * z), ty = (y) => oy - Math.round(y * z), t = this.t, blink = Math.floor(t * 3) % 2 === 0;
     this.zEl.textContent = `×${z}`;
     // chart grid: faint dots every 4 tiles, small crosses every 16
-    for (let gx = Math.floor(-ox / z / 4) * 4; tx(gx) < W; gx += 4) for (let gy = Math.floor((oy - H) / z / 4) * 4; ty(gy) > 0; gy += 4) { const X = tx(gx), Y = ty(gy), big = gx % 16 === 0 && gy % 16 === 0; g.fillStyle = big ? '#2e4238' : '#1a2822'; g.fillRect(X, Y, 1, 1); if (big) { g.fillRect(X - 2, Y, 5, 1); g.fillRect(X, Y - 2, 1, 5); } }
+    for (let gx = Math.floor(-ox / z / 4) * 4; tx(gx) < W; gx += 4) for (let gy = Math.floor((oy - H) / z / 4) * 4; ty(gy) > 0; gy += 4) { const X = tx(gx), Y = ty(gy), big = gx % 16 === 0 && gy % 16 === 0; g.fillStyle = big ? '#4a3a30' : '#2c2a28'; g.fillRect(X, Y, 1, 1); if (big) { g.fillRect(X - 2, Y, 5, 1); g.fillRect(X, Y - 2, 1, 5); } }
     const known = new Set(Object.keys(S.visited || {})); known.add(S.room); const adj = new Set(); for (const id of known) for (const ex of Object.values(ROOMS[id]?.exits || {})) if (ex?.[0] && !known.has(ex[0])) adj.add(ex[0]);
     const regBox = {};
     for (const [id, p] of Object.entries(L.pos)) {
@@ -109,12 +107,12 @@ export class MapView {
       if (vis) { const b = (regBox[def.region] ||= [1e9, 1e9, -1e9, -1e9]); b[0] = Math.min(b[0], x0); b[1] = Math.min(b[1], y0); b[2] = Math.max(b[2], x0 + w); b[3] = Math.max(b[3], y0 + h); }
       if (x0 > W || y0 > H || x0 + w < 0 || y0 + h < 0) continue;
       if (!vis) { // dashed box + "?"
-        g.fillStyle = '#8a7240'; for (let i = 0; i < w; i += 3) { g.fillRect(x0 + i, y0, 1, 1); g.fillRect(x0 + i, y0 + h - 1, 1, 1); } for (let i = 0; i < h; i += 3) { g.fillRect(x0, y0 + i, 1, 1); g.fillRect(x0 + w - 1, y0 + i, 1, 1); }
+        g.fillStyle = '#b98a34'; for (let i = 0; i < w; i += 3) { g.fillRect(x0 + i, y0, 1, 1); g.fillRect(x0 + i, y0 + h - 1, 1, 1); } for (let i = 0; i < h; i += 3) { g.fillRect(x0, y0 + i, 1, 1); g.fillRect(x0 + w - 1, y0 + i, 1, 1); }
         LB.push(['?', x0 + w / 2, y0 + h / 2, 'q']); continue;
       }
       const T = tint(def.region), edge = here ? CREAM : T.edge;
-      g.fillStyle = here ? mix(AMB, GLASS, 0.72) : T.light; g.fillRect(x0, y0, w, h);
-      g.fillStyle = here ? mix(AMB, GLASS, 0.5) : mix(AMB, GLASS, 0.8);
+      g.fillStyle = here ? '#3a1016' : T.light; g.fillRect(x0, y0, w, h);
+      g.fillStyle = here ? '#a82a34' : T.open;
       for (let cy = 0; cy < R.H; cy++) for (let cx = 0; cx < R.W; cx++) if (R.isOpen(cx, cy)) g.fillRect(tx(p.x + cx), ty(p.y + cy + 1), z, z);
       g.fillStyle = edge; // ink the cave edges: open tile sides that face tissue
       for (let cy = 0; cy < R.H; cy++) for (let cx = 0; cx < R.W; cx++) {
@@ -122,7 +120,7 @@ export class MapView {
         if (cy + 1 < R.H && !R.isOpen(cx, cy + 1)) g.fillRect(X, Y, z, 1); if (cy > 0 && !R.isOpen(cx, cy - 1)) g.fillRect(X, Y + z - 1, z, 1);
         if (cx > 0 && !R.isOpen(cx - 1, cy)) g.fillRect(X, Y, 1, z); if (cx + 1 < R.W && !R.isOpen(cx + 1, cy)) g.fillRect(X + z - 1, Y, 1, z);
       }
-      g.fillStyle = here ? (blink ? AMB : CREAM) : T.mid; g.fillRect(x0 - 1, y0 - 1, w + 2, 1); g.fillRect(x0 - 1, y0 + h, w + 2, 1); g.fillRect(x0 - 1, y0, 1, h); g.fillRect(x0 + w, y0, 1, h);
+      g.fillStyle = here ? (blink ? AMB : '#a8760c') : T.mid; g.fillRect(x0 - 1, y0 - 1, w + 2, 1); g.fillRect(x0 - 1, y0 + h, w + 2, 1); g.fillRect(x0 - 1, y0, 1, h); g.fillRect(x0 + w, y0, 1, h);
       if (def.map.includes('N')) { const s = CROSS(); g.drawImage(s, x0 + w - s.width - 2, y0 + 2); }
       if ((id === 'gum_breach' && !S.flags.boss1) || (def.boss && !S.flags[def.boss])) { const s = SKULL(); if (blink || !here) g.drawImage(s, Math.round(x0 + w / 2 - s.width / 2), Math.round(y0 + h / 2 - s.height / 2)); }
       if (here || z >= 4) LB.push([def.name, x0 + w / 2, y0 - 2, here ? 'here' : '']);
@@ -134,9 +132,9 @@ export class MapView {
     if (sp && known.has(sh.room)) { const ic = getIconSprite('shade', 0), X = tx(sp.x + sh.x), Y = ty(sp.y + sh.y); g.drawImage(ic, 0, 0, 20, 20, X - 5, Y - 5 - (blink ? 1 : 0), 10, 10); }
     // you: expanding ping + core
     const p = L.pos[S.room], PL = this.ui.game?.player;
-    if (p && PL) { const X = tx(p.x + PL.x), Y = ty(p.y + PL.y), r = 3 + (Math.floor(t * 6) % 5); g.fillStyle = '#ff8a6c'; for (let k = -r; k <= r; k += 2) { g.fillRect(X + k, Y - r, 1, 1); g.fillRect(X + k, Y + r, 1, 1); g.fillRect(X - r, Y + k, 1, 1); g.fillRect(X + r, Y + k, 1, 1); } g.fillStyle = CREAM; g.fillRect(X - 2, Y - 2, 5, 5); g.fillStyle = '#e8604c'; g.fillRect(X - 1, Y - 1, 3, 3); }
-    // the glass: scanlines and a faint bloom at the centre
-    g.fillStyle = 'rgba(0, 0, 0, 0.22)'; for (let y = 1; y < H; y += 2) g.fillRect(0, y, W, 1);
+    if (p && PL) { const X = tx(p.x + PL.x), Y = ty(p.y + PL.y), r = 3 + (Math.floor(t * 6) % 5); g.fillStyle = AMB; for (let k = -r; k <= r; k += 2) { g.fillRect(X + k, Y - r, 1, 1); g.fillRect(X + k, Y + r, 1, 1); g.fillRect(X - r, Y + k, 1, 1); g.fillRect(X + r, Y + k, 1, 1); } g.fillStyle = INK; g.fillRect(X - 2, Y - 2, 5, 5); g.fillStyle = CREAM; g.fillRect(X - 1, Y - 1, 3, 3); }
+    // the board: oiled gunmetal, brushed streaks
+    g.fillStyle = 'rgba(255, 240, 220, 0.025)'; for (let y = 1; y < H; y += 3) g.fillRect(0, y, W, 1);
     this.labels(LB, px);
   }
 }

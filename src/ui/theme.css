@@ -1,66 +1,65 @@
 /* PHAGOO design tokens — shared by every UI file (hud, menus, loadout, genome). Owner: UI agent. Keep names stable.
-   Direction (round 4): LIGHT LAB. Bright clean enamel, bone white, pale mint and soft steel surfaces; dark ink text and
-   outlines; a few restrained accents (coral = damage / danger, saffron = attention / selection, mint-green = ok / heal).
-   Token ROLES are unchanged from the old industrial set, only their lightness flipped so old rules keep their contrast:
-     --steel-0..2  panel surfaces (now pale)          --steel-3..4  rules, borders        --steel-5..6  strong ink-steel
-     --ink / --ink-dark  body text (dark)              --ink2..4     secondary text, lighter each step
-     --crt-*       "readout" wells: pale mint glass with deep green text (was green phosphor on black)
-     --amber       accent text / lamps (deep saffron, readable on light)   --amber-bg  pale readout well
-     --void        the outline ink (darkest colour)    --paper / --bone  brightest surfaces
-   Pixel-art kit (src/ui/pix.js) installs frames / patterns / sprites as CSS vars: --fr-*, --pt-*, --sp-* (see its header).
+   Direction (round 5): MEAT AND METAL. Industrial field kit fused with the living body: blackened steel, oiled gunmetal,
+   hot brass and copper, rust, hazard-yellow markings — and wet flesh crimson, deep arterial maroon, sinew pink, bone
+   ivory, yellowed cartilage, fat amber, bile green, bruise violet. Lit top-left, real shadows, worn edges.
+   Token ROLES are unchanged (old rules keep working), only the values moved:
+     --steel-0..2  dark housing surfaces      --steel-3..4  rules, borders      --steel-5..6  bright worn steel
+     --ink / --ink-dark  text ON bone / brass (dark)   --ink-light  text on dark housings (bone ivory)
+     --crt-*       readout wells: amber stencil light on a dark tissue lining
+     --void        the outline ink (darkest colour)    --paper / --bone  bone ivory
+   Pixel-art kit (src/ui/pix.js + cell/kit.js) installs frames / patterns / sprites as CSS vars: --fr-*, --pt-*, --sp-*.
    Crisp text: every font has a design-pixel base (--u-*); use font: calc(var(--u-x) * var(--zN)) so glyphs land on whole
    screen pixels. Box sizes: calc(var(--px) * n). No radii, no blur, no gradient text, no glow halos, no neon. */
 @font-face { font-family: 'NarrowPixel'; src: url('./fonts/NarrowPixel.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'Superwide'; src: url('./fonts/Superwide.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'RuneMono'; src: url('./fonts/RuneMono.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'PixelSans'; src: url('./fonts/PixelSans.ttf') format('truetype'); font-display: block; }
-@font-face { font-family: 'Alagard'; src: url('./fonts/Alagard.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'QuestSquare'; src: url('./fonts/QuestSquare.ttf') format('truetype'); font-display: block; }
 
 :root {
-  /* Alagard (Hewett Tsoi): the face for every HUD / menu / dialogue word. A pixel face on a 16px grid: crisp at 16 / 32 / 48 / 64px,
-     always drawn with an 8-way ink outline (--text-ink 1px, --text-ink-2 2px). Canvas type in src/ui/cell reads --font-type etc. */
-  --font-new: 'Alagard', monospace; --font-type: var(--font-new); --font-typeset: var(--font-new); --font-crt: var(--font-new);
-  --font-nixie: var(--font-new); --font-sign: var(--font-new);
-  --t-ink: #14181b;
+  /* type: the user's own faces. QuestSquare is the word face for menus / HUD words (--font-new kept for other owners);
+     Superwide = big stencil titles, NarrowPixel = counters, RuneMono = serials / readouts, PixelSans = body + dialogue */
+  --font-new: 'QuestSquare', 'PixelSans', monospace; --font-type: 'RuneMono', monospace; --font-typeset: 'PixelSans', monospace; --font-crt: 'RuneMono', monospace;
+  --font-nixie: 'NarrowPixel', monospace; --font-sign: 'Superwide', monospace;
+  --t-ink: #140a0a;
   --text-ink: 1px 0 0 var(--t-ink), -1px 0 0 var(--t-ink), 0 1px 0 var(--t-ink), 0 -1px 0 var(--t-ink), 1px 1px 0 var(--t-ink), -1px 1px 0 var(--t-ink), 1px -1px 0 var(--t-ink), -1px -1px 0 var(--t-ink);
   --text-ink-2: 2px 0 0 var(--t-ink), -2px 0 0 var(--t-ink), 0 2px 0 var(--t-ink), 0 -2px 0 var(--t-ink), 2px 2px 0 var(--t-ink), -2px 2px 0 var(--t-ink), 2px -2px 0 var(--t-ink), -2px -2px 0 var(--t-ink);
-  /* type */
-  --f-display: 'NarrowPixel', 'RuneMono', monospace;  /* condensed headings, counters, logo (cap 9 px) */
-  --f-head: 'Superwide', 'RuneMono', monospace;        /* wide titles — small sizes only (cap 7 px) */
-  --f-num: 'NarrowPixel', 'RuneMono', monospace;       /* counters */
-  --f-dig: 'NarrowPixel', 'RuneMono', monospace;       /* ammo, stats */
-  --f-body: 'PixelSans', 'QuestSquare', monospace;     /* body copy, dialogue (cap 7 px) */
-  --f-mono: 'RuneMono', 'PixelSans', monospace;        /* readouts, serials (cap 5 px) */
-  --f-alt: 'QuestSquare', 'PixelSans', monospace;      /* menu items, buttons, tabs (cap 7 px) */
-  /* one design pixel of each font at 1:1 (font px per em) — crisp sizes are whole multiples */
+  --f-display: 'NarrowPixel', 'RuneMono', monospace;
+  --f-head: 'Superwide', 'RuneMono', monospace;
+  --f-num: 'NarrowPixel', 'RuneMono', monospace;
+  --f-dig: 'NarrowPixel', 'RuneMono', monospace;
+  --f-body: 'PixelSans', 'QuestSquare', monospace;
+  --f-mono: 'RuneMono', 'PixelSans', monospace;
+  --f-alt: 'QuestSquare', 'PixelSans', monospace;
   --u-display: 15px; --u-num: 15px; --u-dig: 15px; --u-head: 10px; --u-body: 11px; --u-mono: 12px; --u-alt: 15px; --u-bold: 13px; --u-sans: 11px;
 
-  /* light lab palette */
-  --paper: #fbf9f2; --bone: #f4f1e8;
-  --void: #1d2226;                                                                                    /* outline ink */
-  --steel-0: #f1f3f1; --steel-1: #e4e8e6; --steel-2: #d3d9d8; --steel-3: #b6bfc0; --steel-4: #8e989a; --steel-5: #5e686c; --steel-6: #3d4549;
-  --enamel: #ece8dd; --enamel-2: #dad5c6; --enamel-3: #b4ae9c; --enamel-4: #7b7667;                    /* painted housings */
-  --mint: #dcefe4; --mint-2: #bfe2cf; --mint-3: #86c4a3; --mint-4: #3f8a66;                           /* pale mint */
-  --tape: #fbf8ef; --tape-2: #e6e1d1; --tape-ink: #1d2226;                                            /* labels */
-  --hazard: #e8a42a; --hazard-2: #b7790f; --warn: #e0683a; --alarm: #d8463a; --alarm-2: #9c2a22; --ok: #3f9a5c;
-  --coral: #e8604c; --saffron: #e8a42a;
-  --rust: #a35a33; --grime: #c9c3b2; --oil: #3d4549;
-  --crt: #1f6b47; --crt-2: #2f8a5c; --crt-dim: #86b9a0; --crt-bg: #e2f1e8; --crt-bg2: #cde7d8;
-  --amber: #c9780f; --amber-dim: #e8c58a; --amber-bg: #fbf1dc;
-  --fluid: #8fd8b4; --fluid-dim: #4f9f7a; --glass: #c4e4dd;
-  --ink: #22282c; --ink2: #4b5357; --ink3: #737b7e; --ink4: #9ea5a7; --ink-dark: #1d2226; --ink-light: #fbf8ef;
-  --hud-bg: #eef1ef; --card-bg: #f6f3ea; --mute: #737b7e;
+  /* meat and metal */
+  --paper: #e6dcc0; --bone: #ddcfae; --cartilage: #c6a86c; --fat: #dc9c3c; --bile: #8aa82a; --bruise: #4a2c48; --sinew: #d09486;
+  --flesh: #a3283a; --flesh-hi: #d8404a; --maroon: #5a121c; --maroon-2: #3a0d15; --maroon-3: #240810; --vein: #4a1a3a;
+  --void: #140a0a;
+  --steel-0: #1c1a1a; --steel-1: #26292c; --steel-2: #3c4247; --steel-3: #5a5c5e; --steel-4: #8a9094; --steel-5: #b4b8ba; --steel-6: #d2d4d2;
+  --gunmetal: #3c4247; --brass: #b98a34; --brass-hi: #e8c06a; --brass-lo: #6a4a18; --copper: #b0603a;
+  --enamel: #ddcfae; --enamel-2: #c6b48a; --enamel-3: #9a8660; --enamel-4: #6a5838;
+  --mint: #9ab04a; --mint-2: #7a922c; --mint-3: #5a7020; --mint-4: #3e4e14;
+  --tape: #e6dcc0; --tape-2: #c6b48a; --tape-ink: #140a0a;
+  --hazard: #e8ac1c; --hazard-2: #a8760c; --warn: #e0642a; --alarm: #c8202c; --alarm-2: #7a1018; --ok: #8aa82a;
+  --coral: #d8303c; --saffron: #e8ac1c;
+  --rust: #8a4220; --grime: #3a2016; --oil: #26292c;
+  --crt: #e8ac1c; --crt-2: #f0c050; --crt-dim: #8a6a2a; --crt-bg: #2a0c12; --crt-bg2: #3a1018;
+  --amber: #e8ac1c; --amber-dim: #8a6a2a; --amber-bg: #2a0c12;
+  --fluid: #d8404a; --fluid-dim: #6a1420; --glass: #3a2a2a;
+  --ink: #140a0a; --ink2: #3a2a20; --ink3: #8a7a60; --ink4: #6a5c48; --ink-dark: #140a0a; --ink-light: #ecdcc0;
+  --hud-bg: #26292c; --card-bg: #26292c; --mute: #8a7a60;
 
-  /* legacy aliases (older rules in other files resolve to the light palette) */
+  /* legacy aliases */
   --plasma: var(--steel-1); --plasma2: var(--steel-2); --plasma3: var(--steel-3); --plasma4: var(--steel-4);
-  --nucleus: var(--hazard); --nucleus-hi: var(--enamel); --nucleus-lo: var(--hazard-2);
-  --cyto: var(--crt-2); --cyto-hi: #6fc69a; --cyto-lo: var(--crt);
-  --atp: var(--hazard); --atp-hi: #f6cf7c; --atp-lo: var(--hazard-2);
-  --dna: var(--warn); --dna-hi: #f2a07e; --dna-lo: #8a3a1a;
-  --acid: var(--ok); --acid-hi: #a8dcb6; --acid-lo: #2a6a40;
-  --blood: var(--alarm); --blood-hi: #f0907e; --blood-lo: var(--alarm-2);
-  --ox: var(--warn); --olive: #6d7446; --olive-hi: #a3aa72; --olive-lo: #454a2a; --khaki: var(--enamel-2); --steel: var(--steel-4);
+  --nucleus: var(--hazard); --nucleus-hi: var(--bone); --nucleus-lo: var(--hazard-2);
+  --cyto: var(--flesh-hi); --cyto-hi: #f07a6a; --cyto-lo: var(--maroon);
+  --atp: var(--hazard); --atp-hi: #f8d070; --atp-lo: var(--hazard-2);
+  --dna: var(--warn); --dna-hi: #f0a070; --dna-lo: #7a3010;
+  --acid: var(--ok); --acid-hi: #c8d880; --acid-lo: #3e4e14;
+  --blood: var(--alarm); --blood-hi: #f07a6a; --blood-lo: var(--alarm-2);
+  --ox: var(--warn); --olive: #4e5232; --olive-hi: #747b45; --olive-lo: #2e3018; --khaki: var(--enamel-2); --steel: var(--steel-4);
 
   --px: 2px; --z1: 1; --z2: 2; --z3: 3; --z4: 4; --z6: 6; --z8: 8; --z12: 12;
 }
