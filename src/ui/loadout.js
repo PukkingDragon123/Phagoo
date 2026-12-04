@@ -201,7 +201,7 @@ export class LoadoutScreen {
       const owned = Object.keys(MUTATIONS).filter((m) => MUTATIONS[m].type === t.sk && (S.mutations?.[m]?.lv || 0) > 0);
       const opener = PARTS.nucleus?.nodes.find((n) => n.fx?.[t.sk === 'active' ? 'aslot' : 'pslot'] && !S.nodes?.[n.id]);
       info = lock ? { title: 'SEALED SOCKET', body: opener ? `Bolted shut. Express ${opener.name} in the NUCLEUS to open it.` : 'Bolted shut. Defeat a boss to open it.', state: `${t.sk.toUpperCase()} ${SOCK_KEYS[t.sk][t.i]}`, tone: 'lock', sub: '' }
-        : d ? { title: `${d.name} ${'I'.repeat(lv)}`, body: d.lv?.[lv - 1] ? `${d.desc} (${d.lv[lv - 1]})` : d.desc, state: `${t.sk.toUpperCase()} ${SOCK_KEYS[t.sk][t.i]}`, tone: 'own', sub: owned.length > 1 ? 'LEVER: NEXT GENE   X: EJECT' : 'X: EJECT' }
+        : d ? { title: d.name, body: d.lv?.[lv - 1] ? `${d.desc} (${d.lv[lv - 1]})` : d.desc, state: `LV ${'I'.repeat(lv)}`, tone: 'own', sub: [t.sk === 'active' ? `KEY ${SOCK_KEYS.active[t.i]}` : '', owned.length > 1 ? 'LEVER: SWAP' : '', 'X: EJECT'].filter(Boolean).join('   ') }
           : { title: 'EMPTY SOCKET', body: owned.length ? `${owned.length} stolen gene${owned.length > 1 ? 's' : ''} ready. Pull the lever to plug one in.` : 'No stolen genes of this kind yet. Eat germs to steal them.', state: `${t.sk.toUpperCase()} ${SOCK_KEYS[t.sk][t.i]}`, tone: owned.length ? 'ready' : 'lock', sub: '' };
     }
     const key = JSON.stringify(info); if (key !== this.roKey) { this.roKey = key; r.drawReadout(info); }

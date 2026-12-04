@@ -565,7 +565,10 @@ export class GeneRig {
     const tone = { ready: '#b0650a', own: '#2f7d45', lock: '#5d6669', poor: '#9c2a22', sealed: '#9c2a22' }[info.tone] || ink;
     let sw = 0; if (info.state) sw = textW(info.state, FONT_S); if (info.state) pixText(g, info.state, W - 4, 4, FONT_S, tone, { align: 'right' });
     pixText(g, info.title || '', 4, 0, FONT_T, ink, { maxW: W - sw - 14 });
-    const lines = wrap(info.body || '', W - 8, FONT_S).slice(0, 3); lines.forEach((l, i) => pixText(g, l, 4, 18 + i * 11, FONT_S, ink));
+    // body: the description, then its stat / requirement line; when it runs long the description gives way, never the last line
+    const paras = String(info.body || '').split('\n').map((q) => wrap(q, W - 8, FONT_S)), tail = paras.slice(1).flat().slice(0, 2); let head = paras[0] || [];
+    if (head.length + tail.length > 3) { head = head.slice(0, Math.max(1, 3 - tail.length)); head[head.length - 1] = head[head.length - 1].replace(/[ .,;:]*$/, '') + '..'; }
+    [...head, ...tail].slice(0, 3).forEach((l, i) => pixText(g, l, 4, 17 + i * 10, FONT_S, ink));
     if (info.cost?.length) { let x = 4; for (const q of info.cost) { const ic = IC.getIconSprite?.(q.k, 0); if (ic?.width) { g.imageSmoothingEnabled = false; g.drawImage(ic, x - 2, H - 21); } x += 20; x += pixText(g, String(q.n), x, H - 18, FONT_T, q.ok ? ink : '#b8322a') + 7; } }
     else if (info.sub) pixText(g, info.sub, 4, H - 16, FONT_S, dim);
     this.roT.needsUpdate = true;
