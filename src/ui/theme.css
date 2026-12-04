@@ -1,64 +1,41 @@
-/* BIO-OPS design tokens — shared by every UI file (hud, menus, genome, loadout). Owner: UI agent. Keep names stable.
-   Pixel frames / patterns / sprites are installed as CSS vars by src/ui/pix.js (see its header): --fr-*, --pt-*, --sp-*.
-   Crisp pixel text: every font has a design-pixel base (--u-*); use font-size: calc(var(--u-x) * var(--zN)) so text lands on
-   whole screen pixels at every tier. Box sizes: calc(var(--px) * n). */
-@font-face { font-family: 'Canned'; src: url('./fonts/CannedPixels.ttf') format('truetype'); font-display: block; }
+/* LAB-INDUSTRIAL design tokens — shared by every UI file. Owner: UI agent (refine values, keep names).
+   Direction: grounded, worn, industrial research-lab equipment. Gunmetal + enamel paint + hazard stripes + label tape + CRT readouts.
+   BANNED: gradient-filled text, rainbow colours, neon glows, cartoon 3D extruded text (.t3d is gone), glassmorphism, soft drop-shadow blobs. */
+@font-face { font-family: 'NarrowPixel'; src: url('./fonts/NarrowPixel.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'Superwide'; src: url('./fonts/Superwide.ttf') format('truetype'); font-display: block; }
-@font-face { font-family: 'Blocky'; src: url('./fonts/BlockyPixelB.ttf') format('truetype'); font-display: block; }
-@font-face { font-family: 'NanoPlus'; src: url('./fonts/NanoPlus.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'RuneMono'; src: url('./fonts/RuneMono.ttf') format('truetype'); font-display: block; }
-@font-face { font-family: 'Impactful'; src: url('./fonts/ImpactfulBits.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'PixelSans'; src: url('./fonts/PixelSans.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'QuestSquare'; src: url('./fonts/QuestSquare.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'RetroSans'; src: url('./fonts/RetroSans.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'NanoPlus'; src: url('./fonts/NanoPlus.ttf') format('truetype'); font-display: block; }
 
 :root {
-  /* type */
-  --f-display: 'Canned', 'Blocky', monospace;   /* logo, big titles, cut-ins */
-  --f-head: 'Superwide', 'NanoPlus', monospace;  /* section heads, weapon class, labels (use small sizes, it is wide) */
-  --f-num: 'Blocky', 'NanoPlus', monospace;      /* chunky numbers (note: its 0 resembles 8; prefer --f-dig for counters) */
-  --f-dig: 'Superwide', 'Canned', monospace;     /* ammo counts, HP, stats, damage numbers: clear wide stencil digits */
-  --f-body: 'NanoPlus', 'PixelSans', monospace;  /* body copy, dialogue, descriptions */
-  --f-mono: 'RuneMono', 'NanoPlus', monospace;   /* codes, serials, tiny data readouts */
-  --f-alt: 'Impactful', 'NanoPlus', monospace;   /* punchy button labels */
-  /* one design pixel of each font at 1:1 (crisp sizes are whole multiples) */
-  --u-display: 10px; --u-head: 10px; --u-num: 12px; --u-dig: 10px; --u-body: 13px; --u-mono: 12px; --u-alt: 13px; --u-sans: 11px;
+  /* type (legacy names kept so older rules still resolve) */
+  --f-display: 'NarrowPixel', 'RuneMono', monospace;  /* big condensed headings, counters, logo */
+  --f-head: 'Superwide', 'RuneMono', monospace;        /* stencilled equipment labels — small sizes only */
+  --f-num: 'NarrowPixel', 'RuneMono', monospace;      /* mechanical counters, ammo, HP */
+  --f-dig: 'NarrowPixel', 'RuneMono', monospace;
+  --f-body: 'PixelSans', 'QuestSquare', monospace;     /* body copy, dialogue */
+  --f-mono: 'RuneMono', 'PixelSans', monospace;        /* CRT readouts, serials, data */
+  --f-alt: 'QuestSquare', 'PixelSans', monospace;      /* buttons, tabs */
+  --f-bold: 'NanoPlus', 'PixelSans', monospace;        /* rare emphasis */
 
-  /* cell-army palette */
-  --void: #0b0614; --plasma: #170d29; --plasma2: #22143b; --plasma3: #2f1d52; --plasma4: #43306e;
-  --nucleus: #9b5cff; --nucleus-hi: #d4b6ff; --nucleus-lo: #3a1a7a;
-  --dna: #ff4fa3; --dna-hi: #ffa8d4; --dna-lo: #6a1050;
-  --cyto: #36e6ff; --cyto-hi: #c8fbff; --cyto-lo: #12407a;
-  --atp: #ffd23f; --atp-hi: #fff6a8; --atp-lo: #a03a10;
-  --ox: #ff7a2f; --acid: #9dff5a; --acid-hi: #e4ffc0; --acid-lo: #2a5a14; --blood: #ff3b4f; --blood-hi: #ffb0b8; --blood-lo: #5a0a1a;
-  --olive: #6b7a32; --olive-hi: #b8c46a; --olive-lo: #2e3614; --khaki: #c8b47a; --steel: #8a90a0;
-  --ink: #fff7ec; --ink2: #d8c8f0; --ink3: #8f7cb4; --ink4: #5e4c86;
-  --hud-bg: rgba(16, 9, 31, 0.88); --card-bg: rgba(20, 11, 38, 0.94);
+  /* lab-industrial palette */
+  --void: #0c0d0e; --steel-0: #16181a; --steel-1: #212427; --steel-2: #2e3236; --steel-3: #43484d; --steel-4: #646a6f; --steel-5: #8d9396; --steel-6: #b9bdbd;
+  --enamel: #d8d2c2; --enamel-2: #b9b2a0; --enamel-3: #8c8676;      /* painted equipment housings */
+  --tape: #e9e2c8; --tape-ink: #1d1c18;                              /* label-maker tape */
+  --hazard: #e3a823; --hazard-2: #b47f12; --warn: #d4561e; --alarm: #c42b25; --ok: #6faa3c;
+  --rust: #7f4526; --grime: #3a3327; --oil: #1c1a16;
+  --crt: #86f2a2; --crt-dim: #2f7a47; --crt-bg: #07140c; --amber: #ffb648; --amber-dim: #8a5a1c; --amber-bg: #160d04;
+  --fluid: #9de06a; --fluid-dim: #3f6a26; --glass: #a9c8c2;            /* specimen fluid / glassware */
+  --ink: #e6e1d3; --ink2: #b4ae9e; --ink3: #7c776b; --ink-dark: #1d1c18;
+  /* legacy aliases (old rules) */
+  --plasma: var(--steel-1); --plasma2: var(--steel-2); --plasma3: var(--steel-3); --nucleus: var(--hazard); --cyto: var(--crt); --atp: var(--hazard); --dna: var(--warn); --acid: var(--fluid); --blood: var(--alarm); --olive: #5d6436; --khaki: var(--enamel-2);
 
-  /* pixel units — tiered by viewport height so art pixels stay whole screen pixels */
-  --px: 2px; /* one art pixel at UI scale */
-  --z1: 1; --z2: 2; --z3: 3; --z4: 4; --z6: 6; --z8: 8; --z12: 12;
+  --px: 2px; --z1: 1; --z2: 2; --z3: 3; --z4: 4; --z6: 6; --z8: 8; --z12: 12;
 }
 @media (min-height: 900px) { :root { --px: 3px; --z1: 2; --z2: 3; --z3: 4; --z4: 6; --z6: 9; --z8: 12; --z12: 18; } }
 @media (min-height: 1400px) { :root { --px: 4px; --z1: 2; --z2: 4; --z3: 6; --z4: 8; --z6: 12; --z8: 16; --z12: 24; } }
 
-/* ---- 3D colourful pixel text: <span class="t3d gold">TEXT</span>  (--d = extrusion unit, default 1px; big titles: --d: var(--px)) ---- */
-.t3d {
-  --g1: #fff6a8; --g2: #ffb020; --x1: #c25a10; --x2: #5a1a08; --o: #1a0a10; --d: 1px;
-  display: inline-block; color: var(--g2); line-height: 1;
-  background: linear-gradient(180deg, var(--g1) 0 52%, var(--g2) 52% 100%);
-  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
-  -webkit-text-stroke: 0; paint-order: stroke fill;
-  filter: drop-shadow(var(--d) 0 0 var(--o)) drop-shadow(calc(var(--d) * -1) 0 0 var(--o)) drop-shadow(0 calc(var(--d) * -1) 0 var(--o))
-          drop-shadow(0 calc(var(--d) * 2) 0 var(--x1)) drop-shadow(0 calc(var(--d) * 2) 0 var(--x2)) drop-shadow(0 var(--d) 0 var(--o)) drop-shadow(0 calc(var(--d) * 4) 0 rgba(0, 0, 0, .45));
-  image-rendering: pixelated;
-}
-.t3d.gold { --g1: #fff6a8; --g2: #ffb020; --x1: #c25a10; --x2: #5a1a08; }
-.t3d.cyan { --g1: #e8feff; --g2: #36c8ff; --x1: #1a5ab0; --x2: #0c1e5a; }
-.t3d.pink { --g1: #ffe6f4; --g2: #ff4fa3; --x1: #a01a68; --x2: #4a0830; }
-.t3d.lime { --g1: #f4ffd8; --g2: #7de03a; --x1: #2e7a18; --x2: #12340a; }
-.t3d.violet { --g1: #f4ecff; --g2: #9b5cff; --x1: #4a1ea0; --x2: #1e0a4a; }
-.t3d.blood { --g1: #ffe0e0; --g2: #ff3b4f; --x1: #8a0a1e; --x2: #3a0410; }
-.t3d.steel { --g1: #ffffff; --g2: #a8b0c4; --x1: #4a5068; --x2: #1a1e2c; }
-.t3d.olive { --g1: #eef2c0; --g2: #8fa040; --x1: #46521f; --x2: #1e240c; }
-.t3d.ink { --g1: #ffffff; --g2: #e8dcff; --x1: #6a5a96; --x2: #241a3e; }
-.t3d.flat { filter: drop-shadow(var(--d) 0 0 var(--o)) drop-shadow(calc(var(--d) * -1) 0 0 var(--o)) drop-shadow(0 calc(var(--d) * -1) 0 var(--o)) drop-shadow(0 var(--d) 0 var(--o)) drop-shadow(0 calc(var(--d) * 2) 0 rgba(0, 0, 0, .5)); }
-.t3d.big { --d: var(--px); }
+/* neutralise any leftover .t3d usage until owners remove it */
+.t3d { background: none !important; -webkit-text-fill-color: currentColor !important; filter: none !important; color: inherit; }
