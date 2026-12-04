@@ -100,7 +100,7 @@ export class DemoBay {
     this.parts = []; this.pMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), 260); this.pMesh.frustumCulled = false; sc.add(this.pMesh);
     for (let i = 0; i < 260; i++) this.pMesh.setColorAt(i, _c.set('#ffffff'));
     this.rings = [0, 1, 2].map(() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.92, 1, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, depthWrite: false, toneMapped: false })); m.visible = false; sc.add(m); return { m, t: 1, T: 1 }; });
-    this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8, 0, TAU, 0, 0.8), cellMaterial({ color: 0xe8f6ff, sheen: 0x9fd8ff, opacity: 0.7, core: 0.35, wobble: 0.02 }));
+    this.bubble = new THREE.Mesh(new THREE.SphereGeometry(1, 12, 8, 0, TAU, 0, 0.8), cellMaterial({ color: 0x8fd0f2, sheen: 0x3f9fdc, opacity: 0.88, core: 0.45, wobble: 0.02 }) /* reads on the pale bay wall */);
     this.bubble.material.side = THREE.DoubleSide; this.bubble.visible = false; this.bubble.renderOrder = 7; this.actor.root.add(this.bubble);
     this.puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0xa8e05a, transparent: true, opacity: 0.85, toneMapped: false })); this.puddle.visible = false; sc.add(this.puddle);
     const bar = new THREE.Group(); const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 1.5, 8), new THREE.MeshLambertMaterial({ map: tex(hazardCanvas(), 1, 6) })); bar.add(post);
