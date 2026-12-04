@@ -66,9 +66,9 @@ export class Player extends Entity {
   get currentRes() { return this.st?.currentRes ?? 0; }
   get pressure() { return hasSkill('pressure'); }
   // legacy writers (acid burn, virus drain, nurse heal, boss rewards): drops crack masks, >= max heals, small raises mend cracks only
-  setHpLegacy(v) {
+  setHpLegacy(v, raw) {
     if (this.dead || !Number.isFinite(v)) return;
-    const cur = this.hp;
+    const cur = this.hp; if (!raw && v < cur && this.st?.hazardRes) v = cur - (cur - v) * (1 - this.st.hazardRes); // Lipid Armor (mem3): hazards burn slower
     if (v >= this.maxHp - 1e-3) { if (this.masks < this.maxMasks || this.chip > 0) this.restoreMasks(); return; }
     if (v >= cur) { this.chip = Math.max(0, this.chip - (v - cur)); return; }
     const nm = Math.max(0, Math.ceil(Math.max(0, v) / HP_PER_MASK - 1e-6)); this.chip = clamp(nm * HP_PER_MASK - Math.max(0, v), 0, HP_PER_MASK - 1e-3);
@@ -78,7 +78,7 @@ export class Player extends Entity {
   chipDamage(amount, nonLethal = true) {
     if (this.dead || amount <= 0) return;
     if (nonLethal && this.masks <= 1) { this.chip = Math.min(HP_PER_MASK * 0.92, this.chip + amount); return; }
-    this.setHpLegacy(this.hp - amount);
+    this.setHpLegacy(this.hp - amount, true);
   }
   restoreMasks() { const was = this.masks; this.masks = this.maxMasks; this.chip = 0; S.masks = this.masks; if (was !== this.masks) bus.emit('mask:gain', { masks: this.masks, n: this.masks - was, full: true }); }
   gainMask(n = 1, src = 'focus') {
@@ -86,7 +86,8 @@ export class Player extends Entity {
     const got = this.masks - was; if (got) bus.emit('mask:gain', { masks: this.masks, n: got, src }); return got;
   }
   gainVessel(v) {
-    if (this.dead || !v) return; const was = this.vessel; this.vessel = clamp(this.vessel + v, 0, 1); S.vessel = this.vessel;
+    if (this.dead || !v) return; if (v > 0) v *= 1 + (this.st?.vesselGain || 0); // Soul Catcher (vs2)
+    const was = this.vessel; this.vessel = clamp(this.vessel + v, 0, 1); S.vessel = this.vessel;
     if (v > 0 && was < 1 && this.vessel >= 1) this.game.sfx('vessel_full');
     if (v > 0 && was < FOCUS_COST && this.vessel >= FOCUS_COST && this.masks < this.maxMasks && !S.flags.hintFocus) { S.flags.hintFocus = true; this.game.hud?.hint(`Vessel charged · hold ${CONTROLS.focusLabel} to FOCUS it into a mask (stand still!)`, 6); }
   }
@@ -133,19 +134,19 @@ export class Player extends Entity {
     this.updateFocus(dt, act, ctrl);
     const locked = this.focusing;
     // move (SHIFT held = sprint; a SHIFT press with the dash skill dashes first, holding keeps sprinting)
-    let [mx, my] = act && !locked ? input.axis() : [0, 0];
+    let [mx, my] = act && (!locked || st.focusMove) ? input.axis() : [0, 0]; // Drifting Focus (vs4): slow swim while focusing
     if (this.forceMove) { mx = this.forceMove[0]; my = this.forceMove[1]; }
     this.moveDir = [mx, my];
     const fast = act && !locked && (input.key('ShiftLeft') || input.key('ShiftRight'));
     let speed = 6.4 * st.speed * (fast ? 1.42 * (1 + st.sprint) : 1) * this.speedMul * (this.boostT > 0 ? 1.35 : 1) * (this.slowT > 0 ? 0.65 : 1);
-    if (this.shield.up) speed *= 0.55; if (this.charging) speed *= 0.6; if (this.engulf) speed *= 0.35; if (this.poison > 0) speed *= 0.85;
+    if (locked) speed *= st.focusMove || 0; if (this.shield.up) speed *= 0.55; if (this.charging) speed *= 0.6; if (this.engulf) speed *= 0.35; if (this.poison > 0) speed *= 0.85;
     const acc = 30;
     if (this.dashT <= 0 && this.drillT <= 0) {
       this.vx += (mx * speed - this.vx) * Math.min(1, acc * dt / Math.max(1, speed * 0.25)) * (mx || my ? 1 : 0.15);
       this.vy += (my * speed - this.vy) * Math.min(1, acc * dt / Math.max(1, speed * 0.25)) * (mx || my ? 1 : 0.15);
       this.vy += Math.sin(engine.time * 1.8) * 0.15 * dt; // buoyant bob
     }
-    if (locked) { this.vx = damp(this.vx, 0, 9, dt); this.vy = damp(this.vy, 0, 9, dt); }
+    if (locked && !st.focusMove) { this.vx = damp(this.vx, 0, 9, dt); this.vy = damp(this.vy, 0, 9, dt); }
     this.dashT = Math.max(0, this.dashT - dt);
     this.flowK = 0.55 * (1 - st.currentRes) * (this.shield.up ? 0.6 : 1) * (this.dashing > 0 ? 0 : 1);
     if (fast && (mx || my) && Math.random() < dt * 22) particles.spawn('bubble', { x: this.x - mx * this.R, y: this.y - my * this.R, z: rand(-0.3, 0.3), vx: -mx * 2, vy: -my * 2 + 0.5, life: 0.8, size: 0.25, size1: 0.12, alpha: 0.8 });
@@ -240,8 +241,9 @@ export class Player extends Entity {
   startDash() {
     let [dx, dy] = input.axis(); if (!dx && !dy) { dx = this.aim[0]; dy = this.aim[1]; }
     const l = Math.hypot(dx, dy) || 1; dx /= l; dy /= l;
-    this.phasing = hasSkill('phase'); this.dashDir = [dx, dy]; this.dashing = DASH_T; this.dashT = Math.max(this.dashT, DASH_T); this.dashCd = DASH_CD + DASH_T;
-    this.iframes = Math.max(this.iframes, DASH_T + (this.phasing ? 0.07 : 0.03));
+    const st = this.st, dur = DASH_T * (1 + st.dashLen); // Long Dash (fl7) / Dash Reflex (fl6)
+    this.phasing = hasSkill('phase'); this.dashDir = [dx, dy]; this.dashing = dur; this.dashT = Math.max(this.dashT, dur); this.dashCdMax = DASH_CD * (1 - st.dashCd) + dur; this.dashCd = this.dashCdMax; this.dashHitId = Symbol('dh');
+    this.iframes = Math.max(this.iframes, dur + (this.phasing ? 0.07 : 0.03));
     if (this.charging) { this.charging = false; this.fullChargeFx = false; this.chargeLoop?.stop(0.05); this.chargeLoop = null; }
     this.spinning = false; this.shield.up = false; this.vx = dx * DASH_SPEED; this.vy = dy * DASH_SPEED; this.ghostT = 0;
     const a = Math.atan2(dy, dx), col = this.phasing ? 0x3a3448 : 0xe8fff6;
@@ -255,6 +257,7 @@ export class Player extends Entity {
     this.dashing -= dt; const [dx, dy] = this.dashDir, a = Math.atan2(dy, dx);
     if (this.dashing > 0) {
       this.vx = dx * DASH_SPEED; this.vy = dy * DASH_SPEED; this.dashT = Math.max(this.dashT, 0.02);
+      if (this.st.dashHit) { const hits = this.game.attack(this, { x: this.x, y: this.y, r: this.R + 0.25 }, { id: this.dashHitId, dmg: this.st.dashHit * this.st.dmg, kx: dx, ky: dy, knock: 7, stun: 0.3, type: 'dash', from: [this.x - dx, this.y - dy] }); if (hits.length) { engine.freeze(0.04); particles.spawn('slash', { x: hits[0].x, y: hits[0].y, z: 1.2, life: 0.16, size: 1, size1: 1.5, add: true, color: this.phasing ? 0xb8a8e8 : 0xffffff, rot: a }); this.game.sfx('punch_hit', { pitch: 1.4, vol: 0.6 }); } } // Sharp Membrane (fl8)
       this.ghostT -= dt; if (this.ghostT <= 0) { this.ghostT = 0.026; spawnGhost(this.ghosts, this.x, this.y, this.R, this.phasing); }
       if (Math.random() < dt * 40) particles.spawn('speed', { x: this.x - dx * this.R * 1.2, y: this.y - dy * this.R * 1.2 + rand(-0.3, 0.3), z: 0.3, life: 0.16, size: 0.9, size1: 0.4, rot: a, add: !this.phasing, color: this.phasing ? 0x403a52 : 0xffffff, alpha: 0.8, drag: 0 });
     } else { this.dashing = 0; this.vx = dx * DASH_EXIT; this.vy = dy * DASH_EXIT; this.phasing = false; this.model.squash(-0.2, a); }
@@ -271,21 +274,23 @@ export class Player extends Entity {
       return;
     }
     if (!hold) { this.endFocus(false); return; }
-    const use = Math.min(this.vessel, FOCUS_COST * dt / FOCUS_T, FOCUS_COST - this.focusSpent); this.vessel -= use; this.focusSpent += use; S.vessel = this.vessel;
-    this.focusP = Math.min(1, this.focusP + dt / FOCUS_T); const p = this.focusP;
+    const T = this.focusDur(), use = Math.min(this.vessel, FOCUS_COST * dt / T, FOCUS_COST - this.focusSpent); this.vessel -= use; this.focusSpent += use; S.vessel = this.vessel;
+    this.focusP = Math.min(1, this.focusP + dt / T); const p = this.focusP;
     this.focusLoop?.setParam(p);
     const u = this.model.u; if (u?.uGlow) { u.uGlow.value = 0.12 + p * 0.55; u.uGlowC.value.setHex(0xd2ffe8); }
     if (Math.random() < dt * (26 + p * 30)) { const a = rand(0, TAU), d = rand(1.5, 2.3); particles.spawn(Math.random() < 0.5 ? 'sparkle' : 'digest', { x: this.x + Math.cos(a) * d, y: this.y + Math.sin(a) * d, z: 0.9, vx: -Math.cos(a) * d * 3.4, vy: -Math.sin(a) * d * 3.4, life: 0.3, size: 0.26, add: true, drag: 0, color: 0xd8ffe8 }); }
     if (Math.random() < dt * 6) this.model.squash(0.05 + p * 0.06, Math.PI / 2);
     if (p >= 1) {
       if (this.focusSpent < FOCUS_COST - 1e-4) { this.vessel = Math.max(0, this.vessel - (FOCUS_COST - this.focusSpent)); S.vessel = this.vessel; }
-      this.focusHealed += this.gainMask(1, 'focus'); this.focusP = 0; this.focusSpent = 0;
+      this.focusHealed += this.gainMask(this.st.focusDouble ? 2 : 1, 'focus'); this.focusP = 0; this.focusSpent = 0;
+      if (this.st.focusBurst) { this.game.attack(this, { x: this.x, y: this.y, r: 2.8 }, { id: Symbol('sb'), dmg: this.st.focusBurst * this.st.dmg, radial: true, knock: 16, stun: 0.6, type: 'spin', from: [this.x, this.y] }); shockwave(this.game.scene, this.x, this.y, 0.4, 3.4, 0.45, 0xe8fff2); this.game.blastRBC(this.x, this.y, 4, 70); } // Spirit Burst (vs7)
       this.game.sfx('focus_heal'); engine.freeze(0.05); engine.shake(0.12); this.model.flash = 0.9; this.model.squash(-0.35, Math.PI / 2);
       shockwave(this.game.scene, this.x, this.y, 0.3, 2.6, 0.35, 0xd8ffe8); particles.burst('sparkle', this.x, this.y + this.R * 0.6, 14, { speed: [2, 6], life: 0.55, size: 0.4, add: true, color: 0xe8fff2 });
       particles.spawn('ring', { x: this.x, y: this.y, z: 1, life: 0.3, size: 0.6, size1: 2.6, add: true, color: 0xd8ffe8, alpha: 0.8 });
       if (!(this.vessel >= FOCUS_COST - 1e-4 && this.masks < this.maxMasks)) this.endFocus(false, true);
     }
   }
+  focusDur() { const st = this.st; return FOCUS_T / (1 + (st.focusSpeed || 0)) * (st.focusDouble ? 1.6 : 1); } // Quick Focus (vs1) / Deep Focus (vs3)
   startFocus() {
     this.focusing = true; this.focusP = 0; this.focusHealed = 0; this.focusSpent = 0; this.vx *= 0.4; this.vy *= 0.4;
     this.focusLoop = this.game.loop('focus'); this.model.face.set('hurt', 0.2); bus.emit('focus:start');
@@ -305,7 +310,7 @@ export class Player extends Entity {
     const bulkMul = this.bulkT > 0 ? 1.5 : 1;
     const reach = heavy ? (2.4 + 5.4 * charge) * st.reach : (1.55 + this.R * 1.1) * st.reach * (this.bulkT > 0 ? 1.2 : 1);
     const dur = heavy ? 0.3 + 0.22 * charge : 0.25 / st.punchRate;
-    const dmg = (heavy ? 16 + 40 * charge : this.combo === 3 ? 15 : 10) * st.dmg * bulkMul;
+    const dmg = (heavy ? (16 + 40 * charge) * (1 + st.heavyDmg * charge) : this.combo === 3 ? 15 : 10) * st.dmg * bulkMul * this.rageMul();
     this.punch = { t: 0, dur, arm, reach, dir: [this.aim[0], this.aim[1]], dmg, heavy, charge, hitId: Symbol('p'), double: !heavy && st.chain > 0 && this.combo === 3, hit: false, breaker: heavy && charge >= 0.98 && hasSkill('breaker') };
     this.vx += this.aim[0] * (heavy ? 5 + charge * 8 : 1.8); this.vy += this.aim[1] * (heavy ? 5 + charge * 8 : 1.8);
     this.game.sfx(heavy ? 'stretch' : 'punch_whoosh', { pitch: heavy ? 1 - charge * 0.3 : rand(0.9, 1.15) });
@@ -323,7 +328,7 @@ export class Player extends Entity {
       const sx = this.x + p.dir[0] * this.R * 0.6, sy = this.y + p.dir[1] * this.R * 0.6;
       const fx = sx + p.dir[0] * p.reach * ext, fy = sy + p.dir[1] * p.reach * ext;
       const hits = this.game.attack(this, { x0: sx, y0: sy, x1: fx, y1: fy, r: 0.32 * this.st.fist * (this.bulkT > 0 ? 1.6 : 1) + (p.heavy ? 0.2 : 0) }, {
-        id: p.hitId, dmg: p.dmg, kx: p.dir[0], ky: p.dir[1], knock: p.heavy ? 9 + 18 * p.charge : p.dmg > 12 ? 8 : 4.5, stun: p.heavy ? 0.4 + p.charge * 0.5 : 0.12,
+        id: p.hitId, dmg: p.dmg, kx: p.dir[0], ky: p.dir[1], knock: p.heavy ? 9 + 18 * p.charge : p.dmg > 12 ? 8 : 4.5, stun: p.heavy ? (0.4 + p.charge * 0.5) * (1 + this.st.heavyDmg) : 0.12,
         guardBreak: p.heavy && p.charge > 0.55 || this.st.armorBreak, type: 'punch', heavy: p.heavy, charge: p.heavy ? p.charge : 0, from: [this.x, this.y], breaker: p.breaker || undefined,
       });
       if (hits.length && !p.hit) {
@@ -335,11 +340,19 @@ export class Player extends Entity {
         this.vx -= p.dir[0] * (p.heavy ? 6 : 2.5); this.vy -= p.dir[1] * (p.heavy ? 6 : 2.5);
         const arm = this.model.arms?.[p.arm]; if (arm) arm.grow = 1.45;
         if (p.heavy && this.st.shards) this.degranulate(h.x, h.y, p.dir);
+        if (p.heavy && p.charge >= 0.95 && this.st.punchWave) this.punchWave(h.x, h.y, p.dmg * this.st.punchWave);
         // the nail -> soul loop: landing punches on germs fills the digest vessel (much faster than shooting)
         if (hits.some((x) => x.e.team === 'enemy' && !x.e.invuln)) { this.gainVessel(p.heavy ? VESSEL.heavy + VESSEL.heavyCharge * p.charge : VESSEL.jab); particles.burst('digest', h.x, h.y, p.heavy ? 4 : 2, { speed: [1, 3], life: 0.35, size: 0.22, color: 0xd8ffe8 }); }
         if (p.double) setTimeout(() => { for (const e of hits) if (e.alive) e.takeHit?.({ dmg: p.dmg * 0.6, kx: p.dir[0], ky: p.dir[1], knock: 3, stun: 0.1, type: 'punch', from: [this.x, this.y] }, this); particles.impact(h.x, h.y, 0, 0.7, 0xc8f0ff); this.game.sfx('punch_hit', { pitch: 1.3 }); }, 70);
       }
     }
+  }
+  // Adrenaline (mi6: last mask) & Brimming (vs6: full vessel) damage multiplier — punches and AB-47 rounds
+  rageMul() { const st = this.st; return (st.lowDmg && this.masks === 1 ? 1 + st.lowDmg : 1) * (st.fullDmg && this.vessel >= 0.999 ? 1 + st.fullDmg : 1); }
+  // Shockwave Fist (arm7): a full-charge impact erupts into a ring that hits everything around the target
+  punchWave(x, y, dmg) {
+    this.game.attack(this, { x, y, r: 2.3 }, { id: Symbol('pw'), dmg, radial: true, knock: 14, stun: 0.5, type: 'spin', from: [x, y] });
+    shockwave(this.game.scene, x, y, 0.3, 2.6, 0.35, 0xfff0d0); particles.burst('line', x, y, 10, { speed: [7, 13], life: 0.18, size: 0.4, add: true, drag: 6, color: 0xfff0d0 }); this.game.blastRBC(x, y, 3, 50); this.game.sfx('shockwave', { pitch: 1.3, vol: 0.6 });
   }
   // Degranulate node: enzyme shards spray out of a charged-punch impact
   degranulate(x, y, dir) {
@@ -348,7 +361,7 @@ export class Player extends Entity {
   }
   // spin push: crowd control + a push. Only a FULL spin (held ~0.6s) grants brief i-frames now — the dash skill is the real evade.
   releaseSpin() {
-    const c = this.spinC, st = this.st; this.spinCd = 0.8;
+    const c = this.spinC, st = this.st; this.spinCd = 0.8 * (1 - st.spinCd);
     const r = 2 + 1.9 * c;
     this.game.attack(this, { x: this.x, y: this.y, r }, { id: Symbol('s'), dmg: (6 + 14 * c) * st.dmg, radial: true, knock: (9 + 15 * c) * (0.8 + st.spin * 0.2), stun: 0.3 + c * 0.4, type: 'spin', poison: st.spinPoison || 0, from: [this.x, this.y] });
     this.game.blastRBC(this.x, this.y, r * 1.3, 40 + 40 * c);
@@ -357,7 +370,7 @@ export class Player extends Entity {
     this.game.sfx('spin', { pitch: 1 - c * 0.2 }); this.game.sfx('shockwave', { vol: 0.5 + c * 0.5 });
     engine.shake(0.1 + c * 0.2);
     let [dx, dy] = this.moveDir; if (!dx && !dy) { dx = this.aim[0]; dy = this.aim[1]; }
-    const ds = (9 + 9 * c) * st.dash; this.vx = dx * ds; this.vy = dy * ds; this.dashT = 0.16 + 0.08 * c; if (c >= 0.8) this.iframes = Math.max(this.iframes, 0.22);
+    const ds = (9 + 9 * c) * st.dash; this.vx = dx * ds; this.vy = dy * ds; this.dashT = 0.16 + 0.08 * c; if (c >= (st.spinCd ? 0.5 : 0.8)) this.iframes = Math.max(this.iframes, 0.22);
     this.game.speedLines(0.3 + 0.4 * c); this.spinFx = 0.5;
   }
   // ---- shield (hold F): blocks frontal hits but each block bites deep and it regrows slowly — 2-3 blocks, then it breaks and you're dizzy ----
@@ -440,7 +453,7 @@ export class Player extends Entity {
       const s = this.stomach[i]; s.t += dt; const u = s.t / s.dur;
       if (s.mesh) { const f = s.mesh.userData.fit / this.R * 0.55 * (1 - u * 0.75); s.mesh.scale.setScalar(Math.max(0.01, f)); s.mesh.rotation.x += dt * 1.3; s.mesh.rotation.z += dt * 0.9; s.mesh.position.set(Math.sin(s.t * 2 + i) * 0.15, Math.cos(s.t * 1.7) * 0.12 + (i ? 0.2 : 0), -0.05); s.mesh.traverse((o) => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) { m.opacity = 1 - u * 0.85; m.color?.lerp(DIGEST_TINT, dt * 0.5); } }); }
       if (Math.random() < dt * 9) particles.spawn('digest', { x: this.x + rand(-0.6, 0.6) * this.R, y: this.y + rand(-0.6, 0.4) * this.R, z: 0.7, vy: rand(0.3, 1), life: 0.9, size: 0.22, anim: 'life', color: s.e.variant === 'rotten' ? 0x9be070 : 0xffffff });
-      if (s.e.variant === 'rotten') { this.poison = Math.max(this.poison, 0.5); }
+      if (s.e.variant === 'rotten' && !this.st.rotRes) { this.poison = Math.max(this.poison, 0.5); } // Iron Stomach (st4)
       if (u >= 1) { this.stomach.splice(i, 1); s.mesh?.parent?.remove(s.mesh); this.finishDigest(s.e); }
     }
     if (!this.stomach.length && this.digestLoop) { this.digestLoop.stop(0.3); this.digestLoop = null; }
@@ -448,15 +461,19 @@ export class Player extends Entity {
   finishDigest(e) {
     const d = e.def, v = e.variant, mult = v === 'glow' ? 2 : v === 'rotten' ? 0.4 : 1, lines = [];
     // eating germs is the big vessel refill (glow germs overflow it, rotten ones sour it)
-    const fill = v === 'rotten' ? -0.15 : VESSEL.digest * this.st.eatHeal * (v === 'glow' ? 1.6 : 1) * (0.8 + Math.min(0.6, (d.digest || 2) * 0.08)); this.gainVessel(fill);
+    const fill = v === 'rotten' ? (this.st.rotRes ? 0.05 : -0.15) : VESSEL.digest * this.st.eatHeal * (v === 'glow' ? 1.6 : 1) * (0.8 + Math.min(0.6, (d.digest || 2) * 0.08)); this.gainVessel(fill);
     lines.push(fill > 0 ? { icon: 'regen', text: `+${Math.round(fill * 300)}% FOCUS (vessel)` } : { icon: 'poison_spit', text: 'Rotten! vessel soured', bad: true });
     const exp = Math.round((d.exp || 5) * mult); addExp(exp); lines.push({ icon: 'part_nucleus', text: `+${exp} EXP` });
     const glu = addGlucose((d.glucose || 2) * mult * (1 + this.st.digestGlu)); lines.push({ icon: 'glucose', text: `+${glu} glucose` });
     const mats = {}; for (const k in d.mats || {}) mats[k] = Math.max(v === 'rotten' ? 0 : 1, Math.round(d.mats[k] * mult)); if (this.st.bonusMat && v !== 'rotten') mats.protein = (mats.protein || 0) + this.st.bonusMat; addMats(mats); for (const k in mats) if (mats[k]) lines.push({ icon: k, text: `+${mats[k]} ${k}` });
     S.size = Math.min(1.35, S.size + (d.digest || 2) * 0.003); this.refreshStats(); lines.push({ icon: 'part_membrane', text: 'Size +' });
     S.eaten[e.type] = (S.eaten[e.type] || 0) + 1;
-    let mut = null; if (d.mutation && v !== 'rotten' && (v === 'glow' || Math.random() < d.mutChance || !S.mutations[d.mutation])) mut = addMutation(d.mutation);
-    if (v === 'rotten') { this.poison = 3; this.game.sfx('hurt'); this.model.face.set('sick', 2); }
+    let mut = null; if (d.mutation && v !== 'rotten' && (v === 'glow' || Math.random() < d.mutChance + this.st.mutChance || !S.mutations[d.mutation])) mut = addMutation(d.mutation);
+    // Comfort Food (st6): every Nth meal regrows a mask · Lytic Burst (ly6): an acid splash around you
+    this.meals = (this.meals || 0) + 1; if (this.st.digestMask && v !== 'rotten' && this.meals % this.st.digestMask === 0 && this.gainMask(1, 'meal')) { lines.push({ icon: 'mask', text: '+1 MASK' }); this.game.floatText(this.x, this.y + this.R + 1, '+1 MASK', '#e8fff2'); }
+    if (this.st.digestBurst) { this.game.attack(this, { x: this.x, y: this.y, r: 2.6 }, { id: Symbol('lb'), dmg: this.st.digestBurst * this.st.dmg, radial: true, knock: 9, stun: 0.3, type: 'poison', acid: true, from: [this.x, this.y] }); shockwave(this.game.scene, this.x, this.y, 0.3, 2.8, 0.4, 0xc8ff70); particles.burst('poison', this.x, this.y, 14, { speed: [3, 7], life: 0.5, size: 0.4, color: 0xc8ff70 }); this.game.sfx('splash', { pitch: 1.4, vol: 0.5 }); }
+    if (v === 'rotten' && this.st.rotRes) { /* Iron Stomach: no sickness */ }
+    else if (v === 'rotten') { this.poison = 3; this.game.sfx('hurt'); this.model.face.set('sick', 2); }
     else { this.model.face.set('yum', 1.2); this.game.sfx('burp', { pitch: rand(1.3, 1.6), vol: 0.5 }); }
     this.game.sfx('digest_done');
     particles.burst('sparkle', this.x, this.y, 12, { speed: [2, 5], life: 0.6, size: 0.4, add: true });
@@ -539,8 +556,8 @@ export class Player extends Entity {
     if (s.up && !h.unblockable) {
       const dx = (h.from?.[0] ?? src?.x ?? this.x) - this.x, dy = (h.from?.[1] ?? src?.y ?? this.y) - this.y, l = Math.hypot(dx, dy) || 1;
       if ((dx / l) * this.aim[0] + (dy / l) * this.aim[1] > 0.3) {
-        if (this.st.parry && s.upT < 0.2) { src && (src.stunT = 1.2); this.iframes = 0.3; this.game.sfx('shield_block', { pitch: 1.5 }); particles.burst('sparkle', this.x + this.aim[0], this.y + this.aim[1], 12, { add: true, speed: [3, 8], life: 0.4 }); this.game.floatText(this.x, this.y + 1.2, 'PARRY!', '#9fe8ff'); engine.freeze(0.12); this.gainVessel(VESSEL.jab); return true; }
-        s.val -= (26 + (h.dmg ?? 8) * 1.6) * (heavyHit ? 1.6 : 1); s.delay = 1.4; this.iframes = 0.3; this.vx -= dx / l * 4; this.vy -= dy / l * 4;
+        if (this.st.parry && s.upT < this.st.parryWin) { src && (src.stunT = 1.2); this.iframes = 0.3; this.game.sfx('shield_block', { pitch: 1.5 }); particles.burst('sparkle', this.x + this.aim[0], this.y + this.aim[1], 12, { add: true, speed: [3, 8], life: 0.4 }); this.game.floatText(this.x, this.y + 1.2, 'PARRY!', '#9fe8ff'); engine.freeze(0.12); this.gainVessel(VESSEL.jab + this.st.parryVessel); this.reflectShot(h, src, true); return true; }
+        s.val -= (26 + (h.dmg ?? 8) * 1.6) * (heavyHit ? 1.6 : 1) * (1 - this.st.blockCost); s.delay = 1.4; this.reflectShot(h, src); this.iframes = 0.3; this.vx -= dx / l * 4; this.vy -= dy / l * 4;
         particles.impact(this.x + this.aim[0] * this.R * 1.3, this.y + this.aim[1] * this.R * 1.3, Math.atan2(this.aim[1], this.aim[0]), 0.8, 0x9fe8ff);
         this.game.sfx('shield_block'); engine.freeze(0.05); engine.shake(0.12); bus.emit('blocked');
         if (s.val <= 0) { s.val = 0; s.broken = true; s.up = false; this.stun = this.st.secondWind ? 0 : 1.4; if (this.st.secondWind && this.gainMask(1, 'secondWind')) this.game.floatText(this.x, this.y + 1.8, 'SECOND WIND!', '#9fffb0'); this.game.sfx('shield_break'); this.game.floatText(this.x, this.y + 1.3, 'SHIELD BROKEN!', '#ff6a6a'); particles.burst('shard', this.x, this.y, 16, { speed: [3, 9], life: 0.7, size: 0.35, color: 0xbfe8ff, spin: true }); engine.shake(0.4); }
@@ -557,14 +574,24 @@ export class Player extends Entity {
     this.model.squash(-0.45, Math.atan2(ky, kx));
     if (h.poison) this.poison = Math.max(this.poison, h.poison);
     if (n <= 0) return true;
-    if (this.st.thorns && src && src !== this && src.team === 'enemy' && src.alive && src.takeHit) src.takeHit({ dmg: 5, poison: 3, type: 'poison', knock: 6, kx: src.x - this.x, ky: src.y - this.y, from: [this.x, this.y] }, this);
+    const thorn = Math.max(this.st.thornDmg || 0, this.st.thorns ? 5 : 0); // Acid Blood III / Barbed Membrane (mem6): contact hitters get hurt back
+    if (thorn && src && src !== this && src.team === 'enemy' && src.alive && src.takeHit && !src.owner) { src.takeHit({ dmg: thorn * this.st.dmg, poison: this.st.thorns ? 3 : this.st.venom ? 2 : 0, type: 'poison', knock: 6, kx: src.x - this.x, ky: src.y - this.y, from: [this.x, this.y] }, this); particles.burst('shard', src.x, src.y, 4, { speed: [2, 5], life: 0.35, size: 0.28, color: 0xffe0c8, spin: true }); }
     if (this.engulf) { this.engulf.meter -= 0.35; }
     if (this.charging && n >= 2) { this.charging = false; this.fullChargeFx = false; this.chargeLoop?.stop(0.05); this.chargeLoop = null; }
-    this.iframes = h.iframes ?? IFRAMES; this.hurtFlick = this.iframes; this.hitstunT = HITSTUN; this.hurtT = 0.5; this.model.flash = 1;
+    this.iframes = h.iframes ?? IFRAMES + (this.st.iframes || 0); this.hurtFlick = this.iframes;
+    if (this.st.hurtHaste) this.boostT = Math.max(this.boostT || 0, this.st.hurtHaste); // Fight or Flight (mi5) this.hitstunT = HITSTUN; this.hurtT = 0.5; this.model.flash = 1;
     this.game.sfx('hurt', { vol: 0.7 });
     particles.burst('splat', this.x, this.y, 8, { speed: [2, 6], life: 0.5, size: 0.4, color: 0xffd8e0 });
     this.breakMasks(n, { h, src });
+    if (this.st.hurtVessel) this.gainVessel(this.st.hurtVessel); // Stress Response (vs5)
     return true;
+  }
+  // Mirror Membrane (sh6): a blocked / parried germ glob is fired straight back at its owner
+  reflectShot(h, src, parry) {
+    if (!this.st.reflect || !src?.owner || src.team !== 'enemy' || !src.alive) return;
+    const o = src.owner, dx = (o?.alive ? o.x : src.x - (src.vx || 0)) - src.x, dy = (o?.alive ? o.y : src.y - (src.vy || 0)) - src.y, l = Math.hypot(dx, dy) || 1, sp = Math.max(9, Math.hypot(src.vx || 0, src.vy || 0) * 1.3);
+    this.game.spawnProjectile(this, src.x, src.y, dx / l * sp, dy / l * sp, { dmg: (h.dmg ?? 8) * (parry ? 2 : 1.5), kind: src.o?.kind || 'shard', r: src.r, life: 1.6, drag: 0.2, poison: src.o?.poison });
+    src.alive && src.pop?.(); particles.spawn('ring', { x: src.x, y: src.y, z: 1, life: 0.2, size: 0.3, size1: 1.2, add: true, color: 0x9fe8ff, alpha: 0.8 }); this.game.sfx('shield_block', { pitch: 1.8, vol: 0.5 });
   }
   die() {
     if (this.dead) return; this.dead = true; this.masks = 0; this.chip = 0; S.masks = null;

@@ -56,7 +56,7 @@ export class Blocker extends Entity {
     super(game, x, y, o.r ?? 1.4); this.kind = kind; this.team = 'prop'; this.flowK = 0; this.mass = 999; this.hp = kind === 'fat' ? 60 : kind === 'clot' ? 80 : 1; this.t = 0; this.solidBlock = true; this.key = o.key;
     let m;
     if (kind === 'fat') { m = part('fat_deposit', 'fat', () => new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 1))); m.scale.setScalar(this.r / 1.5 * 1.1); this.us = prep(m, { wobble: 0.04, sheen: 0xfff0a0 }); }
-    else if (kind === 'membrane') { m = part('membrane_barrier', 'barrier', () => new THREE.Mesh(new THREE.PlaneGeometry(1, 4))); m.scale.set(1.2, (o.h ?? 4) / 4, 1.2); m.traverse((c) => { if (c.isMesh) { c.material = cellMaterial({ color: 0xffd0e8, sheen: 0xff90c0, opacity: 0.7, core: 0.4, map: c.material.map, wobble: 0.04 }); c.material.side = THREE.DoubleSide; } }); this.us = []; m.traverse((c) => c.isMesh && this.us.push(c.material.userData.u)); this.r = 0.6; this.h = o.h ?? 4; }
+    else if (kind === 'membrane') { m = part('membrane_barrier', 'barrier', () => new THREE.Mesh(new THREE.PlaneGeometry(1, 4))); m.scale.set(1.2, (o.h ?? 4) / 4, 1.2); m.traverse((c) => { if (c.isMesh) { c.material = cellMaterial({ color: 0xf4ecdc, sheen: 0xd8c4a0, opacity: 0.72, core: 0.4, map: c.material.map, wobble: 0.04 }); c.material.side = THREE.DoubleSide; } }); this.us = []; m.traverse((c) => c.isMesh && this.us.push(c.material.userData.u)); this.r = 0.6; this.h = o.h ?? 4; }
     else { m = part('fat_deposit', 'fat', () => new THREE.Mesh(new THREE.IcosahedronGeometry(1.4, 1))); m.scale.setScalar(this.r / 1.5 * 1.1); this.us = prep(m, { color: 0x7a0a18, wobble: 0.03, sheen: 0xff4040 }); }
     this.m = m; this.obj.add(m); game.scene.add(this.obj); this.sync();
   }
@@ -67,9 +67,9 @@ export class Blocker extends Entity {
   }
   update(dt) { this.t += dt; for (const u of this.us) { u.uFlash.value = damp(u.uFlash.value, 0, 10, dt); u.uTime.value += dt; } this.m.rotation.z = Math.sin(this.t * 0.7) * 0.05; this.sync(); }
   takeHit(h, src) {
-    const ok = this.kind === 'fat' ? h.type === 'poison' : this.kind === 'membrane' ? h.type === 'drill' : (h.type === 'iron' || (h.heavy && src?.bulkT > 0));
+    const ok = this.kind === 'fat' ? (h.type === 'poison' || !!h.acid) : this.kind === 'membrane' ? (h.type === 'drill' || !!h.breaker) : (h.type === 'iron' || !!h.breaker || (h.heavy && src?.bulkT > 0)); // skills: Clot Breaker punch / Acid Rounds also open the old blockers
     if (!ok) { if (!this.hintT || engine.time - this.hintT > 2) { this.hintT = engine.time; this.game.floatText(this.x, this.y + this.r + 0.3, { fat: 'Too greasy... maybe something corrosive?', membrane: 'Tough membrane. Need something that DRILLS.', clot: 'Rock-hard clot. Need MASSIVE muscle!' }[this.kind], '#ffe0a0'); } this.game.sfx('wall_bonk'); for (const u of this.us) u.uFlash.value = 0.3; return true; }
-    this.hp -= this.kind === 'membrane' ? 999 : h.dmg; for (const u of this.us) u.uFlash.value = 1;
+    this.hp -= this.kind === 'membrane' || h.breaker ? 999 : h.dmg; for (const u of this.us) u.uFlash.value = 1;
     if (this.kind === 'fat') { this.game.sfx('fat_dissolve'); particles.burst('bubble', this.x, this.y, 6, { speed: [1, 3], life: 0.6, size: 0.35, color: 0xfff0a0 }); this.m.scale.multiplyScalar(0.94); }
     if (this.hp <= 0) this.destroy();
     return true;

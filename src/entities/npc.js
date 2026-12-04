@@ -23,6 +23,7 @@ export class CellNPC extends Entity {
     if (nm === 'Papa Phago') this.kit = put(npcHat('drill'), 1.0);
     else if (nm === 'Mama Cyta') this.kit = put(npcHat('drill', { color: 0xc98aa4 }), 0.82, 0.05, 0.16, 0, -0.12);
     else if (nm === 'T-Cell') this.kit = put(npcHat('helmet', { color: 0x3a4a6e, band: 0x1e2638, emblem: 'star' }), 1.0);
+    else if (o.kit) this.kit = put(npcHat(o.kit.kind, o.kit), o.kit.s ?? 1.0); // chapter III-VII cast (Sgt. Cee-Dee Four, Matron Stema, Foreman Kupffer, Major Glia)
     this.obj.add(this.model.root); game.scene.add(this.obj);
     this.goal = null; this.speed = o.speed ?? 4; this.talkable = !!o.onTalk; this.onTalk = o.onTalk; this.lookAt = null; this.arms = null; this.headH = (o.R ?? 0.6) * 1.6; this.sync();
   }

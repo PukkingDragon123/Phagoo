@@ -168,7 +168,7 @@ export class Boss extends Entity {
         if (A.t > A.wind && !A.go) { A.go = true; this.clearWarns(); g.sfx('punch_whoosh', { pitch: 0.4 }); g.sfx('boss_slam', { vol: 0.5, pitch: 1.4 }); }
         if (A.go) { const u = clamp((A.t - A.wind) / A.dur); T.ang = T.target = a0 + (a1 - a0) * ease.out(u); T.k = 40; const ex = this.x + Math.cos(T.ang) * A.T.len, ey = this.y + Math.sin(T.ang) * A.T.len;
           if (Math.random() < 0.8) particles.spawn('speed', { x: ex, y: ey, life: 0.25, size: 0.8, rot: T.ang + Math.PI / 2, add: true, color: 0xe8ff90 });
-          if (!A.hit && !P.dead && segDist(P.x, P.y, this.x, this.y, ex, ey) < P.r + 0.75) { A.hit = true; P.takeHit({ dmg: this.dmg * 1.2, kx: Math.cos(T.ang + (top ? 1.57 : -1.57)), ky: Math.sin(T.ang + (top ? 1.57 : -1.57)), knock: 20, from: [this.x, this.y] }, this); }
+          if (!A.hit && !P.dead && segDist(P.x, P.y, this.x, this.y, ex, ey) < P.r + 0.75) { A.hit = true; P.takeHit({ dmg: this.dmg * 1.2, masks: this.phase === 2 ? 2 : 1, heavy: this.phase === 2, kx: Math.cos(T.ang + (top ? 1.57 : -1.57)), ky: Math.sin(T.ang + (top ? 1.57 : -1.57)), knock: 20, from: [this.x, this.y] }, this); }
           for (const e of g.entities) if (e.ally && e.alive && segDist(e.x, e.y, this.x, this.y, ex, ey) < e.r + 0.6 && !A['h' + e.id]) { A['h' + e.id] = 1; e.push?.(-8, 4); for (const u of e.us || []) u.uFlash.value = 1; g.bark(e, 'OOF!', { expr: 'hurt' }); }
           if (u >= 1) { T.k = 6; T.target = T.rest; T.raise = 0; return true; } }
       } };
@@ -187,7 +187,7 @@ export class Boss extends Entity {
         A.lane.material.uniforms.uFill.value = clamp(A.t / A.wind); A.lane.position.set(this.x, this.y, 0.2);
         if (A.t > A.wind && !A.go) { A.go = true; A.t0 = A.t; this.clearWarns(); this.vx = Math.cos(ang) * 26 * Math.sqrt(k); this.vy = Math.sin(ang) * 26 * Math.sqrt(k); g.sfx('dash', { pitch: 0.4 }); g.sfx('crab_snap', { pitch: 0.3 }); }
         if (A.go && !A.closed && A.t - A.t0 > 0.38) { A.closed = true; this.jawTarget = 0; engine.shake(0.5); g.sfx('crab_snap', { pitch: 0.4 }); this.vx *= 0.2; this.vy *= 0.2; particles.burst('star', this.x + Math.cos(ang) * this.r, this.y + Math.sin(ang) * this.r, 6, { speed: [3, 6], life: 0.4, size: 0.6, add: true }); }
-        if (A.go && !A.closed && !A.hit && !P.dead && this.dist(P) < this.r + P.r + 0.4) { A.hit = true; P.takeHit({ dmg: this.dmg * 1.6, kx: Math.cos(ang), ky: Math.sin(ang), knock: 24, from: [this.x, this.y] }, this); }
+        if (A.go && !A.closed && !A.hit && !P.dead && this.dist(P) < this.r + P.r + 0.4) { A.hit = true; P.takeHit({ dmg: this.dmg * 1.6, masks: 2, heavy: true, kx: Math.cos(ang), ky: Math.sin(ang), knock: 24, from: [this.x, this.y] }, this); }
         if (A.closed && !A.tired) { A.tired = true; A.tt = A.t; this.coreT = 2.4 / Math.sqrt(k); this.jawTarget = 0.9; this.face.set('dizzy'); g.floatText(this.x, this.y + this.r + 0.8, 'CORE EXPOSED!', '#ffb050', { big: true }); g.sfx('stun'); }
         if (A.tired && A.t - A.tt > this.coreT + 0.2) { this.jawTarget = 0; return true; }
       } };
@@ -223,7 +223,7 @@ export class Boss extends Entity {
         ring.material.uniforms.uFill.value = clamp(A.t / A.wind); ring.position.set(this.x, this.y, 0.15);
         if (A.t < A.wind) { this.bob = ease.out(clamp(A.t / A.wind)) * 1.4; this.hitSq = -0.15; }
         else if (!A.slam) { A.slam = true; this.bob = 0; this.clearWarns(); this.hitSq = 0.6; engine.shake(1); engine.freeze(0.1); g.sfx('boss_slam'); shockwave(sc, this.x, this.y, this.r, this.r + 8, 0.6, 0xffc080); shockwave(sc, this.x, this.y, this.r * 0.8, this.r + 6, 0.5, 0xffffff, 0.4); g.blastRBC(this.x, this.y, 12, 120); A.r = this.r; particles.burst('smoke', this.x, this.y - this.r, 20, { speed: [4, 12], life: 1, size: 1.2, size1: 2.4, color: 0xa09060, alpha: 0.6 }); }
-        if (A.slam) { A.r += dt * 16; const d = this.dist(P); if (!A.hit && !P.dead && Math.abs(d - A.r) < 0.8 + P.r && A.r < this.r + 8) { A.hit = true; P.takeHit({ dmg: this.dmg, kx: P.x - this.x, ky: P.y - this.y, knock: 18, from: [this.x, this.y] }, this); } return A.r > this.r + 9; }
+        if (A.slam) { A.r += dt * 16; const d = this.dist(P); if (!A.hit && !P.dead && Math.abs(d - A.r) < 0.8 + P.r && A.r < this.r + 8) { A.hit = true; P.takeHit({ dmg: this.dmg, masks: this.phase === 2 ? 2 : 1, heavy: this.phase === 2, kx: P.x - this.x, ky: P.y - this.y, knock: 18, from: [this.x, this.y] }, this); } return A.r > this.r + 9; }
       } };
     }
   }
@@ -247,7 +247,7 @@ export class Boss extends Entity {
       if (this.act) { this.act.t += dt; if (this.act.update(dt, this.act)) { this.act = null; this.atkCd = rand(1.1, 1.9) / this.speedK; } }
       else { this.atkCd -= dt; const hx = this.home[0] + Math.sin(this.t * 0.4) * (this.phase === 2 ? 3 : 1.2), hy = clamp(this.home[1] + (P.y - this.home[1]) * 0.45, this.r + 1, g.room.H - this.r - 1); this.vx += (hx - this.x) * dt * 1.5; this.vy += (hy - this.y) * dt * 1.5; if (this.atkCd <= 0) this.start(this.pickAttack()); }
       // contact damage
-      const d = this.dist(P); if (d < this.r + P.r * 0.8) P.takeHit({ dmg: this.dmg * 0.6, kx: P.x - this.x, ky: P.y - this.y, knock: 16, from: [this.x, this.y] }, this);
+      const d = this.dist(P); if (d < this.r + P.r * 0.8) P.takeHit({ dmg: this.dmg * 0.6, masks: 1, kx: P.x - this.x, ky: P.y - this.y, knock: 16, from: [this.x, this.y] }, this);
     } else if (!this.weakened && !this.grabbed && !this.transitioning) { this.vx += (this.home[0] - this.x) * dt * 1.2; this.vy += (this.home[1] - this.y) * dt * 1.2; }
     if (this.act && (g.cutscene || !this.active)) this.cancelAct();
     if (!this.grabbed) this.physics(dt);

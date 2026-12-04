@@ -7,7 +7,7 @@ import { shockwave } from '../gfx/fx.js';
 import { cellMaterial, fleshMaterial } from '../gfx/materials.js';
 import { CellNPC } from '../entities/npc.js';
 import { Boss } from '../entities/boss.js';
-import { S, save, trophy, bus, autoEquip } from './state.js';
+import { S, save, trophy, bus, autoEquip, grantSkill, hasSkill } from './state.js';
 import { awardWeapon } from './story.js';
 import { MUTATIONS } from './data.js';
 import { rand, TAU, ease, clamp, pick } from '../core/math.js';
@@ -26,7 +26,7 @@ const say = (sp, t, o) => G.say(sp, t, o), wait = (s) => G.wait(s), choose = (sp
 function phagoo() { const P = G.player; return { get x() { return P.x; }, get y() { return P.y; }, headH: P.R * 1.7, model: P.model, voice: 'phagoo', name: 'PHAGOO' }; }
 // per-room-instance hazard state (reset automatically when a room is (re)loaded)
 const rs = (g, init) => (g.rs?.inst === g.room ? g.rs : (g.rs = { inst: g.room, ...init() }));
-function burn(g, dmg) { const P = g.player; if (!P || P.dead || dmg <= 0) return; P.hp -= dmg; P.lastHitT = 0; P.model.flash = Math.max(P.model.flash || 0, 0.5); if (P.hp <= 0) { P.hp = 0; P.die(); } }
+function burn(g, dmg) { const P = g.player; if (!P || P.dead || dmg <= 0) return; if (P.chipDamage) P.chipDamage(dmg, false); else P.hp -= dmg; P.lastHitT = 0; P.model.flash = Math.max(P.model.flash || 0, 0.5); if (!P.dead && P.hp <= 0) P.die(); } // hazards crack masks (chip), never a hidden instant kill
 let _grad = null; // soft horizontal glow strip used by pulses / squeeze bands
 function gradTex() { if (_grad) return _grad; const c = document.createElement('canvas'); c.width = 64; c.height = 4; const x = c.getContext('2d'), gr = x.createLinearGradient(0, 0, 64, 0); gr.addColorStop(0, 'rgba(255,255,255,0)'); gr.addColorStop(0.5, 'rgba(255,255,255,1)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); x.fillStyle = gr; x.fillRect(0, 0, 64, 4); return (_grad = new THREE.CanvasTexture(c)); }
 const glowMat = (color, opacity = 1, map = gradTex()) => new THREE.MeshBasicMaterial({ color, map, transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
@@ -45,7 +45,7 @@ function warden(g, x, y) {
   const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.66, 0.66, 0.05, 8, 1, false, -Math.PI / 2, Math.PI), navy); brim.position.set(0, 0.02, 0.06); cap.add(brim);
   const badge = new THREE.Mesh(new THREE.OctahedronGeometry(0.1, 0), gold); badge.position.set(0, 0.2, 0.56); badge.scale.z = 0.4; cap.add(badge);
   cap.position.set(0, 0.84, 0.04); cap.rotation.x = -0.14; W.model.bodyScale.add(cap); W.model.face.set('neutral');
-  W.onTalk = () => g.bark(W, S.flags.boss2 ? 'Clear airways, kid. The Heart\'s next. I\'ll hold the throat.' : pick(['RIGHT: windpipe, lungs. Watch the COUGHS!', 'DOWN: gullet, stomach. Mind the ACID tide!', 'Both roads meet at the Vagus Nerve. Past it... the wheezing thing.', 'Spin off those phages before they suck you dry!']), { expr: 'determined', life: 2.6 });
+  W.onTalk = () => g.bark(W, S.flags.boss2 ? 'Clear airways, kid. Follow the tar RIGHT from the throne, into the lymph. I\'ll hold the throat.' : pick(['RIGHT: windpipe, lungs. Watch the COUGHS!', 'DOWN: gullet, stomach. Mind the ACID tide!', 'Both roads meet at the Vagus Nerve. Past it... the wheezing thing.', 'Spin off those phages before they suck you dry!']), { expr: 'determined', life: 2.6 });
   W.talkable = true; return W;
 }
 function scanBeam(g, W, P) {
@@ -278,10 +278,11 @@ async function smogDefeated(g, room) {
   const W = g.add(warden(g, 2, 8)); W.talkable = false; await W.moveTo(P.x - 3, P.y, 9);
   await say(W, 'Would you look at that. Clear skies! Er... clear bronchi. You did it, rookie!', { expr: 'joy' });
   await say(phagoo(), 'It said the Shadow King went down to "the drum that never stops"...', { expr: 'determined' });
-  await say(W, 'The drum... that\'s the HEART. The Vagus Nerve runs right down to it.', { expr: 'shock' });
-  await say(W, 'Get some rest first. And kid? Your folks would be proud.', { expr: 'happy' });
+  await say(W, 'The drum... that\'s the HEART. But a tumour never takes the straight road: it seeds the lymph first, then bone, then liver.', { expr: 'shock' });
+  await say(W, 'See that tar trickling out the RIGHT side? Bronchial lymphatics. It drains to the hilar lymph node. Follow the tar, kid.', { expr: 'determined' });
+  await say(W, 'And you swam through that smog so fast... you\'ve got a DASH in you now. Those lymph valves only part for a heartbeat.', { expr: 'happy' });
   await say(phagoo(), 'Hang on, Mama. Papa. I\'m coming!', { expr: 'determined', big: true });
   save(); await cut(false); W.talkable = true; g.music('victory');
-  g.hud?.chapterCard('CHAPTER II CLEARED', 'The airways breathe again');
-  setTimeout(() => { if (g.room === room) g.hud?.chapterCard('TO BE CONTINUED', 'The Liver · The Kidneys · The Intestines · The Heart'); }, 6500);
+  if (!hasSkill('dash')) { grantSkill('dash'); save(); }
+  setTimeout(() => { if (g.room === room) { g.hud?.chapterCard('CHAPTER II CLEARED', 'The airways breathe again'); g.hud?.objective('Follow the tar trail RIGHT, into the lymphatics', 12); } }, 5200);
 }

@@ -14,9 +14,17 @@
 @font-face { font-family: 'Superwide'; src: url('./fonts/Superwide.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'RuneMono'; src: url('./fonts/RuneMono.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'PixelSans'; src: url('./fonts/PixelSans.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'Alagard'; src: url('./fonts/Alagard.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'QuestSquare'; src: url('./fonts/QuestSquare.ttf') format('truetype'); font-display: block; }
 
 :root {
+  /* Alagard (Hewett Tsoi): the face for every HUD / menu / dialogue word. A pixel face on a 16px grid: crisp at 16 / 32 / 48 / 64px,
+     always drawn with an 8-way ink outline (--text-ink 1px, --text-ink-2 2px). Canvas type in src/ui/cell reads --font-type etc. */
+  --font-new: 'Alagard', monospace; --font-type: var(--font-new); --font-typeset: var(--font-new); --font-crt: var(--font-new);
+  --font-nixie: var(--font-new); --font-sign: var(--font-new);
+  --t-ink: #14181b;
+  --text-ink: 1px 0 0 var(--t-ink), -1px 0 0 var(--t-ink), 0 1px 0 var(--t-ink), 0 -1px 0 var(--t-ink), 1px 1px 0 var(--t-ink), -1px 1px 0 var(--t-ink), 1px -1px 0 var(--t-ink), -1px -1px 0 var(--t-ink);
+  --text-ink-2: 2px 0 0 var(--t-ink), -2px 0 0 var(--t-ink), 0 2px 0 var(--t-ink), 0 -2px 0 var(--t-ink), 2px 2px 0 var(--t-ink), -2px 2px 0 var(--t-ink), 2px -2px 0 var(--t-ink), -2px -2px 0 var(--t-ink);
   /* type */
   --f-display: 'NarrowPixel', 'RuneMono', monospace;  /* condensed headings, counters, logo (cap 9 px) */
   --f-head: 'Superwide', 'RuneMono', monospace;        /* wide titles — small sizes only (cap 7 px) */

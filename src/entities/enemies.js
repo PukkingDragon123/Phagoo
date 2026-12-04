@@ -11,7 +11,10 @@ import { clamp, damp, rand, TAU, angDiff, pick } from '../core/math.js';
 import { shockwave } from '../gfx/fx.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cachedGear, enemyHat, eyepatch, ammoBelt, medals, warFlag, animateGear } from '../gfx/gear.js';
-import { GERMS } from './germs.js';
+import { GERMS, onScreen } from './germs.js';
+// telegraph helper for the classic germs: freeze, flash, '!' pop; returns the time the attack fires
+function warn(e, dur, o = {}) { e.vx *= 0.3; e.vy *= 0.3; e.game.sfx(o.sfx || 'enemy_alert', { pitch: o.pitch ?? 1, vol: 0.55 }); particles.spawn('exclaim', { x: e.x, y: e.y + e.r + 0.5, life: Math.min(0.6, dur), size: 0.6 }); e.face?.set(o.face || 'angry', dur + 0.3); return e.t + dur; }
+const tele = (e, end, dur) => { const u = clamp(1 - (end - e.t) / dur); for (const u2 of e.us) u2.uFlash.value = Math.max(u2.uFlash.value, (0.2 + 0.35 * u) * (0.5 + 0.5 * Math.sin(e.t * 40))); e.hitSq = -0.06 - u * 0.16; };
 
 const TINT = { glow: 0xfff2a0, rotten: 0x3a2a30 };
 function prep(o, opts = {}) {
@@ -164,9 +167,13 @@ export class Enemy extends Entity {
     const wander = () => { const a = this.t * 0.6 + this.id; steer(Math.cos(a) * 0.6 + (this.home[0] - this.x) * 0.08, Math.sin(a * 1.3) * 0.6 + (this.home[1] - this.y) * 0.08, sp * 0.4, 1.5); };
     if (GERMS[T]) return GERMS[T].think(this, dt, { dx, dy, d, sees, nx, ny, sp, steer, wander });
     if (T === 'dummy') { wander(); return; }
-    if (T === 'staph') { if (this.aggro) { steer(nx + Math.sin(this.t * 3) * 0.3, ny + Math.cos(this.t * 2.6) * 0.3, sp); this.face.set('angry'); } else wander(); return; }
+    if (T === 'staph') {
+      if (this.state === 'lwind') { tele(this, this.lEnd, 0.45); this.vx *= 0.85; this.vy *= 0.85; if (this.t > this.lEnd) { this.state = 'idle'; this.push(this.ldir[0] * 11, this.ldir[1] * 11); this.game.sfx('punch_whoosh', { pitch: 1.2, vol: 0.5 }); } return; }
+      if (this.aggro) { steer(nx + Math.sin(this.t * 3) * 0.3, ny + Math.cos(this.t * 2.6) * 0.3, sp); this.face.set('angry'); if (d < 3.2 && this.atkCd <= 0 && onScreen(this.x, this.y)) { this.atkCd = 2.2; this.ldir = [nx, ny]; this.state = 'lwind'; this.lEnd = warn(this, 0.45, { pitch: 1.4 }); } } else wander(); return;
+    }
     if (T === 'strep') {
-      if (this.aggro) { const a = Math.atan2(dy, dx) + Math.sin(this.t * 5) * 0.9; steer(Math.cos(a), Math.sin(a), sp * (d < 3 ? 1.6 : 1)); if (d < 2.6 && this.atkCd <= 0) { this.atkCd = 1.8; this.push(nx * 14, ny * 14); this.game.sfx('punch_whoosh', { pitch: 0.7 }); } }
+      if (this.state === 'swind') { tele(this, this.sEnd, 0.4); this.vx *= 0.85; this.vy *= 0.85; if (this.t > this.sEnd) { this.state = 'idle'; this.push(this.sdir[0] * 14, this.sdir[1] * 14); this.game.sfx('punch_whoosh', { pitch: 0.7 }); } return; }
+      if (this.aggro) { const a = Math.atan2(dy, dx) + Math.sin(this.t * 5) * 0.9; steer(Math.cos(a), Math.sin(a), sp * (d < 3 ? 1.3 : 1)); if (d < 3 && this.atkCd <= 0 && onScreen(this.x, this.y)) { this.atkCd = 2; this.sdir = [nx, ny]; this.state = 'swind'; this.sEnd = warn(this, 0.4, { pitch: 1.2 }); } }
       else wander(); return;
     }
     if (T === 'ecoli') {
@@ -174,13 +181,14 @@ export class Enemy extends Entity {
       if (this.aggro) {
         if (this.state === 'dash') { if (this.t > this.dashEnd) { this.state = 'flee'; this.fleeEnd = this.t + 0.9; } }
         else if (this.state === 'flee') { steer(-nx, -ny, sp * 0.8); if (this.t > this.fleeEnd) this.state = 'circle'; }
-        else { const a = Math.atan2(dy, dx) + 1.2; steer(Math.cos(a) * 0.6 + nx * (d > 5 ? 1 : -0.3), Math.sin(a) * 0.6 + ny * (d > 5 ? 1 : -0.3), sp * 0.7); if (this.atkCd <= 0 && d < 7) { this.state = 'windup'; this.windEnd = this.t + 0.35; this.atkCd = 2.2; this.game.sfx('enemy_alert', { pitch: 1.4 }); particles.spawn('exclaim', { x: this.x, y: this.y + this.r + 0.5, life: 0.4, size: 0.6 }); } }
-        if (this.state === 'windup') { this.vx *= 0.85; this.vy *= 0.85; if (this.t > this.windEnd) { this.state = 'dash'; this.dashEnd = this.t + 0.4; this.vx = nx * sp * 3; this.vy = ny * sp * 3; this.game.sfx('dash', { pitch: 1.3 }); } }
+        else { const a = Math.atan2(dy, dx) + 1.2; steer(Math.cos(a) * 0.6 + nx * (d > 5 ? 1 : -0.3), Math.sin(a) * 0.6 + ny * (d > 5 ? 1 : -0.3), sp * 0.7); if (this.atkCd <= 0 && d < 7 && onScreen(this.x, this.y)) { this.state = 'windup'; this.windEnd = this.t + 0.45; this.atkCd = 2.2; this.game.sfx('enemy_alert', { pitch: 1.4 }); particles.spawn('exclaim', { x: this.x, y: this.y + this.r + 0.5, life: 0.4, size: 0.6 }); } }
+        if (this.state === 'windup') { tele(this, this.windEnd, 0.45); this.vx *= 0.85; this.vy *= 0.85; if (this.t > this.windEnd) { this.state = 'dash'; this.dashEnd = this.t + 0.4; this.vx = nx * sp * 3; this.vy = ny * sp * 3; this.game.sfx('dash', { pitch: 1.3 }); } }
       } else wander(); return;
     }
     if (T === 'toxin') {
       if (this.aggro) { const want = 5; steer(nx * (d > want ? 1 : -0.6), ny * (d > want ? 1 : -0.6) + Math.sin(this.t) * 0.3, sp);
-        if (this.atkCd <= 0) { this.atkCd = 2.2 + rand(0, 1); this.game.spawnProjectile(this, this.x + nx * this.r, this.y + ny * this.r, nx * 7, ny * 7, { dmg: this.dmg, poison: 2.5, kind: 'toxin', r: 0.3 }); this.game.sfx('poison_spit', { pitch: 0.8 }); this.hitSq = 0.3; }
+        if (this.state === 'twind') { tele(this, this.tEnd, 0.5); if (this.t > this.tEnd) { this.state = 'idle'; this.game.spawnProjectile(this, this.x + nx * this.r, this.y + ny * this.r, nx * 7, ny * 7, { dmg: this.dmg, poison: 2.5, kind: 'toxin', r: 0.3 }); this.game.sfx('poison_spit', { pitch: 0.8 }); this.hitSq = 0.3; } }
+        else if (this.atkCd <= 0 && onScreen(this.x, this.y)) { this.atkCd = 2.4 + rand(0, 1); this.state = 'twind'; this.tEnd = warn(this, 0.5, { sfx: 'bubble', pitch: 0.7 }); }
       } else wander();
       if (Math.random() < dt * 1.2) this.game.toxinCloud?.(this.x, this.y, this);
       return;
@@ -189,8 +197,8 @@ export class Enemy extends Entity {
       if (this.state === 'idle' || this.state === 'cling') {
         // cling to nearest wall
         const F = this.game.room.field, g = [0, 0]; F.grad(this.x, this.y, g); steer(g[0], g[1], 2.5, 2); this.state = 'cling';
-        if (this.aggro && this.atkCd <= 0 && d < 9) { this.state = 'aim'; this.aimEnd = this.t + 0.6; this.game.sfx('enemy_alert'); particles.spawn('exclaim', { x: this.x, y: this.y + 0.9, life: 0.5, size: 0.6 }); }
-      } else if (this.state === 'aim') { this.vx *= 0.8; this.vy *= 0.8; this.dir = Math.atan2(dy, dx); if (this.t > this.aimEnd) { this.state = 'lunge'; this.lungeEnd = this.t + 0.55; this.vx = Math.cos(this.dir) * sp * 3.2; this.vy = Math.sin(this.dir) * sp * 3.2; this.game.sfx('dash'); } }
+        if (this.aggro && this.atkCd <= 0 && d < 9 && onScreen(this.x, this.y)) { this.state = 'aim'; this.aimEnd = this.t + 0.65; this.game.sfx('enemy_alert'); particles.spawn('exclaim', { x: this.x, y: this.y + 0.9, life: 0.5, size: 0.6 }); }
+      } else if (this.state === 'aim') { tele(this, this.aimEnd, 0.65); this.vx *= 0.8; this.vy *= 0.8; if (this.aimEnd - this.t > 0.2) this.dir = Math.atan2(dy, dx); if (this.t > this.aimEnd) { this.state = 'lunge'; this.lungeEnd = this.t + 0.55; this.vx = Math.cos(this.dir) * sp * 3.2; this.vy = Math.sin(this.dir) * sp * 3.2; this.game.sfx('dash'); } }
       else if (this.state === 'lunge') { if (this.t > this.lungeEnd) { this.state = 'cling'; this.atkCd = 2; } }
       return;
     }
@@ -199,8 +207,9 @@ export class Enemy extends Entity {
         this.facing = Math.sign(dx) || this.facing;
         if (this.state === 'snap') { this.vx *= 0.9; if (this.t > this.snapEnd) { this.state = 'chase'; } return; }
         steer(nx, ny * 0.8, sp * (d > 3 ? 1 : 0.4));
-        if (d < 2.6 && this.atkCd <= 0) { this.state = 'snapwind'; this.snapAt = this.t + 0.4; this.atkCd = 1.8; this.game.sfx('crab_snap', { pitch: 0.7 }); particles.spawn('exclaim', { x: this.x, y: this.y + this.r + 0.4, life: 0.4, size: 0.6 }); }
-        if (this.state === 'snapwind' && this.t > this.snapAt) { this.state = 'snap'; this.snapEnd = this.t + 0.35; this.push(nx * 12, ny * 12); this.game.sfx('crab_snap'); const P = this.game.player; if (P && this.dist(P) < this.r + P.r + 1.3) P.takeHit({ dmg: this.dmg * 1.3, kx: nx, ky: ny, knock: 14, from: [this.x, this.y] }, this); }
+        if (d < 2.6 && this.atkCd <= 0) { this.state = 'snapwind'; this.snapAt = this.t + 0.5; this.atkCd = 1.8; this.game.sfx('crab_snap', { pitch: 0.7 }); particles.spawn('exclaim', { x: this.x, y: this.y + this.r + 0.4, life: 0.4, size: 0.6 }); }
+        if (this.state === 'snapwind') tele(this, this.snapAt, 0.5);
+        if (this.state === 'snapwind' && this.t > this.snapAt) { this.state = 'snap'; this.snapEnd = this.t + 0.35; this.push(nx * 12, ny * 12); this.game.sfx('crab_snap'); const P = this.game.player; if (P && this.dist(P) < this.r + P.r + 1.3) P.takeHit({ dmg: this.dmg * 1.3, masks: 2, heavy: true, kx: nx, ky: ny, knock: 14, from: [this.x, this.y] }, this); }
       } else wander(); return;
     }
     if (T === 'spore') {
@@ -213,7 +222,8 @@ export class Enemy extends Entity {
       if (this.latch) return;
       if (this.aggro) {
         if (this.state === 'hop') { if (this.t > this.hopEnd) this.state = 'idle'; }
-        else { steer(nx * 0.4, ny * 0.4 + 0.15, sp * 0.5, 2); if (this.atkCd <= 0 && d < 7.5) { this.state = 'hop'; this.hopEnd = this.t + 0.5; this.atkCd = 1.3 + rand(0, 0.6); this.vx = nx * sp * 3.4; this.vy = ny * sp * 3.4; this.hitSq = 0.3; this.game.sfx('dash', { pitch: 1.8, vol: 0.5 }); } }
+        else if (this.state === 'crouch') { tele(this, this.cEnd, 0.35); this.vx *= 0.8; this.vy *= 0.8; if (this.t > this.cEnd) { this.state = 'hop'; this.hopEnd = this.t + 0.5; this.vx = this.hdir[0] * sp * 3.4; this.vy = this.hdir[1] * sp * 3.4; this.hitSq = 0.3; this.game.sfx('dash', { pitch: 1.8, vol: 0.5 }); } }
+        else { steer(nx * 0.4, ny * 0.4 + 0.15, sp * 0.5, 2); if (this.atkCd <= 0 && d < 7.5 && onScreen(this.x, this.y)) { this.state = 'crouch'; this.hdir = [nx, ny]; this.atkCd = 1.5 + rand(0, 0.6); this.cEnd = warn(this, 0.35, { pitch: 1.8 }); } }
       } else wander();
       return;
     }
@@ -221,16 +231,17 @@ export class Enemy extends Entity {
       const acid = this.game.acidY != null && this.y < this.game.acidY, spd = sp * (acid ? 1.45 : 1);
       if (this.aggro) {
         if (this.state === 'screw') { if (this.t > this.screwEnd) { this.state = 'circle'; this.atkCd = 1.8 + rand(0, 0.8); } }
-        else if (this.state === 'wind') { this.vx *= 0.85; this.vy *= 0.85; if (this.t > this.windEnd) { this.state = 'screw'; this.screwEnd = this.t + 0.5; this.vx = nx * spd * 3; this.vy = ny * spd * 3; this.game.sfx('dash', { pitch: 0.9 }); } }
+        else if (this.state === 'wind') { tele(this, this.windEnd, 0.45); this.vx *= 0.85; this.vy *= 0.85; if (this.t > this.windEnd) { this.state = 'screw'; this.screwEnd = this.t + 0.5; this.vx = nx * spd * 3; this.vy = ny * spd * 3; this.game.sfx('dash', { pitch: 0.9 }); } }
         else { const a = Math.atan2(dy, dx) + 1.4; steer(Math.cos(a) * 0.7 + nx * (d > 4.5 ? 0.8 : -0.4), Math.sin(a) * 0.7 + ny * (d > 4.5 ? 0.8 : -0.4), spd * 0.8);
-          if (this.atkCd <= 0) { if (Math.random() < 0.5 && d < 8) { this.state = 'wind'; this.windEnd = this.t + 0.45; this.game.sfx('enemy_alert', { pitch: 1.1 }); particles.spawn('exclaim', { x: this.x, y: this.y + this.r + 0.5, life: 0.45, size: 0.6 }); } else { this.atkCd = 1.7 + rand(0, 0.6); this.game.spawnProjectile(this, this.x + nx * this.r, this.y + ny * this.r, nx * 8, ny * 8, { dmg: this.dmg * 0.7, poison: 1.2, kind: 'acid', r: 0.28 }); this.game.sfx('poison_spit', { pitch: 1.2 }); this.hitSq = 0.3; } } }
+          if (this.state === 'pwind') { tele(this, this.pEnd, 0.4); if (this.t > this.pEnd) { this.state = 'circle'; this.game.spawnProjectile(this, this.x + nx * this.r, this.y + ny * this.r, nx * 8, ny * 8, { dmg: this.dmg * 0.7, poison: 1.2, kind: 'acid', r: 0.28 }); this.game.sfx('poison_spit', { pitch: 1.2 }); this.hitSq = 0.3; } }
+          else if (this.atkCd <= 0 && onScreen(this.x, this.y)) { if (Math.random() < 0.5 && d < 8) { this.state = 'wind'; this.windEnd = this.t + 0.45; this.game.sfx('enemy_alert', { pitch: 1.1 }); particles.spawn('exclaim', { x: this.x, y: this.y + this.r + 0.5, life: 0.45, size: 0.6 }); } else { this.atkCd = 1.9 + rand(0, 0.6); this.state = 'pwind'; this.pEnd = warn(this, 0.4, { sfx: 'bubble', pitch: 1.2 }); } } }
       } else wander();
       return;
     }
     if (T === 'mite') {
       this.facing = Math.sign(dx) || this.facing;
       if (this.state === 'charge') { if (this.t > this.chEnd) { this.state = 'chase'; this.atkCd = 1.3; } return; }
-      if (this.state === 'cwind') { this.vx *= 0.85; this.vy *= 0.85; this.hitSq = -0.15; if (this.t > this.cwEnd) { this.state = 'charge'; this.chEnd = this.t + 0.55; this.vx = this.cdir[0] * sp * 4.4; this.vy = this.cdir[1] * sp * 4.4; this.game.sfx('dash', { pitch: 0.55 }); engine.shake(0.2); } return; }
+      if (this.state === 'cwind') { tele(this, this.cwEnd, 0.65); this.vx *= 0.85; this.vy *= 0.85; if (this.t > this.cwEnd) { this.state = 'charge'; this.chEnd = this.t + 0.55; this.vx = this.cdir[0] * sp * 4.4; this.vy = this.cdir[1] * sp * 4.4; this.game.sfx('dash', { pitch: 0.55 }); engine.shake(0.2); } return; }
       if (this.state === 'swind') { this.vx *= 0.8; this.vy *= 0.8; this.hitSq = -0.3; if (this.t > this.swEnd) this.stomp(); return; }
       if (!this.aggro) { wander(); return; }
       steer(nx, ny, sp * (d > 4 ? 1 : 0.5), 2.5);
@@ -243,8 +254,10 @@ export class Enemy extends Entity {
     }
     if (T === 'biofilm') {
       this.vx = this.vy = 0;
-      if (this.aggro && this.atkCd <= 0) {
-        this.atkCd = 2.6; this.hitSq = 0.5;
+      if (this.state === 'bwind') { tele(this, this.bEnd, 0.6); this.hitSq = 0.1 + clamp(1 - (this.bEnd - this.t) / 0.6) * 0.4; if (this.t < this.bEnd) return; this.state = 'idle'; }
+      else if (this.aggro && this.atkCd <= 0 && onScreen(this.x, this.y)) { this.state = 'bwind'; this.bEnd = warn(this, 0.6, { sfx: 'bubble', pitch: 0.6 }); return; }
+      if (this.state === 'idle' && this.bEnd && this.t >= this.bEnd && this.t - this.bEnd < 0.1) {
+        this.atkCd = 2.8; this.hitSq = 0.5; this.bEnd = 0;
         if (this.spawned.filter((e) => e.alive).length < 3 && Math.random() < 0.5) { const e = this.game.spawnEnemy('staph', this.x + rand(-1, 1), this.y + this.r, { scale: 0.7, hpMul: 0.5 }); this.spawned.push(e); this.game.sfx('splash'); }
         else { for (let i = -1; i <= 1; i++) { const a = Math.atan2(dy, dx) + i * 0.25; this.game.spawnProjectile(this, this.x, this.y + this.r * 0.5, Math.cos(a) * 6, Math.sin(a) * 6, { dmg: this.dmg, kind: 'slime', r: 0.28, slow: 1 }); } this.game.sfx('boss_spit', { pitch: 1.5, vol: 0.5 }); }
       }
@@ -341,7 +354,7 @@ export class Enemy extends Entity {
   ride(dt) {
     const P = this.game.player; if (!P || P.dead) return this.unlatch();
     const k = P.R + this.r * 0.55; this.x = P.x + this.latch[0] * k; this.y = P.y + this.latch[1] * k; this.vx = P.vx; this.vy = P.vy; P.slowT = Math.max(P.slowT || 0, 0.25);
-    this.drainT -= dt; if (this.drainT <= 0 && !this.game.cutscene) { this.drainT = 0.6; P.hp = Math.max(1, P.hp - this.dmg * 0.5); P.lastHitT = 0; P.model.flash = 0.5; particles.burst('splat', this.x, this.y, 3, { speed: [1, 3], life: 0.4, size: 0.3, color: 0xe0c8ff }); this.game.sfx('engulf_mash', { pitch: 1.7, vol: 0.4 }); }
+    this.drainT -= dt; if (this.drainT <= 0 && !this.game.cutscene) { this.drainT = 0.6; if (P.chipDamage) P.chipDamage(this.dmg * 0.5, true); else P.hp = Math.max(1, P.hp - this.dmg * 0.5); P.lastHitT = 0; P.model.flash = 0.5; particles.burst('splat', this.x, this.y, 3, { speed: [1, 3], life: 0.4, size: 0.3, color: 0xe0c8ff }); this.game.sfx('engulf_mash', { pitch: 1.7, vol: 0.4 }); }
     this.latchT -= dt; if (this.latchT <= 0 || (P.spinning && P.spinC > 0.35) || P.dashT > 0) this.unlatch(true);
   }
   unlatch(knock) {
