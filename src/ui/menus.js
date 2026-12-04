@@ -74,7 +74,7 @@ export class UI {
   }
   applySettings() {
     try { audio.setVolumes({ master: settings.master, music: settings.music, sfx: settings.sfx }); } catch {}
-    engine.setQuality?.(settings.quality === 'high'); if (engine.passMotion) engine.passMotion.enabled = settings.motionBlur && settings.quality === 'high';
+    engine.setQuality?.(settings.quality); if (engine.passMotion) engine.passMotion.enabled = false; // pixel art: no motion smear
     engine.shakeMul = settings.shake;
   }
   setPixel(v) { settings.pixel = v; try { engine.setPixelMode?.(v); } catch (e) { console.warn('pixel mode', e); } saveSettings(); }
@@ -164,7 +164,6 @@ export class UI {
     c2.appendChild(h('h3', '', 'VIDEO'));
     c2.append(...seg('Pixel size', PIXEL.map(([v, t]) => [v, t]), () => settings.pixel || 'crisp', (v) => this.setPixel(v), (v) => (PIXEL.find((p) => p[0] === v) || PIXEL[0])[2]));
     c2.append(...seg('Quality', [['high', 'HIGH'], ['low', 'LOW']], () => settings.quality, (v) => (settings.quality = v)));
-    c2.append(...seg('Motion blur', [['true', 'ON'], ['false', 'OFF']], () => String(!!settings.motionBlur), (v) => (settings.motionBlur = v === 'true')));
     // --- field manual
     page('controls', 'FIELD MANUAL').innerHTML = manualHTML();
     // --- save data
