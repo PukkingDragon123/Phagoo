@@ -321,7 +321,7 @@ export class TreeWorld {
     for (let i = 0; i < gn; i++) { let p; for (let j = 0; j < 20; j++) { p = V3((Math.random() - 0.5) * 40, (Math.random() - 0.5) * 34 - 8, -18 + Math.random() * 14); if (p.length() < RIN - 2) break; } this.gran.push({ p, s: 0.15 + Math.random() * 0.35, ph: Math.random() * TAU }); }
     this.root.add(gm); this.granMesh = gm;
     // sparks for installs
-    this.sparkMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ff9b3a', toneMapped: false }), 96); this.sparkMesh.frustumCulled = false; this.sparkMesh.count = 0; this.root.add(this.sparkMesh); this.sparks = [];
+    this.sparkMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ffb347', toneMapped: false }), 96); this.sparkMesh.frustumCulled = false; this.sparkMesh.count = 0; this.root.add(this.sparkMesh); this.sparks = [];
   }
   // one socket (cloned template: shared geometry, own lamp)
   buildSocket(sl) {
@@ -407,7 +407,7 @@ export class TreeWorld {
     this.gran.forEach((g, i) => { const p = V3(g.p.x + Math.sin(t * 0.3 + g.ph) * 0.4, g.p.y + Math.sin(t * 0.4 + g.ph * 2) * 0.5, g.p.z); q.setFromEuler(e.set(t * 0.2 + g.ph, g.ph, 0)); m.compose(p, q, sc.setScalar(g.s)); this.granMesh.setMatrixAt(i, m); });
     this.granMesh.instanceMatrix.needsUpdate = true;
     // sparks
-    let n = 0; for (const s of this.sparks) { s.life -= dt; if (s.life <= 0) continue; s.v.y -= 9 * dt; s.p.addScaledVector(s.v, dt); const z = s.size * Math.min(1, s.life * 4), sp = s.v.length(); q.setFromUnitVectors(_z, _v.copy(s.v).divideScalar(sp || 1)); m.compose(s.p, q, sc.set(z * 0.6, z * 0.6, z * (1 + sp * 0.5))); this.sparkMesh.setMatrixAt(n++, m); if (n >= 96) break; }
+    let n = 0; for (const s of this.sparks) { s.life -= dt; if (s.life <= 0) continue; s.v.y -= 9 * dt; s.p.addScaledVector(s.v, dt); const z = s.size * Math.min(1, s.life * 4), sp = s.v.length(); q.setFromUnitVectors(_z, _v.copy(s.v).divideScalar(sp || 1)); m.compose(s.p, q, sc.set(z * 0.35, z * 0.35, z * (1 + sp * 0.32))); this.sparkMesh.setMatrixAt(n++, m); if (n >= 96) break; }
     this.sparks = this.sparks.filter((s) => s.life > 0); this.sparkMesh.count = n; this.sparkMesh.instanceMatrix.needsUpdate = true;
   }
   tickSlot(sl, dt, t) {

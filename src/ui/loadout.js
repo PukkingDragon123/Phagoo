@@ -61,7 +61,7 @@ export class LoadoutScreen {
       ch2: (on = true) => { S.flags.ch2 = !!on; if (!on) delete S.flags.rigHatch; bus.emit('stats'); this.world?.sync(true); return 'ok'; },
       muts: () => { for (const id of Object.keys(MUTATIONS)) S.mutations[id] = { lv: 1 + (id.length % 3), xp: 0 }; bus.emit('mutation'); return 'ok'; },
       nodes: (ids) => { for (const id of ids) S.nodes[id] = true; bus.emit('node'); bus.emit('stats'); this.world?.sync(true); return 'ok'; },
-      state: () => ({ phase: this.phase, level: this.level, pk: this.pk, id: this.id, sel: this.sel, hover: this.hover, fly: !!this.fly, openMs: this.openMs, built: this.world?.done, base: this.world?.base, demo: this.demo?.verb, draws: engine.renderer.info.render.calls, tris: engine.renderer.info.render.triangles }),
+      state: () => ({ phase: this.phase, level: this.level, pk: this.pk, id: this.id, sel: this.sel, hover: this.hover, fly: !!this.fly, openMs: this.openMs, built: this.world?.done, base: this.world?.base, demo: this.demo?.verb, draws: this.frameStat?.draws, tris: this.frameStat?.tris }),
       cell: () => { this.go({ level: 1 }); return 'ok'; },
       sec: (pk) => { this.go({ level: 2, pk }); return 'ok'; },
       inspect: (id) => { const f = findNode(id); if (f) this.go({ level: 3, pk: f.pk, id }); return 'ok'; },
@@ -99,7 +99,7 @@ export class LoadoutScreen {
     const W = this.world, cam = engine.camera, pu = engine.paint?.uniforms, uv = (n) => pu?.get(n)?.value;
     if (!hatchShut() && !S.flags?.rigHatch && [...W.sections.values()].some((s) => s.ch2)) { W.unseal = { t: -1.1 }; S.flags.rigHatch = true; }
     this.prev = {
-      timeScale: engine.timeScale, override: engine.rig.override, scene: engine.renderPass?.scene, bloom: engine.passDof?.enabled, motion: engine.passMotion?.enabled, skip: engine.skipMain,
+      timeScale: engine.timeScale, paused: !!g.paused, autoReset: engine.renderer.info.autoReset, override: engine.rig.override, scene: engine.renderPass?.scene, bloom: engine.passDof?.enabled, motion: engine.passMotion?.enabled, skip: engine.skipMain,
       fov: cam.fov, near: cam.near, far: cam.far, vig: engine.vignette && { o: engine.vignette.offset, d: engine.vignette.darkness },
       paint: pu && { ink: uv('uInkC')?.clone?.(), edge: uv('uEdgeK'), dith: uv('uPaint'), paper: uv('uPaper'), lev: uv('uLevels'), inkK: uv('uInk') },
     };
@@ -139,7 +139,8 @@ export class LoadoutScreen {
     if (engine.vignette && p.vig) { engine.vignette.offset = p.vig.o; engine.vignette.darkness = p.vig.d; }
     if (p.fov) { cam.fov = p.fov; cam.near = p.near; cam.far = p.far; cam.updateProjectionMatrix(); }
     engine.rig.override = p.override || null; engine.timeScale = p.timeScale ?? 1; try { engine.resize(); } catch {}
-    if (g) { g.paused = false; g.loadoutOpen = false; g.hud?.show?.(true); } try { audio.setLowpass?.(0); } catch {}
+    engine.renderer.info.autoReset = p.autoReset ?? true;
+    if (g) { g.paused = !!p.paused; g.loadoutOpen = false; g.hud?.show?.(true); } try { audio.setLowpass?.(0); } catch {}
     if (this.port) this.port.visible = false;
     this.setCursor(null); const dom = this.dom; this.dom = null; dom?.remove();
     bus.emit('loadout:close');
@@ -206,12 +207,16 @@ export class LoadoutScreen {
   // ---------------------------------------------------------------- frame
   tick(raw) {
     if (!this.phase) return; const dt = Math.min(raw || 0.016, 1 / 20); this.time += dt; this.pt += dt; const W = this.world;
+    const info = engine.renderer.info; if (!info.autoReset) this.frameStat = { draws: info.render.calls, tris: info.render.triangles }; // last frame, all passes (demo bay + scene + post)
+    info.autoReset = false; info.reset();
     if (!W.done) { W.pump(this.phase === 'in' ? 7 : 5); if (W.done) this.compile(); }
     this.pad(dt); this.hoverTick();
     W.hover = this.hover; W.update(dt, this.time);
     if (W.unseal && !W.unseal.done && W.unseal.t < 0) W.unseal.t += dt;
     this.camTick(dt); this.applyOverride();
     const near = this.view.L; W.aimLight(this.view.look, this.level === 1 ? 70 : this.level === 2 ? Math.max(9, near * 0.5) : 4.5); W.macroAt(this.level === 3 && this.phase !== 'out', this.view.pos, this.view.look, dt);
+    // the whole-cell view re-renders its key shadow at 4 Hz instead of every frame (L1: 1286 -> 1123 draws on the frames between)
+    const sh = W.key.shadow, still = this.level === 1 && !this.fly; sh.autoUpdate = !still; if (still && (this.shT = (this.shT || 0) - dt) <= 0) { sh.needsUpdate = true; this.shT = 0.25; }
     if (this.level === 3 && this.demo && this.phase !== 'out') { try { this.demo.update(dt); this.demo.render(engine.renderer); } catch (e) { console.warn('[genome] demo', e); this.demo = null; } }
     // fades
     if (this.phase === 'in') { this.fadeK = 1 - clamp01(this.pt / FADE_IN); if (this.pt > 0.6 || !this.fly) this.phase = 'on'; }
@@ -230,7 +235,7 @@ export class LoadoutScreen {
 
   // ---------------------------------------------------------------- DOM
   buildDom() {
-    const el = (this.dom = document.createElement('div')); el.className = 'tr';
+    const el = (this.dom = document.createElement('div')); el.className = 'tr'; this.lw = null;
     const W = this.world, tags = [...W.sections.values()].map((s) => `<button class="tr-tag" data-pk="${s.pk}"><i>${s.no}</i><b>${esc(secName(s.pk))}</b><em></em></button>`).join('');
     const labs = [...W.slots.values()].map((s) => `<button class="tr-lab" data-id="${s.id}"><b>${esc(s.n.name)}</b><em></em></button>`).join('');
     el.innerHTML = `
@@ -317,7 +322,7 @@ export class LoadoutScreen {
     const P = this.padSeen, k = (a, b) => `<span><kbd>${P ? b : a}</kbd>`;
     const L = this.level === 1 ? `${k('CLICK', 'A')}DIVE IN</span>${k('ARROWS', 'D-PAD')}SELECT</span>${k('DRAG', 'R-STICK')}LOOK</span>${k('ESC', 'B')}CLOSE</span>`
       : this.level === 2 ? `${k('CLICK', 'A')}INSPECT</span>${k('Q / E', 'LB / RB')}SECTION</span>${k('WHEEL', 'B')}BACK OUT</span>${k('ESC', 'B')}BACK</span>`
-        : `${k('ENTER', 'A')}INSTALL</span>${k('ARROWS', 'D-PAD')}NEXT PART</span>${k('DRAG', 'R-STICK')}TURN</span>${k('ESC', 'B')}BACK</span>`;
+        : `${this.world?.stateOf(this.id) === 'ready' ? `${k('ENTER', 'A')}INSTALL</span>` : ''}${k('ARROWS', 'D-PAD')}NEXT PART</span>${k('DRAG', 'R-STICK')}TURN</span>${k('ESC', 'B')}BACK</span>`;
     this.keysEl.innerHTML = L;
   }
   // pins follow their 3D anchors (integer pixels, kept on screen)
@@ -336,7 +341,11 @@ export class LoadoutScreen {
     const show2 = this.level === 2 && (!this.fly || this.fly.t > this.fly.T * 0.6);
     if (show2) { // names wrap to one socket pitch on screen, so neighbours never overlap however far the room sits
       const s = W.sections.get(this.pk), a = s && proj(s.frame.localToWorld(_w.set(0, 0, s.mz))), b = s && proj(s.frame.localToWorld(_w.set(SP, 0, s.mz)));
-      if (a && b) { const lw = Math.max(48, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.92)); if (lw !== this.lw) { this.lw = lw; this.dom.style.setProperty('--lw', lw + 'px'); this.pinGen = (this.pinGen || 0) + 1; } }
+      if (a && b) { const lw = Math.max(48, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.23) * 4); /* 4px steps: no relayout churn from parallax */ if (lw + this.pk !== this.lw) {
+        // label type follows the room, not the screen: the biggest integer NarrowPixel scale (<= text tier) at which this room's widest name fits one pitch
+        const mw = this.nameW(this.pk), pad = 10 * tier(); let k = 1; while (k < tier() && mw * (k + 1) + pad <= lw) k++;
+        this.lw = lw + this.pk; this.dom.style.setProperty('--lw', lw + 'px'); this.dom.style.setProperty('--f-lab', 15 * k + 'px'); this.pinGen = (this.pinGen || 0) + 1;
+      } }
     }
     for (const [id, t] of this.labs) {
       const sl = W.slots.get(id), on = show2 && sl.pk === this.pk; let p = null; if (on) { sl.sec.frame.localToWorld(_w.set(sl.x, sl.y - 0.8, sl.sec.mz + 0.3)); p = proj(_w); }
@@ -345,9 +354,14 @@ export class LoadoutScreen {
     }
   }
   // the porthole: a camera-locked quad behind the DOM frame, showing the demo bay's render target pixel for pixel
+  nameW(pk) { // widest gene name of a section at 1x NarrowPixel (cached once the font is live)
+    const c = (this.nameWs ||= {}); if (c[pk]) return c[pk];
+    const ctx = (this.measCtx ||= document.createElement('canvas').getContext('2d')), live = document.fonts?.check?.("15px 'NarrowPixel'") ?? true; ctx.font = "15px 'NarrowPixel', monospace";
+    const w = Math.ceil(Math.max(0, ...(PARTS[pk]?.nodes || []).map((n) => ctx.measureText(String(n.name || n.id)).width))); if (live) c[pk] = w; return w;
+  }
   placePort() {
     const on = this.level === 3 && !!this.demo && this.phase !== 'out' && (!this.fly || this.fly.t > this.fly.T * 0.5);
-    if (!this.port && this.demo) { this.hud = new THREE.Group(); this.world.scene.add(this.hud); this.port = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.demo.texture, depthTest: false, depthWrite: false, fog: false })); this.port.renderOrder = 1000; this.port.frustumCulled = false; this.hud.add(this.port); }
+    if (!this.port && this.demo) { this.hud = new THREE.Group(); this.world.scene.add(this.hud); this.port = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.demo.texture, depthTest: false, depthWrite: false, fog: false, transparent: true }) /* transparent list + renderOrder: drawn after the glass veins */); this.port.renderOrder = 1000; this.port.frustumCulled = false; this.hud.add(this.port); }
     if (!this.port) return; this.port.visible = on; if (!on) return;
     if (this.portDirty || !this.portRect) { const r = this.portEl.getBoundingClientRect(); this.portRect = { x: r.left + 3 * tier(), y: r.top + 3 * tier(), w: r.width - 6 * tier(), h: r.height - 6 * tier() }; this.portDirty = false; const pr = engine.renderer.getPixelRatio(); this.demo.resize(this.portRect.w * pr, this.portRect.h * pr); }
     const cam = engine.camera, d = 1, k = (2 * d * Math.tan((cam.fov * Math.PI) / 360)) / innerHeight, R = this.portRect;
@@ -385,7 +399,7 @@ export class LoadoutScreen {
   onWheel(e) {
     if (this.phase !== 'on') return; const now = performance.now(); if (now - (this.wheelT || 0) < 380) return; this.wheelT = now;
     if (e.deltaY < 0) { const h = this.pick(e.clientX, e.clientY); if (this.level === 1 && h?.kind === 'sec') this.go({ level: 2, pk: h.pk }); else if (this.level === 2 && h?.kind === 'slot') this.go({ level: 3, pk: this.pk, id: h.id }); else if (this.level === 1 && this.sel) this.go({ level: 2, pk: this.sel }); }
-    else this.back();
+    else if (this.level > 1) this.back(); // wheel-out stops at the whole cell; closing stays on Esc / Tab / B
   }
   onClick(e) {
     const b = e.target.closest('[data-act],[data-pk],[data-id],[data-sock],[data-go]'); if (!b || !this.dom?.contains(b) || this.phase !== 'on') return; if (e.detail) b.blur?.();
