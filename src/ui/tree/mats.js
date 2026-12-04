@@ -44,15 +44,16 @@ export function metalTex(hex, { seed = 1, chips = 1, rust = 1, brush = 1, scratc
   // oil smudges: soft darker, glossier patches
   for (let q = 0; q < 3 * oil; q++) { const cx = R() * n, cy = R() * n, rr = 4 + R() * 9; for (let y = -rr; y <= rr; y++) for (let x = -rr; x <= rr; x++) { const d = Math.hypot(x, y * 1.4) / rr; if (d < 1) { const a = (1 - d) * (1 - d) * 0.35; r.mix(cx + x, cy + y, dark, a * 0.5); r.rough(cx + x, cy + y, 0.55, a); } } }
   // scratch clusters: bundles of thin bright lines at one angle
-  for (let q = 0; q < 3 * scratch; q++) { const cx = R() * n, cy = R() * n, a = (R() - 0.5) * 1.2 + (R() < 0.5 ? 0 : 1.57); for (let k = 0; k < 4 + R() * 5; k++) { let x = cx + (R() - 0.5) * 6, y = cy + (R() - 0.5) * 6; const L = 4 + R() * 12; for (let s = 0; s < L; s++) { r.mix(x, y, bright, 0.35 + R() * 0.2); x += Math.cos(a); y += Math.sin(a); } } }
+  const soft = base.map((v, i) => v + (bright[i] - v) * 0.45);
+  for (let q = 0; q < 2 * scratch; q++) { const cx = R() * n, cy = R() * n, a = (R() - 0.5) * 0.6 + (R() < 0.7 ? 0 : 1.57); for (let k = 0; k < 3 + R() * 3; k++) { let x = cx + (R() - 0.5) * 5, y = cy + (R() - 0.5) * 5; const L = 3 + R() * 7; for (let s = 0; s < L; s++) { r.mix(x, y, soft, 0.22 + R() * 0.12); x += Math.cos(a); y += Math.sin(a); } } }
   // chips along wear lines: paint gone to bright metal, a dark lip below-right (light comes from the top-left)
-  for (let q = 0; q < 3 * chips; q++) { let x = R() * n, y = R() * n; const a = R() * Math.PI;
-    for (let k = 0; k < 5 + R() * 7; k++) { x += Math.cos(a) * (1 + R() * 3); y += Math.sin(a) * (1 + R() * 3); const w = 1 + (R() * 2.5) | 0, h = 1 + (R() * 2) | 0;
+  for (let q = 0; q < 1.5 * chips; q++) { let x = R() * n, y = R() * n; const a = R() < 0.5 ? 0 : Math.PI / 2;
+    for (let k = 0; k < 3 + R() * 4; k++) { x += Math.cos(a) * (1 + R() * 3); y += Math.sin(a) * (1 + R() * 3); const w = 1 + (R() * 2.5) | 0, h = 1 + (R() * 2) | 0;
       for (let yy = 0; yy < h; yy++) for (let xx = 0; xx < w; xx++) { r.mix(x + xx, y + yy, bright, 0.85); r.rough(x + xx, y + yy, 0.45, 0.8); } for (let xx = 0; xx <= w; xx++) r.mix(x + xx, y + h, dark, 0.55); r.mix(x + w, y, dark, 0.4); } }
   // rust: blooms (rivet heads, seams) that weep straight down
-  for (let q = 0; q < 2 * rust; q++) { const cx = R() * n, cy = R() * n, rr = 1.5 + R() * 2.5;
+  for (let q = 0; q < 1.2 * rust; q++) { const cx = R() * n, cy = R() * n, rr = 1.5 + R() * 2;
     for (let y = -3; y <= 3; y++) for (let x = -3; x <= 3; x++) { const d = Math.hypot(x, y); if (d < rr) r.mix(cx + x, cy + y, rc[(R() * 3) | 0], 0.75); }
-    for (let k = 0; k < 3; k++) { const sx = cx + (R() - 0.5) * rr * 2, L = 4 + R() * 12; for (let s = 0; s < L; s++) r.mix(sx, cy + rr + s, rc[0], 0.45 * (1 - s / L)); } }
+    for (let k = 0; k < 2; k++) { const sx = cx + (R() - 0.5) * rr * 2, L = 3 + R() * 9; for (let s = 0; s < L; s++) r.mix(sx, cy + rr + s, rc[0], 0.3 * (1 - s / L)); } }
   // pixel grain so flat faces never read as plastic
   for (let j = 0; j < n * n; j++) { const m = 1 + (R() - 0.5) * 0.06; for (let k = 0; k < 3; k++) r.p[j * 3 + k] *= m; }
   const t = texOf(r.canvas()), rt = texOf(r.roughCanvas(), { srgb: false }); return (_tex[key] = { map: t, rough: rt });
@@ -82,10 +83,10 @@ export function fleshTex(hex, { seed = 3, fibre = 1, fat = 1, veins = 1, fascia 
 // PHAGOO's own milky membrane: ruffle folds, faint lilac capillaries, granule specks
 export function membraneTex(seed = 21) {
   const key = 'mb' + seed; if (_tex[key]) return _tex[key];
-  const n = 128, R = rng(seed), r = new Raster(n, C(PAL.milk)), fold = C('#c9b9c4'), lil = C('#a98aa8'), pk = C('#e7b9b6'), hi = C('#ffffff');
+  const n = 128, R = rng(seed), r = new Raster(n, C('#e9d0c6')), fold = C('#c39aa0'), lil = C('#9a6584'), pk = C('#e2a29e'), hi = C('#fff4ee');
   for (let j = 0; j < n * n; j++) r.r[j] = 0.5;
   for (let q = 0; q < 26; q++) { let x = R() * n, y = R() * n, a = R() * 6.28; const L = 14 + R() * 30; for (let s = 0; s < L; s++) { a += (R() - 0.5) * 0.25; x += Math.cos(a); y += Math.sin(a); r.mix(x, y, fold, 0.35); r.mix(x, y - 1, hi, 0.3); r.rough(x, y - 1, 0.22, 0.7); } }
-  for (let q = 0; q < 5; q++) { let x = R() * n, y = R() * n, a = R() * 6.28; for (let s = 0; s < 40; s++) { a += (R() - 0.5) * 0.6; x += Math.cos(a); y += Math.sin(a); r.mix(x, y, lil, 0.22); } }
+  for (let q = 0; q < 9; q++) { let x = R() * n, y = R() * n, a = R() * 6.28; for (let s = 0; s < 46; s++) { a += (R() - 0.5) * 0.6; x += Math.cos(a); y += Math.sin(a); r.mix(x, y, lil, 0.32); if (R() < 0.04) { a += 1; } } }
   for (let q = 0; q < 50; q++) { const x = R() * n, y = R() * n; r.mix(x, y, q % 3 ? pk : lil, 0.4); }
   for (let j = 0; j < n * n; j++) { const m = 1 + (R() - 0.5) * 0.035; for (let k = 0; k < 3; k++) r.p[j * 3 + k] *= m; }
   return (_tex[key] = { map: texOf(r.canvas()), rough: texOf(r.roughCanvas(), { srgb: false }) });

@@ -61,7 +61,8 @@ export const KINDS = {
     if (hd > 6) { const hb = R.rect(x + F, y + 3, w - F * 2, hd + F - 5, { cham: 2 }); R.deboss(R.rect(x + F, y + F + hd - 2, w - F * 2, 1), 0.8, { col: '#0a0808', a: 0.5 }); void hb; }
     // hardware: brass rivets round the frame, hazard chevrons on the bottom-left lip, a stencilled serial bottom-right
     const ry0 = y + F / 2, ry1 = y + h - 1 - F / 2;
-    rivetRow(R, x + ch + 3, x + w - ch - 4, ry0, 44); if (!o.hazard) rivetRow(R, x + ch + 3, x + w - ch - 4, ry1, 44); else rivetRow(R, x + w * 0.42, x + w - ch - 4, ry1, 44);
+    const rx1 = o.serial ? x + w - ch - 14 - String(o.serial).length * 7 : x + w - ch - 4; // stop the bottom row short of the serial
+    rivetRow(R, x + ch + 3, x + w - ch - 4, ry0, 44); { const rx0 = o.hazard ? x + w * 0.42 : x + ch + 3; if (rx1 > rx0 + 8) rivetRow(R, rx0, rx1, ry1, 44); }
     if (h > 60) { rivetCol(R, x + F / 2, y + ch + 3, y + h - ch - 4, 44); rivetCol(R, x + w - 1 - F / 2, y + ch + 3, y + h - ch - 4, 44); }
     if (o.hazard) chevrons(R, R.and(m, R.rect(x + ch + 2, y + h - F + 1, Math.min(w * 0.34, 120), F - 3)), { seed: s, off: 0 });
     if (o.serial) stencil(R, o.serial, x + w - ch - 8, y + h - F - 2, { font: 'RuneMono', size: 12, col: '#e8ac1c', align: 'right', seed: s, overspray: false, wear: 0.2 });

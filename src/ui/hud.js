@@ -71,13 +71,19 @@ const meas = (t, f, s, ls = 0) => Math.ceil(Relief.measure(t, f, s, ls));
 function render(R) { return R.render({ rim: INK, rimA: 0.95, drop: [2, 2], dropA: 0.45, shadowLen: 10 }); }
 
 /** area sign: blackened steel plate on two chains, region stencilled in hazard yellow, name in bone ivory */
-function areaSign(name, region, big, boss, seed) {
-  const fs = big ? 20 : 10, nw = meas(name, 'Superwide', fs, big ? 2 : 1), rw = meas(region, 'RuneMono', 12, 1), W = Math.max(nw, rw) + (big ? 40 : 28), CH = big ? 26 : 16, PH = big ? 44 : 31, H = CH + PH + 3;
+function areaSign(name, region, big, boss, seed, maxW = 1e4) {
+  // fit between the corner kit: one line big → two lines big → one line small → two lines small
+  const words = name.split(' '), two = () => { let best = [name], bw = 1e9; for (let i = 1; i < words.length; i++) { const l = [words.slice(0, i).join(' '), words.slice(i).join(' ')], w = Math.max(...l.map((t) => t.length)); if (w < bw) { bw = w; best = l; } } return best; };
+  const rw = meas(region, 'RuneMono', 12, 1), opts = [];
+  for (const b of big ? [true, false] : [false]) { opts.push([b, [name]]); if (words.length > 1) opts.push([b, two()]); }
+  let pick = null;
+  for (const [b, lines] of opts) { const fs = b ? 20 : 10, w = Math.max(...lines.map((t) => meas(t, 'Superwide', fs, b ? 2 : 1)), rw) + (b ? 40 : 28); if (w <= maxW || !pick) pick = { b, lines, w }; if (w <= maxW) break; }
+  const B = pick.b, L = pick.lines, fs = B ? 20 : 10, lh = B ? 20 : 11, W = pick.w, CH = B ? 26 : 16, PH = (B ? 44 : 31) + (L.length - 1) * lh, H = CH + PH + 3;
   const R = new Relief(W, H, { seed }); chain(R, 14, 0, CH + 4); chain(R, W - 17, 0, CH + 4);
   paintKind(R, 'steel', seed, { x: 1, y: CH, w: W - 3, hh: PH, cham: 4, rivets: false });
   for (const ex of [14, W - 17]) { R.solid(R.sub(R.ellipse(ex + 0.5, CH + 4.5, 3, 3), R.ellipse(ex + 0.5, CH + 4.5, 1.2, 1.2)), { z: 3.4, h: 1.4, profile: 'dome', mat: 'brass' }); }
   sprayText(R, region, W / 2, CH + 5, { font: 'RuneMono', size: 12, ls: 1, col: HAZ, align: 'center', seed: seed + 1 });
-  sprayText(R, name, W / 2, CH + (big ? 15 : 13), { font: 'Superwide', size: fs, ls: big ? 2 : 1, col: BONE, align: 'center', seed: seed + 2 });
+  L.forEach((t, i) => sprayText(R, t, W / 2, CH + (B ? 15 : 13) + i * lh, { font: 'Superwide', size: fs, ls: B ? 2 : 1, col: BONE, align: 'center', seed: seed + 2 + i }));
   if (boss) chevrons(R, R.and(R.rect(1, CH + PH - 5, W - 3, 3), R.rect(4, 0, W - 8, H)), { seed, col: BLOOD });
   return render(R);
 }
@@ -311,7 +317,7 @@ export class HUD {
   areaTitle(def) {
     if (!def?.name || def.noTitle) return; if (def.id === this._lastArea) return; this._lastArea = def.id; const big = !S.flags['seen_' + def.id];
     const reg = regionName(def.region), e = this.areaEl; e.className = 'area' + (big ? ' big' : ''); e.innerHTML = '';
-    const draw = () => { e.innerHTML = ''; e.appendChild(artCanvas(areaSign(def.name.toUpperCase(), reg.toUpperCase(), big, !!def.boss, hash2(def.id.length, 3, 7) * 999 | 0), this.px)); };
+    const draw = () => { e.innerHTML = ''; const maxW = Math.floor(innerWidth / this.px) - 2 * ((this.vitals.W || 150) + 12); e.appendChild(artCanvas(areaSign(def.name.toUpperCase(), reg.toUpperCase(), big, !!def.boss, hash2(def.id.length, 3, 7) * 999 | 0, maxW), this.px)); };
     draw(); if (!FONTS_OK) fontsReady.then(() => { if (this._lastArea === def.id) draw(); });
     clearTimeout(this._areaT); clearTimeout(this._areaT0);
     this._areaT0 = setTimeout(() => { e.classList.add('on'); if (big) this.game.sfx?.('area_title'); }, 650);

@@ -15,7 +15,7 @@ import * as IC from './icons3d.js';
 import { S, bus, slots, stats, buyNode, equip } from '../game/state.js';
 import { PARTS, MUTATIONS, SKILL_INFO } from '../game/data.js';
 import audio from '../audio/audio.js';
-import { TreeWorld, secName, secRole, findNode, hatchShut } from './tree/world.js';
+import { TreeWorld, secName, secRole, findNode, hatchShut, SP } from './tree/world.js';
 import { DemoBay, demoFor } from './genomeDemo.js';
 import './loadout.css';
 
@@ -171,14 +171,14 @@ export class LoadoutScreen {
     if (f.level === 1 || !W?.sections.has(f.pk)) { const b = W.bounds(), dist = Math.max(b.h / 2 / (vf * 0.86), b.w / 2 / (vf * asp * 0.97)); return { pos: b.c.clone().add(V3(0, 2, dist)), look: b.c.clone() }; }
     const sec = W.sections.get(f.pk);
     if (f.level === 2) {
-      const w = sec.W + 1.4, h = sec.H + 1.2, dist = Math.max(h / 2 / (vf * 0.74), w / 2 / (vf * asp * (f.pk === 'nucleus' ? 0.62 : 0.9)));
+      const w = sec.W + 1.2, h = sec.H + 0.8, dist = Math.max(h / 2 / (vf * 0.82), w / 2 / (vf * asp * (f.pk === 'nucleus' ? 0.62 : 0.9)));
       const look = sec.center.clone().addScaledVector(sec.up, sec.room ? -0.2 : -0.3); if (f.pk === 'nucleus') look.addScaledVector(sec.right, dist * vf * asp * 0.3);
       return { pos: look.clone().addScaledVector(sec.normal, dist).addScaledVector(sec.up, dist * 0.05), look };
     }
     const sl = W.slots.get(f.id); if (!sl) return this.poseFor({ level: 2, pk: f.pk });
     const P = sec.frame.localToWorld(V3(sl.x, sl.y, sec.mz + 0.62 + sl.stage * 0.95));
-    const yaw = 0.42, pit = 0.2, dir = sec.normal.clone().multiplyScalar(Math.cos(yaw)).addScaledVector(sec.right, Math.sin(yaw)); dir.multiplyScalar(Math.cos(pit)).addScaledVector(sec.up, Math.sin(pit)).normalize();
-    const dist = 4.3, cr = V3().crossVectors(dir.clone().negate(), sec.up).normalize(), off = dist * vf * asp * 0.34;
+    const yaw = 0.36, pit = 0.2, dir = sec.normal.clone().multiplyScalar(Math.cos(yaw)).addScaledVector(sec.right, Math.sin(yaw)); dir.multiplyScalar(Math.cos(pit)).addScaledVector(sec.up, Math.sin(pit)).normalize();
+    const dist = 5.1, cr = V3().crossVectors(dir.clone().negate(), sec.up).normalize(), off = dist * vf * asp * 0.34;
     return { pos: P.clone().addScaledVector(dir, dist).addScaledVector(cr, off), look: P.clone().addScaledVector(cr, off) };
   }
   camTick(dt) {
@@ -211,7 +211,7 @@ export class LoadoutScreen {
     W.hover = this.hover; W.update(dt, this.time);
     if (W.unseal && !W.unseal.done && W.unseal.t < 0) W.unseal.t += dt;
     this.camTick(dt); this.applyOverride();
-    const near = this.view.L; W.aimLight(this.view.look, this.level === 1 ? 70 : this.level === 2 ? Math.max(9, near * 0.5) : 4.5);
+    const near = this.view.L; W.aimLight(this.view.look, this.level === 1 ? 70 : this.level === 2 ? Math.max(9, near * 0.5) : 4.5); W.macroAt(this.level === 3 && this.phase !== 'out', this.view.pos, this.view.look, dt);
     if (this.level === 3 && this.demo && this.phase !== 'out') { try { this.demo.update(dt); this.demo.render(engine.renderer); } catch (e) { console.warn('[genome] demo', e); this.demo = null; } }
     // fades
     if (this.phase === 'in') { this.fadeK = 1 - clamp01(this.pt / FADE_IN); if (this.pt > 0.6 || !this.fly) this.phase = 'on'; }
@@ -235,6 +235,7 @@ export class LoadoutScreen {
     const labs = [...W.slots.values()].map((s) => `<button class="tr-lab" data-id="${s.id}"><b>${esc(s.n.name)}</b><em></em></button>`).join('');
     el.innerHTML = `
       <div class="tr-stage"></div>
+      <svg class="tr-lines" xmlns="http://www.w3.org/2000/svg">${[...W.sections.values()].filter((s) => s.lead).map((s) => `<path data-pk="${s.pk}"/>`).join('')}</svg>
       <div class="tr-pins">${tags}${labs}</div>
       <header class="tr-top"><div class="tr-title"><span class="tr-logo">GENOME</span><span class="tr-crumb"></span></div>
         <div class="tr-res">${MATS.map((k) => `<div class="tr-mat" data-res="${k}">${icon(k)}<b>${nice(have(k))}</b></div>`).join('')}</div></header>
@@ -248,6 +249,7 @@ export class LoadoutScreen {
     const q = (s) => el.querySelector(s);
     Object.assign(this, { stage: q('.tr-stage'), crumb: q('.tr-crumb'), secEl: q('.tr-sec'), insp: q('.tr-insp'), plate: q('.tr-plate'), portEl: q('.tr-port'), portCap: q('.tr-port-cap'), rack: q('.tr-rack'), keysEl: q('.tr-keys'), fadeEl: q('.tr-fade') });
     this.fadeEl.style.opacity = '1';
+    this.linesEl = q('.tr-lines'); this.lines = new Map([...el.querySelectorAll('.tr-lines path')].map((e) => [e.dataset.pk, e]));
     this.tags = new Map([...el.querySelectorAll('.tr-tag')].map((e) => [e.dataset.pk, { el: e, em: e.querySelector('em') }]));
     this.labs = new Map([...el.querySelectorAll('.tr-lab')].map((e) => [e.dataset.id, { el: e, em: e.querySelector('em') }]));
     this.mat = {}; for (const k of MATS) { const e = q(`.tr-mat[data-res="${k}"]`); this.mat[k] = { el: e, b: e.querySelector('b'), v: have(k) }; }
@@ -259,13 +261,13 @@ export class LoadoutScreen {
     this.stage.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); this.onWheel(e); }, { passive: false });
     this.setTier();
   }
-  setTier() { if (this.dom) this.dom.dataset.tier = tier(); }
+  setTier() { if (this.dom) this.dom.dataset.tier = tier(); this.pinGen = (this.pinGen || 0) + 1; }
   setCursor(c) { const el = this.ui.cursor; if (!el) return; el.classList.toggle('gn-hot', c === 'hot'); el.classList.toggle('gn-grab', c === 'grab'); }
   renderAll() { this.renderRes(); this.renderPins(); this.renderCrumb(); this.renderSec(); this.renderInsp(); this.renderRack(); this.renderKeys(); this.dom?.setAttribute('data-level', this.level); }
   renderRes() { for (const k of MATS) { const L = this.mat?.[k]; if (!L) continue; const v = have(k); if (v !== L.v) { L.el.classList.remove('up', 'down'); void L.el.offsetWidth; L.el.classList.add(v > L.v ? 'up' : 'down'); } L.v = v; L.b.textContent = nice(v); } }
   costHtml(n, st) { if (st === 'own' || st === 'sealed') return ''; return MATS.filter((k) => n.cost?.[k]).map((k) => `<i class="${have(k) >= n.cost[k] ? '' : 'short'}">${icon(k)}${nice(n.cost[k])}</i>`).join(''); }
   renderPins() {
-    const W = this.world;
+    const W = this.world; this.pinGen = (this.pinGen || 0) + 1;
     for (const [pk, t] of this.tags) { const s = W.secStats(pk); t.em.innerHTML = s.sealed ? '<span class="bad">SEALED</span>' : `${s.own}/${s.n}${s.ready ? ` <span class="rdy">+${s.ready}</span>` : ''}`; t.el.classList.toggle('sealed', !!s.sealed); t.el.classList.toggle('done', s.own === s.n); }
     for (const [id, t] of this.labs) { const sl = W.slots.get(id), st = W.stateOf(id); t.el.dataset.st = st; t.em.innerHTML = st === 'own' ? 'INSTALLED' : st === 'lock' ? 'LOCKED' : st === 'sealed' ? 'SEALED' : this.costHtml(sl.n, st); }
   }
@@ -322,14 +324,24 @@ export class LoadoutScreen {
   placeDom() {
     const W = this.world, cam = engine.camera, w = innerWidth, h = innerHeight, show1 = this.level === 1 && !this.fly?.open, hv = this.hover;
     const proj = (P) => { _v.copy(P).project(cam); return _v.z < 1 && _v.z > -1 ? [Math.round((_v.x * 0.5 + 0.5) * w), Math.round((-_v.y * 0.5 + 0.5) * h)] : null; };
+    const lines = this.linesEl, u = tier();
+    const fit = (t) => { if (t.gen !== this.pinGen) { t.gen = this.pinGen; t.w = t.el.offsetWidth; t.h = t.el.offsetHeight; } }; // pins sit on whole pixels (no -50% half-pixel blur)
     for (const [pk, t] of this.tags) {
       const s = W.sections.get(pk), p = show1 ? proj(s.tagAt) : null; t.el.classList.toggle('on', !!p); if (!p) continue;
-      t.el.style.transform = `translate(${p[0]}px,${p[1]}px)`; t.el.classList.toggle('hot', hv?.kind === 'sec' && hv.pk === pk);
+      const hot = hv?.kind === 'sec' && hv.pk === pk; if (t.hot !== hot) { t.hot = hot; t.el.classList.toggle('hot', hot); t.gen = -1; } fit(t);
+      t.el.style.transform = `translate(${p[0] - (t.w >> 1)}px,${p[1] - t.h}px)`;
+      const ln = this.lines?.get(pk); if (ln) { const q = s.lead ? proj(s.leadAt) : null; ln.style.display = q ? '' : 'none'; if (q) { const y0 = p[1] + Math.round(2 * u); ln.setAttribute('d', `M${p[0] + 0.5} ${y0} L${p[0] + 0.5} ${y0 + Math.round(6 * u)} L${q[0] + 0.5} ${q[1] + 0.5}`); ln.classList.toggle('hot', hv?.kind === 'sec' && hv.pk === pk); } }
     }
+    if (lines) lines.style.display = show1 ? '' : 'none';
     const show2 = this.level === 2 && (!this.fly || this.fly.t > this.fly.T * 0.6);
+    if (show2) { // names wrap to one socket pitch on screen, so neighbours never overlap however far the room sits
+      const s = W.sections.get(this.pk), a = s && proj(s.frame.localToWorld(_w.set(0, 0, s.mz))), b = s && proj(s.frame.localToWorld(_w.set(SP, 0, s.mz)));
+      if (a && b) { const lw = Math.max(48, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.92)); if (lw !== this.lw) { this.lw = lw; this.dom.style.setProperty('--lw', lw + 'px'); this.pinGen = (this.pinGen || 0) + 1; } }
+    }
     for (const [id, t] of this.labs) {
-      const sl = W.slots.get(id), on = show2 && sl.pk === this.pk; let p = null; if (on) { sl.sec.frame.localToWorld(_w.set(sl.x, sl.y - 0.92, sl.sec.mz + 0.3)); p = proj(_w); }
-      t.el.classList.toggle('on', !!p); if (!p) continue; t.el.style.transform = `translate(${p[0]}px,${p[1]}px)`; t.el.classList.toggle('hot', hv?.kind === 'slot' && hv.id === id);
+      const sl = W.slots.get(id), on = show2 && sl.pk === this.pk; let p = null; if (on) { sl.sec.frame.localToWorld(_w.set(sl.x, sl.y - 0.8, sl.sec.mz + 0.3)); p = proj(_w); }
+      t.el.classList.toggle('on', !!p); if (!p) continue; const hot = hv?.kind === 'slot' && hv.id === id; if (t.hot !== hot) { t.hot = hot; t.el.classList.toggle('hot', hot); t.gen = -1; } fit(t);
+      t.el.style.transform = `translate(${p[0] - (t.w >> 1)}px,${p[1]}px)`;
     }
   }
   // the porthole: a camera-locked quad behind the DOM frame, showing the demo bay's render target pixel for pixel

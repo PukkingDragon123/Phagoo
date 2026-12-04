@@ -19,15 +19,17 @@ import { buildPart, buildMount } from './parts.js';
 const PI = Math.PI, TAU = PI * 2, V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const clamp01 = (x) => Math.max(0, Math.min(1, x)), lerp = (a, b, k) => a + (b - a) * k, damp = (a, b, r, dt) => a + (b - a) * (1 - Math.exp(-r * dt));
 const easeIO = (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2), easeIn = (x) => x * x * x;
-export const RB = 30;                          // the body's radius (world units)
+export const RB = 34;                          // the body's radius (world units)
 export const RIN = RB - 3.6;                   // the meat cavity behind the wound
-export const WIN = [0, -8, 17];                // the cutaway porthole (x, y, r) on the front of the shell
-export const SP = 1.75;                        // socket pitch
+export const WIN = [0, -9, 19.5];                // the cutaway porthole (x, y, r) on the front of the shell
+export const SP = 2.05;                        // socket pitch
 const RX = [PI / 2, 0, 0];
 
 // ---------------------------------------------------------------- sections (data-driven from PARTS; known ones get a place + a look)
 const ORDER = ['gun', 'arms', 'shield', 'membrane', 'vessel', 'nucleus', 'stomach', 'flagella', 'mito', 'lysosome', 'granules'];
-const ROOMS = { nucleus: [0, -6.4, -1.5], stomach: [-8.4, -2.0, 0.4], vessel: [8.2, -2.6, 0.4], mito: [-8.2, -13.9, 1.2], lysosome: [8.2, -14.3, 1.2], granules: [0, -18.4, 1.9] };
+const ROOMS = { nucleus: [0, -7.8, -1.5], stomach: [-9.6, -2.8, 0.4], vessel: [9.4, -3.4, 0.4], mito: [-9.6, -15.6, 1.2], lysosome: [9.6, -16.2, 1.2], granules: [0, -21.2, 1.9] };
+// L1 stencil plates for the rooms sit around the porthole (callouts with leader lines), clear of the machinery they name
+const ROOM_TAGS = { nucleus: [0, 5.5, 4], stomach: [152, 23], vessel: [30, 23], mito: [208, 23], lysosome: [332, 23], granules: [270, 23.5] };
 const PODS = { membrane: [-0.6, 0.4], shield: [0.6, 0.4], arms: [-1.08, -0.28], flagella: [1.08, -0.3] };
 const LOOK = {
   nucleus: { name: 'NUCLEUS', role: 'COMMAND REACTOR', body: '#2b2930', trim: PAL.bruise, fluid: '#c49bff' },
@@ -65,7 +67,7 @@ function layout(pk) {
 // the material set a section's parts are built from
 function matsFor(L) {
   return {
-    body: paint(L.body), trim: paint(L.trim), steel: metal(PAL.steel2, { rough: 0.4 }), chrome: metal(PAL.chrome, { rough: 0.22 }), brass: metal(PAL.brass), copper: metal(PAL.copper),
+    body: paint(L.body, { uvs: 0.55 }), trim: paint(L.trim, { uvs: 0.7 }), steel: metal(PAL.steel2, { rough: 0.4 }), chrome: metal(PAL.chrome, { rough: 0.22 }), brass: metal(PAL.brass), copper: metal(PAL.copper),
     dark: paint(PAL.ink, { metal: 0.4 }), glass: glass('#f3dcd2'), fluid: liquid(L.fluid, { glow: 0.55 }), tissue: flesh(PAL.flesh), hz: hazard(), cream: bone(), red: paint(PAL.crimson),
     red2: liquid('#b3121c', { glow: 0.35 }), orange: paint(PAL.hazard), yellow: liquid(PAL.fat, { glow: 0.5 }), soul: liquid('#ffe9b8', { glow: 0.9 }), amberL: liquid(PAL.fat, { glow: 0.55 }),
     acidL: liquid('#c6e34a', { glow: 0.6 }), venom: liquid('#86c52e', { glow: 0.5 }), pinkL: liquid('#ec8f8c', { glow: 0.45 }), cyanL: liquid(PAL.cyan, { glow: 0.8 }), cork: paint('#7a4e30'),
@@ -74,9 +76,13 @@ function matsFor(L) {
 }
 
 // ---------------------------------------------------------------- geometry helpers
-const ellipse = (a, b) => { const s = new THREE.Shape(); s.absellipse(0, 0, a, b, 0, TAU, false, 0); return s; };
-function ringGeo(a, b, a2, b2, depth, bevel = 0.06) { const s = ellipse(a, b); s.holes.push(new THREE.Path().absellipse(0, 0, a2, b2, 0, TAU, true, 0)); return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: 44 }); }
-const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _up = V3(0, 1, 0), _z = V3(0, 0, 1);
+// rooms are squircles (superellipse n = 4): snug around a socket grid, organic at the corners
+const sqPt = (a, b, t) => { const c = Math.cos(t), s = Math.sin(t); return [a * Math.sign(c) * Math.sqrt(Math.abs(c)), b * Math.sign(s) * Math.sqrt(Math.abs(s))]; };
+function squircle(a, b, path = new THREE.Shape(), rev = false, n = 72) { for (let i = 0; i <= n; i++) { const [x, y] = sqPt(a, b, ((rev ? n - i : i) / n) * TAU); if (i) path.lineTo(x, y); else path.moveTo(x, y); } return path; }
+const sqK = (dx, dy, a, b) => 1 / Math.pow(Math.pow(Math.abs(dx) / a, 4) + Math.pow(Math.abs(dy) / b, 4), 0.25); // ray (dx, dy) hits the squircle at k
+const ellipse = (a, b) => squircle(a, b);
+function ringGeo(a, b, a2, b2, depth, bevel = 0.06) { const s = squircle(a, b); s.holes.push(squircle(a2, b2, new THREE.Path(), true)); return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: bevel > 0, bevelThickness: bevel, bevelSize: bevel, bevelSegments: 1, curveSegments: 44 }); }
+const _q = new THREE.Quaternion(), _e = new THREE.Euler(), _up = V3(0, 1, 0), _z = V3(0, 0, 1), _v = V3();
 const eulerTo = (dir, from = _up) => { _q.setFromUnitVectors(from, dir.clone().normalize()); _e.setFromQuaternion(_q); return [_e.x, _e.y, _e.z]; };
 function seg(k, mat, A, B, r, n = 7, r2 = r) { const d = B.clone().sub(A), L = d.length(); if (L < 1e-3) return; k.add(mat, prism(n, r, L, r2), A.clone().addScaledVector(d, 0.5).toArray(), eulerTo(d)); }
 function bones(k, A, B, r) { seg(k, bone(), A, B, r, 7, r * 0.8); for (const [P, s] of [[A, 1.6], [B, 1.9]]) k.add(bone(), new THREE.IcosahedronGeometry(r * s, 0), P.toArray()); }
@@ -154,6 +160,8 @@ export class TreeWorld {
     this.under = new THREE.DirectionalLight('#9a2a36', 0.6); this.under.position.set(0, -60, 20); sc.add(this.under);
     // sodium work lamps inside the cavity
     this.work = [[-10, 6, 14], [10, 4, 14], [0, -20, 16]].map(([x, y, z]) => { const l = new THREE.PointLight('#ffb36a', 160, 40, 1.6); l.position.set(x, y, z); sc.add(l); return l; });
+    // macro inspection lamp (always in the scene so the light count never changes -> no program recompiles)
+    this.macro = new THREE.PointLight('#fff0d8', 0, 7, 2); sc.add(this.macro);
   }
   buildShell() {
     const shell = (this.shell = new THREE.Group()); this.root.add(shell);
@@ -194,9 +202,9 @@ export class TreeWorld {
     // the gloves (PHAGOO's hands), refinished as blackened gauntlets, and the real AB-47
     const gm = [paint(PAL.oxide), metal(PAL.steel2)], fake = { gloveMats: gm, root: this.root };
     this.hands = [-1, 1].map((s) => { const h = new FloatingHand(fake, s); h.handPivot.scale.setScalar((RB / 0.55) * 0.85); h.pose('fist'); h.handPivot.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); return h; });
-    this.hands[0].handPivot.position.set(-44, -17, 6); this.hands[0].handPivot.rotation.set(0.2, 0.3, 0.5);
-    this.hands[1].handPivot.position.set(38, 9, 9); this.hands[1].handPivot.rotation.set(0, -0.2, -0.2);
-    try { const g = buildGun('ab_rifle', S.look); const s = 30 / Math.max(0.3, g.userData.len || 1); g.scale.setScalar(s); g.position.set(38.5, 10, 11); g.rotation.set(0, 0, 0.1); g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); this.root.add(g); this.gun = g; } catch (e) { console.warn('[genome] gun', e); }
+    this.hands[0].handPivot.position.set(-50, -19, 7); this.hands[0].handPivot.rotation.set(0.2, 0.3, 0.5);
+    this.hands[1].handPivot.position.set(43, 10, 10); this.hands[1].handPivot.rotation.set(0, -0.2, -0.2);
+    try { const g = buildGun('ab_rifle', S.look); const s = 34 / Math.max(0.3, g.userData.len || 1); g.scale.setScalar(s); g.position.set(43.6, 11.3, 12.5); g.rotation.set(0, 0, 0.1); g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } }); this.root.add(g); this.gun = g; } catch (e) { console.warn('[genome] gun', e); }
   }
   // ---------------------------------------------------------------- a section: frame + housing + sockets + veins
   buildSection(pk) {
@@ -206,36 +214,36 @@ export class TreeWorld {
     const fr = (sec.frame = new THREE.Group()); this.root.add(fr);
     let pos, nrm;
     if (room) { pos = V3(...ROOMS[pk]); nrm = V3(0, 4, 150).sub(pos).normalize(); }
-    else if (gun) { pos = V3(52, -5.5, 8); nrm = V3(-0.12, 0.04, 1).normalize(); }
+    else if (gun) { pos = V3(59, -6.4, 9); nrm = V3(-0.12, 0.04, 1).normalize(); }
     else { const [az, el] = PODS[pk] || [(-1) ** this.sections.size * (0.9 + 0.15 * this.sections.size), -0.75]; const n = V3(Math.sin(az) * Math.cos(el), Math.sin(el), Math.cos(az) * Math.cos(el)); pos = n.clone().multiplyScalar(RB + 3); nrm = n.clone().multiplyScalar(0.55).add(V3(0, 0, 0.45)).normalize(); }
     const x = V3().crossVectors(_up, nrm).normalize(), y = V3().crossVectors(nrm, x); fr.position.copy(pos); fr.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, y, nrm)); fr.updateMatrixWorld(true);
     sec.normal = nrm; sec.right = x; sec.up = y; sec.center = pos;
     const k = new Kit(), M = sec.M, mz = (sec.mz = room ? -0.3 : -0.35);
     let W, H;
     if (room) {
-      const a = Math.max(2.6, gw * 0.72), b = Math.max(2.6, gh * 0.72); sec.a = a; sec.b = b; W = 2 * (a + 0.8); H = 2 * (b + 0.8) + 2.2;
+      const a = Math.max(2.4, gw * 0.6 + 0.25), b = Math.max(2.4, gh * 0.6 + 0.25); sec.a = a; sec.b = b; W = 2 * (a + 0.9); H = 2 * (b + 0.9) + 1.6;
       k.add(flesh(PAL.flesh, { tex: { fascia: 2, veins: 2 } }), new THREE.ShapeGeometry(ellipse(a + 0.25, b + 0.25), 40), [0, 0, -0.82]);
-      k.add(paint(PAL.black), cbox(gw + 0.5, gh + 0.5, 0.14, 0.05), [0, 0, mz - 0.07]);
+      k.add(paint(PAL.black, { uvs: 0.5 }), cbox(gw + 0.5, gh + 0.5, 0.14, 0.05), [0, 0, mz - 0.07]);
       for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) k.add(M.steel, prism(6, 0.07, 0.06), [sx * (gw / 2 + 0.1), sy * (gh / 2 + 0.1), mz + 0.01], RX);
       k.add(M.body, ringGeo(a + 0.7, b + 0.7, a + 0.06, b + 0.06, 1.7), [0, 0, -0.82]);
       k.add(M.steel, ringGeo(a + 0.86, b + 0.86, a + 0.36, b + 0.36, 0.16, 0.04), [0, 0, 0.92]);
       const per = PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b))), nb = Math.max(16, Math.round(per / 0.95));
-      for (let i = 0; i < nb; i++) { const t = (i / nb) * TAU; k.add(M.brass, prism(6, 0.075, 0.07), [Math.cos(t) * (a + 0.61), Math.sin(t) * (b + 0.61), 1.12], RX); }
+      for (let i = 0; i < nb; i++) { const [bx, by] = sqPt(a + 0.61, b + 0.61, (i / nb) * TAU); k.add(M.brass, prism(6, 0.075, 0.07), [bx, by, 1.12], RX); }
       for (const s of [-1, 1]) k.add(M.hz, cbox(0.5, 1.4, 0.3, 0.06), [s * (a + 0.66), 0, 0.2]);
       // the work lamp over the room + its cage
       k.add(M.dark, cbox(1.3, 0.3, 0.5, 0.06), [0, b + 0.9, 0.7]); k.add(liquid('#ffd9a0', { glow: 1.6 }), cbox(1.0, 0.12, 0.3, 0.04), [0, b + 0.74, 0.74]);
       for (let i = -2; i <= 2; i++) k.add(M.steel, cbox(0.04, 0.08, 0.5, 0.01), [i * 0.22, b + 0.66, 0.76]);
       // the iris membrane (closed at L1; opens when the camera dives in)
       const dg = new THREE.SphereGeometry(1, 30, 8, 0, TAU, 0, 0.7); dg.rotateX(PI / 2); dg.translate(0, 0, -Math.cos(0.7));
-      const ir = new THREE.Mesh(dg, irisMembrane(PAL.sinew, Math.sin(0.7))); ir.scale.set((a + 0.4) / Math.sin(0.7), (b + 0.4) / Math.sin(0.7), 1.4); ir.position.z = 1.02; ir.renderOrder = 8; fr.add(ir); sec.iris = ir;
+      const ir = new THREE.Mesh(dg, irisMembrane(PAL.sinew, Math.sin(0.7))); ir.scale.set(((a + 0.06) * 1.14) / Math.sin(0.7), ((b + 0.06) * 1.14) / Math.sin(0.7), 1.4); ir.position.z = 0.95; ir.renderOrder = 8; fr.add(ir); sec.iris = ir;
       // bone girders from the housing out into the meat
-      const bk = new Kit(); for (const t of [0.75 + (sec.no % 2) * 1.6, 3.9 + (sec.no % 2) * 1.6]) { const P = fr.localToWorld(V3(Math.cos(t) * (a + 0.7), Math.sin(t) * (b + 0.7), -0.3)), d = P.clone().sub(pos).setZ(0).normalize().multiplyScalar(0.75).add(V3(0, 0, -0.66)).normalize();
+      const bk = new Kit(); for (const t of [0.75 + (sec.no % 2) * 1.6, 3.9 + (sec.no % 2) * 1.6]) { const [qx, qy] = sqPt(a + 0.7, b + 0.7, t), P = fr.localToWorld(V3(qx, qy, -0.3)), d = P.clone().sub(pos).setZ(0).normalize().multiplyScalar(0.75).add(V3(0, 0, -0.66)).normalize();
         const bq = d.dot(P), cq = P.lengthSq() - (RIN - 0.6) ** 2, tt = -bq + Math.sqrt(Math.max(0, bq * bq - cq)); bones(bk, P, P.clone().addScaledVector(d, Math.min(tt, 10)), 0.5); }
       const bm = bk.mesh({ shadow: false, receive: true }); this.root.add(bm);
       sec.plateAt = [0, -(b + 1.35), 0.95];
     } else {
       W = gw + 1.9; H = gh + 1.9; sec.a = W / 2; sec.b = H / 2;
-      k.add(M.body, cbox(W, H, 0.36, 0.1), [0, 0, mz - 0.2]); k.add(paint(PAL.black), cbox(gw + 0.4, gh + 0.4, 0.06, 0.02), [0, 0, mz - 0.01]);
+      k.add(M.body, cbox(W, H, 0.36, 0.1), [0, 0, mz - 0.2]); k.add(paint(PAL.black, { uvs: 0.5 }), cbox(gw + 0.4, gh + 0.4, 0.06, 0.02), [0, 0, mz - 0.01]);
       for (const s of [-1, 1]) { k.add(M.trim, cbox(W + 0.2, 0.34, 0.5, 0.08), [0, s * (H / 2 + 0.05), mz + 0.02]); k.add(M.trim, cbox(0.34, H, 0.5, 0.08), [s * (W / 2 + 0.05), 0, mz + 0.02]); }
       k.add(M.hz, cbox(W * 0.6, 0.18, 0.06, 0.02), [0, -(H / 2 + 0.05), mz + 0.3]);
       for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { k.add(M.brass, prism(6, 0.12, 0.1), [sx * (W / 2 + 0.05), sy * (H / 2 + 0.05), mz + 0.3], RX);
@@ -243,7 +251,7 @@ export class TreeWorld {
         if (!gun) { const P = fr.localToWorld(V3(sx * (W / 2 - 0.6), sy * (H / 2 - 0.6), mz - 0.4)), Q = P.clone().normalize().multiplyScalar(RB - 0.6); const kk = new Kit(); seg(kk, M.steel, P, Q, 0.22, 6); kk.add(flesh(PAL.flesh, { glow: 0.1 }), new THREE.IcosahedronGeometry(0.9, 1), Q.toArray(), [0, 0, 0], [1, 1, 0.55]); const lm = kk.mesh({ shadow: true, receive: true }); this.root.add(lm); } }
       sec.plateAt = [0, -(H / 2 + 0.62), mz + 0.33];
       if (gun) { // hang the rack under the rifle: two chains of links + cables
-        const kk = new Kit(); for (const s of [-1, 1]) { const A = fr.localToWorld(V3(s * (W / 2 - 0.8), H / 2, mz)), B = V3(A.x + s * 1.2, 10.2, 10.5); seg(kk, M.steel, A, B, 0.16, 6); }
+        const kk = new Kit(); for (const s of [-1, 1]) { const A = fr.localToWorld(V3(s * (W / 2 - 0.8), H / 2, mz)), B = V3(A.x + s * 1.2, 11.6, 12); seg(kk, M.steel, A, B, 0.16, 6); }
         const lm = kk.mesh({ shadow: true, receive: true }); this.root.add(lm); }
     }
     sec.W = W; sec.H = H;
@@ -260,11 +268,15 @@ export class TreeWorld {
       sk.add(paint(PAL.crimson), cbox(1.0, 1.1, 0.5, 0.1), [0, 0, room ? 1.75 : 1.05]); sk.add(metal(PAL.steel2), new THREE.TorusGeometry(0.32, 0.08, 5, 10, PI), [0, 0.55, room ? 1.75 : 1.05]);
       sec.straps = sk.mesh({ shadow: true }); fr.add(sec.straps); sec.strapT = 0; }
     // hover outline + pick proxy
-    const og = room ? new THREE.TubeGeometry(new THREE.EllipseCurve(0, 0, sec.a + 0.95, sec.b + 0.95, 0, TAU).getPoints(64).reduce((c, p) => (c.points.push(V3(p.x, p.y, 0)), c), new THREE.CatmullRomCurve3([], true)), 64, 0.07, 4, true)
+    const og = room ? new THREE.TubeGeometry(new THREE.CatmullRomCurve3(Array.from({ length: 72 }, (_, i) => V3(...sqPt(sec.a + 0.95, sec.b + 0.95, (i / 72) * TAU), 0)), true), 96, 0.07, 4, true)
       : new THREE.TubeGeometry(new THREE.CatmullRomCurve3([V3(-W / 2 - 0.4, -H / 2 - 0.4), V3(W / 2 + 0.4, -H / 2 - 0.4), V3(W / 2 + 0.4, H / 2 + 0.4), V3(-W / 2 - 0.4, H / 2 + 0.4)], true, 'catmullrom', 0.02), 64, 0.07, 4, true);
     sec.outline = new THREE.Mesh(og, new THREE.MeshBasicMaterial({ color: PAL.hazard, transparent: true, opacity: 0, depthWrite: false })); sec.outline.position.z = room ? 1.2 : mz + 0.4; fr.add(sec.outline);
     sec.proxy = new THREE.Mesh(new THREE.BoxGeometry(W, H, 3)); sec.proxy.visible = false; sec.proxy.userData.pick = { kind: 'sec', pk }; fr.add(sec.proxy);
-    sec.tagAt = fr.localToWorld(V3(0, (room ? sec.b + 1.9 : H / 2 + 0.9), 1));
+    const RT = ROOM_TAGS[pk];
+    if (room && RT) { if (RT.length === 3) sec.tagAt = V3(...RT); else { const a = (RT[0] * PI) / 180, x = WIN[0] + Math.cos(a) * RT[1], y = WIN[1] + Math.sin(a) * RT[1]; sec.tagAt = V3(x, y, Math.sqrt(Math.max(1, RB * RB - x * x - y * y)) + 0.6); } sec.lead = true; }
+    else sec.tagAt = fr.localToWorld(V3(0, gun ? -(H / 2 + 2.2) : H / 2 + 0.9, 1));
+    if (room) { const d = fr.worldToLocal(sec.tagAt.clone()).setZ(0).normalize(), kk = sqK(d.x, d.y, sec.a + 0.86, sec.b + 0.86); sec.leadAt = fr.localToWorld(V3(d.x * kk, d.y * kk, 1.1)); }
+    else sec.leadAt = fr.localToWorld(V3(0, 0, 1.2));
     // sockets
     for (const n of lay.nodes) { const [px, py] = lay.pos[n.id]; const sl = { id: n.id, n, pk, sec, x: px, y: py, state: null, stage: 1, k: 0, jaw: 1.22, hov: 0, ph: Math.random() * TAU, pipesIn: [], pipesOut: [] }; sl.world = fr.localToWorld(V3(px, py, mz + 0.7)); sec.slots.push(sl); this.slots.set(n.id, sl); }
     // veins: header -> tier 0, req -> node (inside this branch)
@@ -284,7 +296,7 @@ export class TreeWorld {
     const k = new Kit(), vm = flesh('#6e1420', { tex: { fascia: 2.5, veins: 0.5, fat: 0 }, glow: 0.12 }), band = metal(PAL.brass);
     for (const sec of this.sections.values()) {
       const A = sec.frame.localToWorld(V3(sec.hx, 0, sec.mz + 0.12)), out = sec.frame.localToWorld(V3(sec.hx - 1.6, 0.4, sec.mz - 0.2));
-      let E; if (sec.room) E = A.clone().setZ(-RIN * 0.7).multiplyScalar(0.92); else if (sec.gun) E = V3(31, -9, 9); else E = A.clone().normalize().multiplyScalar(RB - 1);
+      let E; if (sec.room) E = A.clone().setZ(-RIN * 0.7).multiplyScalar(0.92); else if (sec.gun) E = V3(35, -10, 10); else E = A.clone().normalize().multiplyScalar(RB - 1);
       const mid = out.clone().lerp(E, 0.5).add(sec.room ? V3(0, 0, -2) : sec.gun ? V3(0, -3, 2) : A.clone().normalize().multiplyScalar(1.5));
       const c = new THREE.CatmullRomCurve3([A, out, mid, E]); k.add(vm, new THREE.TubeGeometry(c, 30, sec.gun ? 0.42 : 0.34, 7, false));
       for (const t of [0.22, 0.5, 0.78]) { const P = c.getPointAt(t), T = c.getTangentAt(t); k.add(band, prism(10, sec.gun ? 0.52 : 0.44, 0.22), P.toArray(), eulerTo(T)); }
@@ -301,7 +313,7 @@ export class TreeWorld {
     for (let i = 0; i < gn; i++) { let p; for (let j = 0; j < 20; j++) { p = V3((Math.random() - 0.5) * 40, (Math.random() - 0.5) * 34 - 8, -18 + Math.random() * 14); if (p.length() < RIN - 2) break; } this.gran.push({ p, s: 0.15 + Math.random() * 0.35, ph: Math.random() * TAU }); }
     this.root.add(gm); this.granMesh = gm;
     // sparks for installs
-    this.sparkMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ffe0a0', toneMapped: false }), 96); this.sparkMesh.frustumCulled = false; this.sparkMesh.count = 0; this.root.add(this.sparkMesh); this.sparks = [];
+    this.sparkMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshBasicMaterial({ color: '#ff9b3a', toneMapped: false }), 96); this.sparkMesh.frustumCulled = false; this.sparkMesh.count = 0; this.root.add(this.sparkMesh); this.sparks = [];
   }
   // one socket (cloned template: shared geometry, own lamp)
   buildSocket(sl) {
@@ -349,6 +361,11 @@ export class TreeWorld {
     const d = V3(-0.45, 0.62, 0.64).normalize(); this.key.target.position.copy(center); this.key.position.copy(center).addScaledVector(d, 120);
     const c = this.key.shadow.camera, r = Math.max(6, radius); if (Math.abs(c.right - r) > r * 0.05) { c.left = c.bottom = -r; c.right = c.top = r; c.updateProjectionMatrix(); }
   }
+  // L3 macro lamp: hangs between the lens and the part, a little above, fades with the level
+  macroAt(on, eye, look, dt) {
+    const m = this.macro; m.intensity += ((on ? 16 : 0) - m.intensity) * Math.min(1, dt * 5);
+    m.position.copy(look).lerp(eye, 0.4); m.position.y += 1.1;
+  }
   // ---------------------------------------------------------------- per frame
   update(dt, t) {
     this.t = t; U.time.value = t; const hb = t * 1.25, ph = hb - Math.floor(hb); U.beat.value = Math.exp(-ph * 9) + 0.55 * Math.exp(-Math.max(0, ph - 0.18) * 11) * (ph > 0.18 ? 1 : 0);
@@ -382,7 +399,7 @@ export class TreeWorld {
     this.gran.forEach((g, i) => { const p = V3(g.p.x + Math.sin(t * 0.3 + g.ph) * 0.4, g.p.y + Math.sin(t * 0.4 + g.ph * 2) * 0.5, g.p.z); q.setFromEuler(e.set(t * 0.2 + g.ph, g.ph, 0)); m.compose(p, q, sc.setScalar(g.s)); this.granMesh.setMatrixAt(i, m); });
     this.granMesh.instanceMatrix.needsUpdate = true;
     // sparks
-    let n = 0; for (const s of this.sparks) { s.life -= dt; if (s.life <= 0) continue; s.v.y -= 9 * dt; s.p.addScaledVector(s.v, dt); const z = s.size * Math.min(1, s.life * 4); m.compose(s.p, q.identity(), sc.set(z, z, z)); this.sparkMesh.setMatrixAt(n++, m); if (n >= 96) break; }
+    let n = 0; for (const s of this.sparks) { s.life -= dt; if (s.life <= 0) continue; s.v.y -= 9 * dt; s.p.addScaledVector(s.v, dt); const z = s.size * Math.min(1, s.life * 4), sp = s.v.length(); q.setFromUnitVectors(_z, _v.copy(s.v).divideScalar(sp || 1)); m.compose(s.p, q, sc.set(z * 0.6, z * 0.6, z * (1 + sp * 0.5))); this.sparkMesh.setMatrixAt(n++, m); if (n >= 96) break; }
     this.sparks = this.sparks.filter((s) => s.life > 0); this.sparkMesh.count = n; this.sparkMesh.instanceMatrix.needsUpdate = true;
   }
   tickSlot(sl, dt, t) {
@@ -424,5 +441,5 @@ export class TreeWorld {
     for (let i = 0; i < 26; i++) { const a = Math.random() * TAU, sp = 2 + Math.random() * 5; this.sparks.push({ p: P.clone().addScaledVector(R, Math.cos(a) * 0.5).addScaledVector(Up, Math.sin(a) * 0.5), v: R.clone().multiplyScalar(Math.cos(a) * sp).addScaledVector(Up, Math.sin(a) * sp + 2).addScaledVector(N, 1 + Math.random() * 3), life: 0.3 + Math.random() * 0.4, size: 0.05 + Math.random() * 0.06 }); }
   }
   // the whole machine's framing box (L1)
-  bounds() { return { c: V3(8, 1, 10), w: 122, h: 72 }; }
+  bounds() { return { c: V3(7.5, 3, 11), w: 124, h: 76 }; }
 }

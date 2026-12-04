@@ -110,6 +110,7 @@ body:not(.aiming) .xhair { display: none !important; }
 .area { position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: center; visibility: hidden; z-index: 5; pointer-events: none; }
 .area canvas { display: block; translate: 0 -110%; }
 .area.on { visibility: visible; }
+body:has(.area.on:not(.off)) .objective { translate: 0 calc(var(--px) * -60); opacity: 0; } /* the orders slip ducks while the sign hangs */
 .area.on canvas { animation: signDrop .9s steps(10) forwards; }
 .area.on.off canvas { animation: signUp .6s steps(6) forwards; }
 @keyframes signDrop { 0% { translate: 0 -110%; } 55% { translate: 0 calc(var(--px) * 3); } 75% { translate: 0 calc(var(--px) * -2); } 100% { translate: 0 0; } }
@@ -136,7 +137,7 @@ body:not(.aiming) .xhair { display: none !important; }
 .bossbar .btitle { font: calc(var(--u-mono) * var(--z2)) / calc(var(--px) * 6) var(--f-mono); color: #4a2e0c; letter-spacing: var(--px); text-shadow: 0 var(--px) 0 #e8c06a; }
 .bossbar.low .bname { color: #7a1018; }
 .hud:has(.bossbar.on) .fk-armory { bottom: calc(var(--px) * 3); }
-.hud:has(.bossbar.on) .radio { bottom: calc(var(--px) * 62); }
+body:has(.bossbar.on) .radio { bottom: calc(var(--px) * 62); }
 
 /* world prompts */
 .talkp, .mashp { position: absolute; left: 0; top: 0; display: none; align-items: center; gap: calc(var(--px) * 2); z-index: 4; }
@@ -277,7 +278,7 @@ body:not(.aiming) .xhair { display: none !important; }
 .ptabs { display: flex; gap: calc(var(--px) * 2); padding: 0 calc(var(--px) * 3) calc(var(--px) * 3); }
 .ptab { padding: calc(var(--px) * 2) calc(var(--px) * 6) calc(var(--px) * 3); border-style: solid; border-width: calc(var(--px) * 4); border-image: var(--fr-btn) 5 fill / calc(var(--px) * 4) stretch;
   font: calc(var(--u-alt) * var(--z2)) / calc(var(--px) * 8) var(--f-alt); color: var(--dim-t); text-shadow: var(--sh); }
-.ptab.on { border-image-source: var(--fr-btn-hot); color: #140a0a; text-shadow: none; }
+.ptab.on { border-image-source: var(--fr-btn-hot); color: var(--haz-t); }
 .ptab:hover:not(.on) { color: var(--bone-t); }
 .ppage.cols { display: grid; grid-template-columns: 1fr 1fr; gap: calc(var(--px) * 12); }
 .scol h3 { margin: 0 0 calc(var(--px) * 4); font: calc(var(--u-mono) * var(--z2)) / 1 var(--f-mono); color: var(--haz-t); letter-spacing: calc(var(--px) * 2); text-transform: uppercase; }
@@ -295,10 +296,11 @@ body:not(.aiming) .xhair { display: none !important; }
 .ftrack input::-webkit-slider-runnable-track { background: none; height: 100%; }
 .srow .lcd { flex: none; }
 .srow.sel { flex-wrap: wrap; }
+.srow.sel .sl { width: auto; white-space: nowrap; margin-right: calc(var(--px) * 40); }
 .seg { display: flex; gap: calc(var(--px) * 2); }
 .seg button, .cbtn { border-style: solid; border-width: calc(var(--px) * 4); border-image: var(--fr-btn) 5 fill / calc(var(--px) * 4) stretch; padding: var(--px) calc(var(--px) * 3) calc(var(--px) * 2);
   font: calc(var(--u-alt) * var(--z2)) / calc(var(--px) * 8) var(--f-alt); color: var(--bone-t); text-shadow: var(--sh); }
-.seg button.on { border-image-source: var(--fr-btn-hot); color: #140a0a; text-shadow: none; }
+.seg button.on { border-image-source: var(--fr-btn-hot); color: var(--haz-t); }
 .seg button:hover:not(.on), .cbtn:hover { color: var(--haz-t); }
 .sdesc { margin: 0 0 calc(var(--px) * 6) calc(var(--px) * 44); font: calc(var(--u-body) * var(--z2)) / calc(var(--px) * 8) var(--f-body); color: var(--dim-t); }
 .tsw { cursor: none; }

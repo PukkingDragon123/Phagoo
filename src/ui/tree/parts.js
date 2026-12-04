@@ -440,7 +440,7 @@ const K = {
     const c = B.sub([0, 0, 0.5]); c(M.glass, SP(0.14, 10, 6), [0, 0, 0]); B.anim(c.o, 'pulse', { amp: 0.1, speed: 3 }); B.lamp(SP(0.1, 10, 6), [0, 0, 0.5]);
   },
 };
-const CX = tubeX;
+const CX = (r, len, n = 12) => tubeX(n, r, len); // horizontal cylinder (r, length)
 
 // ---------------------------------------------------------------- node -> part (explicit art for every shipped gene; fallbacks keep new data working)
 export const ART = {
