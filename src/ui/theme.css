@@ -1,6 +1,9 @@
-/* LAB-INDUSTRIAL design tokens — shared by every UI file. Owner: UI agent (refine values, keep names).
-   Direction: grounded, worn, industrial research-lab equipment. Gunmetal + enamel paint + hazard stripes + label tape + CRT readouts.
-   BANNED: gradient-filled text, rainbow colours, neon glows, cartoon 3D extruded text (.t3d is gone), glassmorphism, soft drop-shadow blobs. */
+/* LAB-INDUSTRIAL design tokens — shared by every UI file (hud, menus, loadout, genome). Owner: UI agent. Keep names stable.
+   Direction: grounded, worn, industrial research-lab equipment. Gunmetal housings, cream enamel, label-maker tape, hazard
+   stripes, green phosphor CRT / LCD readouts, amber indicator lamps, glassware with specimen fluid.
+   Pixel-art kit (src/ui/pix.js) installs frames / patterns / sprites as CSS vars: --fr-*, --pt-*, --sp-* (see its header).
+   Crisp text: every font has a design-pixel base (--u-*); use font: calc(var(--u-x) * var(--zN)) so glyphs land on whole
+   screen pixels. Box sizes: calc(var(--px) * n). No radii, no blur, no gradient text, no glow halos, no neon. */
 @font-face { font-family: 'NarrowPixel'; src: url('./fonts/NarrowPixel.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'Superwide'; src: url('./fonts/Superwide.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'RuneMono'; src: url('./fonts/RuneMono.ttf') format('truetype'); font-display: block; }
@@ -10,32 +13,44 @@
 @font-face { font-family: 'NanoPlus'; src: url('./fonts/NanoPlus.ttf') format('truetype'); font-display: block; }
 
 :root {
-  /* type (legacy names kept so older rules still resolve) */
-  --f-display: 'NarrowPixel', 'RuneMono', monospace;  /* big condensed headings, counters, logo */
-  --f-head: 'Superwide', 'RuneMono', monospace;        /* stencilled equipment labels — small sizes only */
-  --f-num: 'NarrowPixel', 'RuneMono', monospace;      /* mechanical counters, ammo, HP */
-  --f-dig: 'NarrowPixel', 'RuneMono', monospace;
-  --f-body: 'PixelSans', 'QuestSquare', monospace;     /* body copy, dialogue */
-  --f-mono: 'RuneMono', 'PixelSans', monospace;        /* CRT readouts, serials, data */
-  --f-alt: 'QuestSquare', 'PixelSans', monospace;      /* buttons, tabs */
+  /* type */
+  --f-display: 'NarrowPixel', 'RuneMono', monospace;  /* condensed headings, counters, logo (cap 9 px) */
+  --f-head: 'Superwide', 'RuneMono', monospace;        /* stencilled equipment labels — small sizes only (cap 7 px) */
+  --f-num: 'NarrowPixel', 'RuneMono', monospace;       /* mechanical counters */
+  --f-dig: 'NarrowPixel', 'RuneMono', monospace;       /* ammo, HP, stats */
+  --f-body: 'PixelSans', 'QuestSquare', monospace;     /* body copy, dialogue (cap 7 px) */
+  --f-mono: 'RuneMono', 'PixelSans', monospace;        /* CRT readouts, serials (cap 5 px) */
+  --f-alt: 'QuestSquare', 'PixelSans', monospace;      /* buttons, tabs, tape labels (cap 7 px) */
   --f-bold: 'NanoPlus', 'PixelSans', monospace;        /* rare emphasis */
+  /* one design pixel of each font at 1:1 (font px per em) — crisp sizes are whole multiples */
+  --u-display: 15px; --u-num: 15px; --u-dig: 15px; --u-head: 10px; --u-body: 11px; --u-mono: 12px; --u-alt: 15px; --u-bold: 13px; --u-sans: 11px;
 
   /* lab-industrial palette */
   --void: #0c0d0e; --steel-0: #16181a; --steel-1: #212427; --steel-2: #2e3236; --steel-3: #43484d; --steel-4: #646a6f; --steel-5: #8d9396; --steel-6: #b9bdbd;
-  --enamel: #d8d2c2; --enamel-2: #b9b2a0; --enamel-3: #8c8676;      /* painted equipment housings */
-  --tape: #e9e2c8; --tape-ink: #1d1c18;                              /* label-maker tape */
-  --hazard: #e3a823; --hazard-2: #b47f12; --warn: #d4561e; --alarm: #c42b25; --ok: #6faa3c;
+  --enamel: #d8d2c2; --enamel-2: #b9b2a0; --enamel-3: #8c8676; --enamel-4: #5e5a4f;   /* painted equipment housings */
+  --tape: #e9e2c8; --tape-2: #c9c1a3; --tape-ink: #1d1c18;                              /* label-maker tape */
+  --hazard: #e3a823; --hazard-2: #b47f12; --warn: #d4561e; --alarm: #c42b25; --alarm-2: #7a1814; --ok: #6faa3c;
   --rust: #7f4526; --grime: #3a3327; --oil: #1c1a16;
-  --crt: #86f2a2; --crt-dim: #2f7a47; --crt-bg: #07140c; --amber: #ffb648; --amber-dim: #8a5a1c; --amber-bg: #160d04;
-  --fluid: #9de06a; --fluid-dim: #3f6a26; --glass: #a9c8c2;            /* specimen fluid / glassware */
-  --ink: #e6e1d3; --ink2: #b4ae9e; --ink3: #7c776b; --ink-dark: #1d1c18;
-  /* legacy aliases (old rules) */
-  --plasma: var(--steel-1); --plasma2: var(--steel-2); --plasma3: var(--steel-3); --nucleus: var(--hazard); --cyto: var(--crt); --atp: var(--hazard); --dna: var(--warn); --acid: var(--fluid); --blood: var(--alarm); --olive: #5d6436; --khaki: var(--enamel-2);
+  --crt: #86f2a2; --crt-2: #4fc07a; --crt-dim: #2f7a47; --crt-bg: #07140c; --crt-bg2: #0c2216;
+  --amber: #ffb648; --amber-dim: #8a5a1c; --amber-bg: #160d04;
+  --fluid: #9de06a; --fluid-dim: #3f6a26; --glass: #a9c8c2;
+  --ink: #e6e1d3; --ink2: #b4ae9e; --ink3: #7c776b; --ink4: #55524a; --ink-dark: #1d1c18;
+  --hud-bg: #212427; --card-bg: #1b1d20; --mute: #7c776b;
+
+  /* legacy aliases (older rules in other files still resolve to the industrial palette) */
+  --plasma: var(--steel-1); --plasma2: var(--steel-2); --plasma3: var(--steel-3); --plasma4: var(--steel-4);
+  --nucleus: var(--hazard); --nucleus-hi: var(--enamel); --nucleus-lo: var(--hazard-2);
+  --cyto: var(--crt); --cyto-hi: #c8f8d4; --cyto-lo: var(--crt-dim);
+  --atp: var(--hazard); --atp-hi: #f4d27a; --atp-lo: var(--hazard-2);
+  --dna: var(--warn); --dna-hi: #e8936a; --dna-lo: #6a2a10;
+  --acid: var(--fluid); --acid-hi: #d2f0b4; --acid-lo: var(--fluid-dim);
+  --blood: var(--alarm); --blood-hi: #e86a5a; --blood-lo: var(--alarm-2);
+  --ox: var(--warn); --olive: #5d6436; --olive-hi: #8a9454; --olive-lo: #2e3218; --khaki: var(--enamel-2); --steel: var(--steel-5);
 
   --px: 2px; --z1: 1; --z2: 2; --z3: 3; --z4: 4; --z6: 6; --z8: 8; --z12: 12;
 }
 @media (min-height: 900px) { :root { --px: 3px; --z1: 2; --z2: 3; --z3: 4; --z4: 6; --z6: 9; --z8: 12; --z12: 18; } }
 @media (min-height: 1400px) { :root { --px: 4px; --z1: 2; --z2: 4; --z3: 6; --z4: 8; --z6: 12; --z8: 16; --z12: 24; } }
 
-/* neutralise any leftover .t3d usage until owners remove it */
+/* neutralise any leftover .t3d usage (other owners) — plain ink text */
 .t3d { background: none !important; -webkit-text-fill-color: currentColor !important; filter: none !important; color: inherit; }

@@ -1,0 +1,3 @@
+// parts icons
+export default {
+};

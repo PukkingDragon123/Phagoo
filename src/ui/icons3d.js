@@ -1,7 +1,11 @@
-// 3D icon studio: every icon is a real-time render of the actual game models (PBR, studio lights, env reflections),
-// baked once at load into 8-frame animated canvases. API: ICONS, getIcon(name, frame), drawIcon(ctx, name, x, y, scale, t).
+// PHAGOO icons. Every UI icon is HAND-PIXELED sprite art: 20×20 character grids in one shared, hue-shifted palette
+// (src/ui/sprites/*). No 3D bakes. Frames are nearest-neighbour upscaled only.
+//   getIconSprite(name, f) → native 20×20 sprite (ICON_PX)           — draw at integer multiples of the UI art pixel
+//   getIconArt(name, f)    → 40×40 art canvas (sprite ×2, ICON_ART)  — legacy "native art" size the HUD/menus draw 1:1
+//   getIcon(name, f)       → SIZE×SIZE canvas (sprite ×6), made on demand
+//   drawIcon(ctx, name, x, y, scale, t), ICONS[name] = { title, frames, w, h, group }, buildIcons(onProgress)
+// The live 3D models (DEF / buildIconModel) are kept for in-scene use (hud3d etc.); they are no longer baked into icons.
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CellModel } from '../entities/cellModel.js';
 import { Enemy } from '../entities/enemies.js';
 import { Boss } from '../entities/boss.js';
@@ -9,17 +13,44 @@ import { part, partInPlace, geometryOf } from '../gfx/assets.js';
 import { upgradeMaterial, cellMaterial, fleshMaterial } from '../gfx/materials.js';
 import { Face, faceDecal } from '../gfx/face.js';
 import { TAU } from '../core/math.js';
+import { SPRITES, ALIAS, PX, rasterize, upscale } from './sprites/index.js';
 
-const SIZE = 128, SS = 2, FRAMES = 8;
+export const ICON_PX = PX;                 // 20: native sprite size
+export const ICON_ART = PX * 2;            // 40: art canvas (sprite pixels doubled)
+const SIZE = PX * 6;                       // 120: getIcon() size (integer multiple of both)
 export const ICONS = {};
-const cache = {};
-const blank = (() => { const c = document.createElement('canvas'); c.width = c.height = SIZE; return c; })();
-export function getIcon(name, frame = 0) { const f = cache[name]; return f ? f[((frame % f.length) + f.length) % f.length] : blank; }
-// the raw 40×40 pixel-art frame (1 art px per pixel) — draw it at whole-number scales for crisp UI icons
-export const ICON_ART = 40;
-const artCache = {}; const blankArt = (() => { const c = document.createElement('canvas'); c.width = c.height = 40; return c; })();
-export function getIconArt(name, frame = 0) { const f = artCache[name]; return f ? f[((frame % f.length) + f.length) % f.length] : blankArt; }
-export function drawIcon(ctx, name, x, y, scale = 1, t = 0) { const f = cache[name]; if (!f) return; const img = f[Math.floor(t * 8) % f.length]; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, Math.round(x), Math.round(y), img.width * scale, img.height * scale); }
+const sprites = {}, arts = {}, bigs = {};
+const mk = (n) => { const c = document.createElement('canvas'); c.width = c.height = n; return c; };
+const blank = mk(SIZE), blankArt = mk(ICON_ART), blankSprite = mk(PX);
+const pick = (f, frame) => f[((Math.floor(frame) % f.length) + f.length) % f.length];
+const real = (name) => (sprites[name] ? name : ALIAS[name]);
+export function getIconSprite(name, frame = 0) { const f = sprites[real(name)]; return f ? pick(f, frame) : blankSprite; }
+export function getIconArt(name, frame = 0) { const f = arts[real(name)]; return f ? pick(f, frame) : blankArt; }
+export function getIcon(name, frame = 0) {
+  const n = real(name), f = sprites[n]; if (!f) return blank;
+  const b = (bigs[n] ||= []), i = ((Math.floor(frame) % f.length) + f.length) % f.length;
+  return (b[i] ||= upscale(f[i], SIZE / PX));
+}
+export function drawIcon(ctx, name, x, y, scale = 1, t = 0) {
+  const n = real(name), f = sprites[n]; if (!f) return; const img = getIcon(n, Math.floor(t * 8));
+  const was = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(img, Math.round(x), Math.round(y), Math.round(img.width * scale), Math.round(img.height * scale)); ctx.imageSmoothingEnabled = was;
+}
+function register(name, def) {
+  const fr = rasterize(def); sprites[name] = fr; arts[name] = fr.map((c) => upscale(c, 2));
+  ICONS[name] = { title: name, frames: fr.length, w: SIZE, h: SIZE, group: def.g || DEF[name]?.[0] || 'misc' };
+}
+/** rasterise every sprite (fast: plain 2D canvas). Keeps reporting progress for the loading screen. */
+export async function buildIcons(onProgress) {
+  const names = Object.keys(SPRITES); let done = 0;
+  for (const name of names) {
+    try { register(name, SPRITES[name]); } catch (e) { console.warn('icon', name, e); }
+    done++; if (done % 12 === 0) { onProgress?.(done / names.length); await new Promise((r) => setTimeout(r, 0)); }
+  }
+  for (const [a, n] of Object.entries(ALIAS)) if (ICONS[n] && !ICONS[a]) ICONS[a] = { ...ICONS[n], title: a };
+  onProgress?.(1);
+}
+
 
 // ---------- shared helpers ----------
 const STUB = () => ({ scene: new THREE.Scene(), sfx() {}, floatText() {}, room: null, entities: [], player: null });
@@ -130,71 +161,6 @@ const DEF = {
   slot_empty: ['slot', () => { const root = new THREE.Group(); const t = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.12, 4, 12), metal(0xe8d8e0, 0.3)); root.add(t); const d = new THREE.Mesh(new THREE.CircleGeometry(1.15, 10), new THREE.MeshPhysicalMaterial({ color: 0x1a0610, roughness: 0.2, clearcoat: 1, transparent: true, opacity: 0.85 })); d.position.z = -0.05; root.add(d); return { root, frame: () => {}, view: { pad: 1.05 } }; }],
   slot_locked: ['slot', () => { const root = new THREE.Group(); const t = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.12, 4, 12), metal(0x8a7880, 0.4)); root.add(t); const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.7, 0.35), metal(0xffc860, 0.25)); body.position.y = -0.2; root.add(body); const sh = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.08, 4, 12, Math.PI), metal(0xd8d8e8, 0.2)); sh.position.y = 0.15; root.add(sh); const kh = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.4, 8).rotateX(Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x200810 })); kh.position.set(0, -0.2, 0.05); root.add(kh); return { root, frame: (u) => (root.rotation.y = Math.sin(u * TAU) * 0.25), view: { pad: 1.05 } }; }],
 };
-const CARD = { ability: ['#3a0a18', '#120308', '#ff8fb1'], passive: ['#2a0e3a', '#0c0412', '#c8a0ff'], part: ['#0a2a30', '#03100f', '#7ae8e0'], item: ['#3a2808', '#120a02', '#ffd36b'], enemy: ['#1e2a08', '#080c02', '#b8ff60'], face: ['#3a0a1c', '#14030a', '#ffb0c8'] };
-
-function drawCard(g, group, name) {
-  const C = CARD[name === 'enemy_cancer' || name === 'enemy_boss_plaque' ? 'enemy' : group]; if (!C) return; const S = SIZE * SS, r = S * 0.17, p = S * 0.03;
-  const isEvil = name === 'enemy_cancer'; const c0 = isEvil ? '#2a0820' : C[0], c1 = C[1], rim = isEvil ? '#ff5ab8' : name === 'enemy_boss_plaque' ? '#ffcf60' : C[2];
-  const rr = (x, y, w, h2, rad) => { g.beginPath(); g.moveTo(x + rad, y); g.arcTo(x + w, y, x + w, y + h2, rad); g.arcTo(x + w, y + h2, x, y + h2, rad); g.arcTo(x, y + h2, x, y, rad); g.arcTo(x, y, x + w, y, rad); g.closePath(); };
-  if (group === 'face') { g.beginPath(); g.arc(S / 2, S / 2, S / 2 - p, 0, TAU); } else rr(p, p, S - 2 * p, S - 2 * p, r);
-  const gr = g.createRadialGradient(S * 0.5, S * 0.42, S * 0.05, S * 0.5, S * 0.5, S * 0.7); gr.addColorStop(0, c0); gr.addColorStop(1, c1); g.fillStyle = gr; g.fill();
-  g.save(); g.clip(); // soft bokeh cells
-  for (let i = 0; i < 7; i++) { const x = ((i * 97) % 100) / 100 * S, y = ((i * 53 + 20) % 100) / 100 * S, rad = S * (0.05 + (i % 3) * 0.04); const bg = g.createRadialGradient(x, y, 0, x, y, rad); bg.addColorStop(0, rim + '22'); bg.addColorStop(1, rim + '00'); g.fillStyle = bg; g.fillRect(x - rad, y - rad, rad * 2, rad * 2); }
-  const sh = g.createLinearGradient(0, 0, 0, S); sh.addColorStop(0, 'rgba(255,255,255,0.10)'); sh.addColorStop(0.45, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(0,0,0,0.35)'); g.fillStyle = sh; g.fillRect(0, 0, S, S); g.restore();
-  // gilded double rim
-  const gold = g.createLinearGradient(0, 0, S, S); gold.addColorStop(0, '#fff4cc'); gold.addColorStop(0.28, '#e2b252'); gold.addColorStop(0.5, '#7e5214'); gold.addColorStop(0.72, '#f4d68a'); gold.addColorStop(1, '#a8721e');
-  g.lineWidth = S * 0.03; g.strokeStyle = gold; g.stroke();
-  const q = p + S * 0.035; if (group === 'face') { g.beginPath(); g.arc(S / 2, S / 2, S / 2 - q, 0, TAU); } else rr(q, q, S - 2 * q, S - 2 * q, r * 0.8);
-  g.lineWidth = S * 0.007; g.strokeStyle = rim + '88'; g.stroke();
-}
-function drawGloss(g, group) { if (group === 'trophy' || group === 'slot') return; const S = SIZE * SS; g.save(); g.globalCompositeOperation = 'lighter'; const gr = g.createLinearGradient(0, 0, 0, S * 0.5); gr.addColorStop(0, 'rgba(255,255,255,0.10)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = gr; g.beginPath(); g.ellipse(S * 0.5, S * 0.06, S * 0.42, S * 0.2, 0, 0, TAU); g.fill(); g.restore(); }
-
-let R = null;
-// 3D render -> 40px pixel sprite: area-downsample, binary alpha, 8-level palette, 1px dark sel-out, nearest upscale.
-const PX = 40; let _pc = null;
-function pixelize(src, group) {
-  if (!_pc) { _pc = document.createElement('canvas'); _pc.width = _pc.height = PX; }
-  const pg = _pc.getContext('2d', { willReadFrequently: true }); pg.clearRect(0, 0, PX, PX); pg.imageSmoothingEnabled = true; pg.imageSmoothingQuality = 'high'; pg.drawImage(src, 0, 0, PX, PX);
-  const id = pg.getImageData(0, 0, PX, PX), d = id.data, on = new Uint8Array(PX * PX), q = (v) => Math.round((v / 255) * 7) * (255 / 7);
-  for (let k = 0; k < PX * PX; k++) { if (d[k * 4 + 3] > 96) { on[k] = 1; d[k * 4] = q(d[k * 4]); d[k * 4 + 1] = q(d[k * 4 + 1]); d[k * 4 + 2] = q(d[k * 4 + 2]); d[k * 4 + 3] = 255; } else d[k * 4 + 3] = 0; }
-  for (let y = 0; y < PX; y++) for (let x = 0; x < PX; x++) { const k = y * PX + x; if (on[k]) { const e = (X, Y) => X < 0 || Y < 0 || X >= PX || Y >= PX || !on[Y * PX + X]; if (e(x - 1, y) || e(x + 1, y) || e(x, y - 1) || e(x, y + 1)) { d[k * 4] *= 0.35; d[k * 4 + 1] *= 0.3; d[k * 4 + 2] *= 0.4; } } }
-  pg.putImageData(id, 0, 0);
-  const out = document.createElement('canvas'); out.width = out.height = SIZE; const og = out.getContext('2d'); og.imageSmoothingEnabled = false;
-  if (group === 'face') { og.fillStyle = '#fff'; og.fillRect(8, 4, SIZE - 16, SIZE - 8); og.fillRect(4, 8, SIZE - 8, SIZE - 16); }
-  og.drawImage(_pc, 0, 0, SIZE, SIZE); const art = document.createElement('canvas'); art.width = art.height = PX; art.getContext('2d').drawImage(_pc, 0, 0); out.art = art; return out;
-}
-export async function buildIcons(onProgress) {
-  const W = SIZE * SS; const canvas = document.createElement('canvas'); canvas.width = canvas.height = W;
-  R = new THREE.WebGLRenderer({ canvas, alpha: true, antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' });
-  R.setPixelRatio(1); R.setSize(W, W, false); R.toneMapping = THREE.AgXToneMapping; R.toneMappingExposure = 1.25; R.outputColorSpace = THREE.SRGBColorSpace; R.setClearColor(0x000000, 0);
-  const pm = new THREE.PMREMGenerator(R); const env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
-  const names = Object.keys(DEF); let done = 0;
-  const work = document.createElement('canvas'); work.width = work.height = W; const wg = work.getContext('2d');
-  for (const name of names) {
-    const [group, build] = DEF[name]; let res;
-    try { res = build(); } catch (e) { console.warn('icon', name, e); done++; continue; }
-    const scene = new THREE.Scene(); scene.environment = env; scene.add(res.root);
-    scene.add(new THREE.HemisphereLight(0xfff2f6, 0x401020, 1.1)); const k = new THREE.DirectionalLight(0xfff4ea, 3.2); k.position.set(3, 5, 6); scene.add(k);
-    const rim = new THREE.DirectionalLight(group === 'enemy' ? 0xb8ff80 : group === 'passive' ? 0xd0a0ff : group === 'part' ? 0x80fff0 : 0xff9ab8, 5); rim.position.set(-5, 2, -4); scene.add(rim); const fill = new THREE.DirectionalLight(0x9ad8ff, 1.2); fill.position.set(4, -3, 2); scene.add(fill);
-    const cam = new THREE.PerspectiveCamera(26, 1, 0.05, 200); const v = res.view || {};
-    res.frame?.(0); res.root.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(res.root); const sph = box.getBoundingSphere(new THREE.Sphere()); const ctr = sph.center; if (v.dy) ctr.y += v.dy * sph.radius;
-    const dist = (sph.radius * (v.pad ?? 1.12) * (group === 'item' ? 0.72 : 0.9)) / Math.sin((cam.fov * Math.PI) / 360); const yaw = v.yaw ?? 0.12, pitch = v.pitch ?? 0.12;
-    cam.position.set(ctr.x + Math.sin(yaw) * dist, ctr.y + Math.sin(pitch) * dist, ctr.z + Math.cos(yaw) * Math.cos(pitch) * dist); cam.lookAt(ctr);
-    const frames = [];
-    for (let f = 0; f < FRAMES; f++) {
-      res.frame?.(f / FRAMES); R.clear(); R.render(scene, cam);
-      frames.push(pixelize(canvas, group));
-    }
-    cache[name] = frames; artCache[name] = frames.map((f) => f.art); ICONS[name] = { title: name, frames: FRAMES, w: SIZE, h: SIZE, group };
-    scene.traverse((o) => { if (o.isMesh && o.geometry && !o.geometry.userData?.shared) { /* geometries may be shared with GLB store; leave them */ } });
-    done++; onProgress?.(done / names.length);
-    if (done % 3 === 0) await new Promise((r) => setTimeout(r, 0));
-  }
-  pm.dispose(); R.dispose(); R.forceContextLoss?.(); R = null;
-}
-
-
 // Live 3D model for an icon (used by the diegetic HUD cells): { root, frame(u), view, group } or null.
 export function buildIconModel(name) { const d = DEF[name]; if (!d) return null; try { const r = d[1](); return { ...r, group: d[0] }; } catch (e) { console.warn('iconModel', name, e); return null; } }
 

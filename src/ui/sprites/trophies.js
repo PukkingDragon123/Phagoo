@@ -1,0 +1,3 @@
+// trophies icons
+export default {
+};

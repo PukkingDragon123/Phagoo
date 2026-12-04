@@ -1,0 +1,3 @@
+// passives icons
+export default {
+};
