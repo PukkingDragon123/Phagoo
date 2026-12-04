@@ -15,7 +15,7 @@ import * as THREE from 'three';
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
 import { getIconArt, getIconSprite, ICONS } from './icons3d.js';
-import { gunSprite, hudDigits } from './hud3d.js';
+import { gunSprite, hudDigits, hudStage } from './hud3d.js';
 import { Vitals, Armory, iconInto } from './cell/fieldkit.js';
 import { Relief, col3, hash2, stencil, stamp } from './cell/relief.js';
 import { paintKind, chevrons, artCanvas, INK } from './cell/kit.js';
@@ -66,7 +66,7 @@ const BONE = '#ecdcc0', HAZ = '#e8ac1c', BLOOD = '#c8202c';
 /** a short steel chain hanging from y0 to y1 at x: alternating face-on rings and edge-on links */
 function chain(R, x, y0, y1) { for (let y = y0, k = 0; y < y1; y += 3, k++) { if (k % 2 === 0) R.solid(R.sub(R.ellipse(x, y + 2, 2, 2.6), R.ellipse(x, y + 2, 0.9, 1.4)), { z: 1, h: 1.2, profile: 'dome', mat: 'steel' }); else R.solid(R.rect(x - 0.5, y, 1, 5), { z: 1.6, h: 1, profile: 'cylX', mat: 'steel' }); } }
 /** the words on a sign: stencil paint with a dark painted shadow one art px down-right (no glow) */
-function sprayText(R, str, x, y, o) { const m = R.text(str, x, y, o); const sh = R.text(str, x + 1, y + 1, o); R.paint(R.sub(sh, m), '#0a0606', { a: 0.6 }); R.paint(m, o.col || BONE, { a: 0.96, wear: o.wear ?? 0.08, seed: o.seed }); return m; }
+function sprayText(R, str, x, y, o) { return R.label(str, x, y, { ...o, col: o.col || BONE, mode: 'ink' }); }
 const meas = (t, f, s, ls = 0) => Math.ceil(Relief.measure(t, f, s, ls));
 function render(R) { return R.render({ rim: INK, rimA: 0.95, drop: [2, 2], dropA: 0.45, shadowLen: 10 }); }
 
@@ -105,8 +105,8 @@ function cutBand(text, sub, icon, seed) {
   R.solid(m, { h: 2.6, bevel: 1.6, mat: 'hazard', seed }); R.chips(m, { seed, amt: 1.3, primer: '#4e1e16', metal: '#c4c8ca' }); R.scratches(m, 10, { seed, col: '#f8dc80' }); R.grime(m, { k: 0.35, bottom: true, y0: H * 0.5, span: H * 0.5, seed });
   chevrons(R, R.and(m, R.or(R.rect(0, 1, W, 4), R.rect(0, H - 7, W, 4))), { col: '#16110d', k: 8, seed, wear: 0.1 });
   let x0 = 18; if (hasI) { const cx = 30, cy = H / 2 - 1, gm = R.ellipse(cx, cy, 13); R.solid(R.sub(R.ellipse(cx, cy, 16), gm), { z: 2.6, h: 2.4, profile: 'round', mat: 'black', bevel: 1.5 }); R.solid(gm, { z: 1.4, h: 0.4, profile: 'flat', mat: 'glassIn', col: '#1c1214' }); iconInto(R, icon, cx - 10, Math.round(cy - 10), 2.2, gm, 0); R.glass(gm, { h: 3, profile: 'dome', k: 0.8 }); x0 = 52; }
-  const cx = x0 + (W - x0 - 16) / 2; R.paint(R.and(m, R.text(text, cx, sub ? 7 : 13, { font: 'Superwide', size: 20, ls: 2, align: 'center' })), '#16110d', { a: 0.95, wear: 0.06, seed });
-  if (sub) R.paint(R.and(m, R.text(sub, cx, 29, { font: 'RuneMono', size: 12, ls: 1, align: 'center' })), '#3a1a08', { a: 0.9, seed });
+  const cx = x0 + (W - x0 - 16) / 2; R.label(text, cx, sub ? 7 : 13, { font: 'Superwide', size: 20, ls: 2, align: 'center', col: '#16110d', mode: 'stamp', a: 1 });
+  if (sub) R.label(sub, cx, 29, { font: 'RuneMono', size: 12, ls: 1, align: 'center', col: '#3a1a08', mode: 'stamp', a: 1 });
   return render(R);
 }
 /** quarantine placard behind the boss name (the letters are DOM so they can slam in one by one) */
@@ -235,7 +235,7 @@ export class HUD {
     if (near || P.shield?.broken || P.shield?.up || P.gun?.reloading || P.focusing || Object.values(P.cds || {}).some((v) => v > 0)) this.combatT = Math.max(this.combatT, near ? 3 : 1.2);
     const masks = P.masks ?? Math.ceil((P.hp / (P.maxHp || 1)) * 5 - 1e-6), lowHp = masks <= 1 && !P.dead; if (lowHp !== this._lowHp) { this._lowHp = lowHp; this.el.classList.toggle('lowhp', lowHp); }
     this.combatT -= dt; const calm = this.combatT <= 0; if (calm !== this._calm) { this._calm = calm; this.el.classList.toggle('calm', calm); }
-    if (this.visible) { this.vitals.update(dt, P, calm); this.armory.update(dt, P); }
+    if (this.visible) { this.vitals.update(dt, P, calm); this.armory.update(dt, P); hudStage().render(); }
     if (this.bossRef) this.drawBoss(dt);
     this.slA = damp(this.slA, 0, 3, dt); this.drawSpeed();
   }

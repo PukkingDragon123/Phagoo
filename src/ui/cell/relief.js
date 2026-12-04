@@ -10,10 +10,32 @@
 //   R.deboss(R.text('PHAGOO', 6, 8, { font: 'Superwide', size: 10 }), 1);
 //   R.chips(m, { seed: 3 }); const canvas = R.render({ rim: true, drop: [2, 2] });
 // the UI fonts (src/ui/fonts), registered here so canvas text never rasterises with a fallback face (pix.js re-exports this)
-const FONT_FILES = { NarrowPixel: new URL('../fonts/NarrowPixel.ttf', import.meta.url), Superwide: new URL('../fonts/Superwide.ttf', import.meta.url), RuneMono: new URL('../fonts/RuneMono.ttf', import.meta.url), PixelSans: new URL('../fonts/PixelSans.ttf', import.meta.url), QuestSquare: new URL('../fonts/QuestSquare.ttf', import.meta.url) };
+const FONT_FILES = { Alagard: new URL('../fonts/Alagard.ttf', import.meta.url), NarrowPixel: new URL('../fonts/NarrowPixel.ttf', import.meta.url), Superwide: new URL('../fonts/Superwide.ttf', import.meta.url), RuneMono: new URL('../fonts/RuneMono.ttf', import.meta.url), PixelSans: new URL('../fonts/PixelSans.ttf', import.meta.url), QuestSquare: new URL('../fonts/QuestSquare.ttf', import.meta.url) };
 export const fontsReady = (async () => {
   try { await Promise.all(Object.entries(FONT_FILES).map(async ([fam, u]) => { if ([...document.fonts].some((f) => f.family.replace(/"/g, '') === fam && f.status === 'loaded')) return; const f = new FontFace(fam, `url(${u.href})`); await f.load(); document.fonts.add(f); })); } catch (e) { console.warn('fonts', e); }
 })();
+
+// ---------------------------------------------------------------- render scale + type
+// Every object is modelled in ART units (1 unit = --px CSS px of layout) but RENDERED at device resolution: render() supersamples
+// the fields s× (s = --px × devicePixelRatio) so silhouettes, bevels, speculars and type are native-res, not chunky blocks.
+let _ss = 0;
+export function renderScale() { if (!_ss) { const px = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--px')) || 2; _ss = Math.max(1, Math.round(px * (devicePixelRatio || 1))); } return _ss; }
+addEventListener('resize', () => { _ss = 0; });
+// the ONE UI face is Alagard (16px pixel grid): legacy face names map to an Alagard size that snaps to 16 / 32 / 48 device px
+export const UI_FONT = 'Alagard';
+const FONT_K = { Superwide: 1.6, RuneMono: 0.75, PixelSans: 1.45, NarrowPixel: 1.05, QuestSquare: 1.05, Alagard: 1 };
+export function devSize(size = 12, font = 'RuneMono', s = renderScale()) { return Math.max(16, Math.round((size * (FONT_K[font] ?? 1) * s) / 16) * 16); }
+const INKC = '#140a0a';
+function drawLabel(g, t, s) {
+  const dev = devSize(t.size, t.font, s); g.font = `${dev}px "${UI_FONT}"`; g.textBaseline = 'top'; const ls = (t.ls || 0) * s; if ('letterSpacing' in g) g.letterSpacing = ls + 'px';
+  const tw = g.measureText(t.str).width - ls; let X = t.x * s; if (t.align === 'center') X -= tw / 2; else if (t.align === 'right') X -= tw; X = Math.round(X); const Y = Math.round(t.y * s - dev * 0.06), o = Math.max(1, Math.round(s / 2));
+  g.save(); g.globalAlpha = t.a ?? 1;
+  if (t.mode === 'stamp') { g.fillStyle = 'rgba(255,236,206,0.28)'; g.fillText(t.str, X + o, Y + o); g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillText(t.str, X - 1, Y - 1); }
+  else if (t.mode === 'paint') { g.fillStyle = 'rgba(10,6,6,0.7)'; g.fillText(t.str, X + o, Y + o); }
+  else { g.fillStyle = INKC; for (let dy = -o; dy <= o; dy++) for (let dx = -o; dx <= o; dx++) if (dx || dy) g.fillText(t.str, X + dx, Y + dy); g.fillText(t.str, X + o, Y + o * 2); }
+  g.fillStyle = t.col || '#ecdcc0'; g.fillText(t.str, X, Y); g.restore(); if ('letterSpacing' in g) g.letterSpacing = '0px';
+}
+const sharp = (t, k) => (t - 0.5) * k + 0.5 < 0 ? 0 : (t - 0.5) * k + 0.5 > 1 ? 1 : (t - 0.5) * k + 0.5;
 
 // ---------------------------------------------------------------- colour helpers (floats 0..1)
 const HEXC = new Map();
@@ -86,7 +108,7 @@ export class Relief {
     this.w = w = Math.max(1, Math.round(w)); this.h = h = Math.max(1, Math.round(h)); const N = w * h;
     this.H = new Float32Array(N); this.A = new Float32Array(N * 3); this.C = new Uint8Array(N); this.M = new Uint8Array(N);
     this.E = new Float32Array(N * 3); this.G = new Float32Array(N); this.GH = new Float32Array(N); this.mats = [MATS.olive]; this.mid = new Map();
-    this.seed = o.seed ?? 1; this.light = o.light || [-0.52, -0.72, 0.78];
+    this.seed = o.seed ?? 1; this.light = o.light || [-0.52, -0.72, 0.78]; this.overlay = [];
   }
   matIndex(m) { const d = typeof m === 'string' ? MATS[m] || MATS.olive : m; let i = this.mid.get(d); if (i == null) { i = this.mats.length; this.mats.push(d); this.mid.set(d, i); } return i; }
   // ------------------------------------------------------------ masks
@@ -113,14 +135,39 @@ export class Relief {
   line(x0, y0, x1, y1, wd = 1) { return this.draw((g) => { g.lineWidth = wd; g.lineCap = 'square'; g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); }); }
   /** text glyph mask (crisp: rendered at the font's pixel size, alpha thresholded). align: left | center | right; returns mask (+ .box) */
   text(str, x, y, o = {}) {
-    const font = o.font || 'RuneMono', size = o.size || 12, { w, h } = this, g = scratch(w, h);
-    g.font = `${size}px "${font}"`; g.textBaseline = 'top'; if ('letterSpacing' in g) g.letterSpacing = (o.ls || 0) + 'px';
+    const ss = renderScale(), size = devSize(o.size || 12, o.font || 'RuneMono', ss) / ss, { w, h } = this, g = scratch(w, h);
+    g.font = `${size}px "${UI_FONT}"`; g.textBaseline = 'top'; if ('letterSpacing' in g) g.letterSpacing = (o.ls || 0) + 'px';
     const tw = g.measureText(str).width, X = Math.round(o.align === 'center' ? x - tw / 2 : o.align === 'right' ? x - tw : x);
     g.fillStyle = '#fff'; g.fillText(str, X, Math.round(y)); if ('letterSpacing' in g) g.letterSpacing = '0px';
     const d = g.getImageData(0, 0, w, h).data, m = new Uint8Array(w * h); for (let i = 0; i < m.length; i++) m[i] = d[i * 4 + 3] > 110 ? 1 : 0;
     m.box = { x: X, w: Math.ceil(tw) }; return m;
   }
-  static measure(str, font = 'RuneMono', size = 12, ls = 0) { const g = scratch(4, 4); g.font = `${size}px "${font}"`; if ('letterSpacing' in g) g.letterSpacing = ls + 'px'; const v = g.measureText(str).width; if ('letterSpacing' in g) g.letterSpacing = '0px'; return Math.ceil(v); }
+  static measure(str, font = 'RuneMono', size = 12, ls = 0) { const ss = renderScale(), g = scratch(4, 4); g.font = `${devSize(size, font, ss) / ss}px "${UI_FONT}"`; if ('letterSpacing' in g) g.letterSpacing = ls + 'px'; const v = g.measureText(str).width; if ('letterSpacing' in g) g.letterSpacing = '0px'; return Math.ceil(v); }
+  /** crisp type: recorded now, drawn at device resolution on top of the lit object. mode: ink (outlined) | paint | stamp */
+  label(str, x, y, o = {}) { this.overlay.push({ str: String(str), x, y, font: o.font, size: o.size, ls: o.ls, align: o.align, col: o.col, mode: o.mode || 'ink', a: o.a }); return this.text(str, x, y, o); }
+  /** supersample s×: coverage bilinear+threshold (smooth silhouettes), height smooth-bilinear ×s (slopes keep their angle),
+   *  albedo / emissive sharp-bilinear (crisp, never blurred), material nearest */
+  hires(s) {
+    const { w, h, H, A, C, M, E, G, GH } = this, W = w * s, HH = h * s, R = new Relief(W, HH, { seed: this.seed, light: this.light }); R.mats = this.mats; R.mid = this.mid; R.overlay = this.overlay;
+    const xs = new Int32Array(W * 2), xt = new Float32Array(W), xk = new Float32Array(W);
+    for (let X = 0; X < W; X++) { const fx = (X + 0.5) / s - 0.5, x0 = Math.max(0, Math.floor(fx)); xs[X * 2] = x0; xs[X * 2 + 1] = Math.min(w - 1, x0 + 1); xt[X] = Math.min(1, Math.max(0, fx - x0)); xk[X] = sharp(xt[X], s); }
+    for (let Y = 0; Y < HH; Y++) {
+      const fy = (Y + 0.5) / s - 0.5, y0 = Math.max(0, Math.floor(fy)), y1 = Math.min(h - 1, y0 + 1), ty = Math.min(1, Math.max(0, fy - y0)), ky = sharp(ty, s);
+      for (let X = 0; X < W; X++) {
+        const x0 = xs[X * 2], x1 = xs[X * 2 + 1], tx = xt[X], kx = xk[X], a = y0 * w + x0, b = y0 * w + x1, c = y1 * w + x0, d = y1 * w + x1;
+        const ca = C[a] * (1 - tx) * (1 - ty), cb = C[b] * tx * (1 - ty), cc = C[c] * (1 - tx) * ty, cd = C[d] * tx * ty, cs = ca + cb + cc + cd, o = Y * W + X;
+        const ga = (1 - tx) * (1 - ty), gb = tx * (1 - ty), gc = (1 - tx) * ty, gd = tx * ty;
+        R.G[o] = G[a] * ga + G[b] * gb + G[c] * gc + G[d] * gd; R.GH[o] = (GH[a] * ga + GH[b] * gb + GH[c] * gc + GH[d] * gd) * s;
+        if (cs < 0.5) continue; R.C[o] = 1;
+        R.H[o] = ((H[a] * ca + H[b] * cb + H[c] * cc + H[d] * cd) / cs) * s;
+        let va = C[a] * (1 - kx) * (1 - ky), vb = C[b] * kx * (1 - ky), vc = C[c] * (1 - kx) * ky, vd = C[d] * kx * ky, vs = va + vb + vc + vd;
+        if (vs < 1e-4) { va = ca; vb = cb; vc = cc; vd = cd; vs = cs; }
+        for (let k = 0; k < 3; k++) { R.A[o * 3 + k] = (A[a * 3 + k] * va + A[b * 3 + k] * vb + A[c * 3 + k] * vc + A[d * 3 + k] * vd) / vs; R.E[o * 3 + k] = (E[a * 3 + k] * va + E[b * 3 + k] * vb + E[c * 3 + k] * vc + E[d * 3 + k] * vd) / vs; }
+        R.M[o] = M[va >= vb && va >= vc && va >= vd ? a : vb >= vc && vb >= vd ? b : vc >= vd ? c : d];
+      }
+    }
+    return R;
+  }
   and(a, b) { const m = new Uint8Array(a.length); for (let i = 0; i < m.length; i++) m[i] = a[i] & b[i]; return m; }
   or(a, b) { const m = new Uint8Array(a.length); for (let i = 0; i < m.length; i++) m[i] = a[i] | b[i]; return m; }
   sub(a, b) { const m = new Uint8Array(a.length); for (let i = 0; i < m.length; i++) m[i] = a[i] & !b[i]; return m; }
@@ -218,29 +265,32 @@ export class Relief {
   /** → canvas. o: rim (ink outline colour | true), drop ([dx,dy] cast shadow on what is behind), dropA, shadowLen,
    *  quant (levels per channel, default 48), dither (0..1), into (existing canvas to reuse), ao (strength) */
   render(o = {}) {
+    const SS = this._hi ? 1 : o.ss ?? renderScale();
+    if (SS > 1) { const R2 = this.hires(SS); R2._hi = true; const c = R2.render({ ...o, hs: SS, drop: o.drop && [o.drop[0] * SS, o.drop[1] * SS] }); c.artW = this.w; c.artH = this.h; c.ss = SS; return c; }
+    const hs = o.hs || 1;
     const { w, h, H, A, C, M, E, G, GH } = this, N = w * h, L = this.light, ll = Math.hypot(L[0], L[1], L[2]), lx = L[0] / ll, ly = L[1] / ll, lz = L[2] / ll;
     const hx = lx, hy = ly, hz = lz + 1, hl = Math.hypot(hx, hy, hz), Hx = hx / hl, Hy = hy / hl, Hz = hz / hl;
     // ambient occlusion: blurred height (box r=2, two passes) minus height
-    const B = new Float32Array(N), T = new Float32Array(N), r = 2;
+    const B = new Float32Array(N), T = new Float32Array(N), r = 2 * hs;
     for (let y = 0; y < h; y++) { let s = 0; for (let x = -r; x <= r; x++) s += H[y * w + Math.min(w - 1, Math.max(0, x))]; for (let x = 0; x < w; x++) { T[y * w + x] = s / (2 * r + 1); s += H[y * w + Math.min(w - 1, x + r + 1)] - H[y * w + Math.max(0, x - r)]; } }
     for (let x = 0; x < w; x++) { let s = 0; for (let y = -r; y <= r; y++) s += T[Math.min(h - 1, Math.max(0, y)) * w + x]; for (let y = 0; y < h; y++) { B[y * w + x] = s / (2 * r + 1); s += T[Math.min(h - 1, y + r + 1) * w + x] - T[Math.max(0, y - r) * w + x]; } }
-    const lxy = Math.hypot(lx, ly), sx = lx / lxy, sy = ly / lxy, rise = lz / lxy, SL = o.shadowLen ?? 14, aoK = o.ao ?? 0.22, q = o.quant ?? 40, dith = o.dither ?? 0.5;
+    const lxy = Math.hypot(lx, ly), sx = lx / lxy, sy = ly / lxy, rise = lz / lxy, SL = (o.shadowLen ?? 14) * hs, aoK = (o.ao ?? 0.22) / hs, q = hs > 1 ? 255 : o.quant ?? 40, dith = hs > 1 ? 0 : o.dither ?? 0.5, ED = 1.2 * hs, TS = Math.max(1, hs >> 1);
     const c = o.into || document.createElement('canvas'); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const g = c.getContext('2d'), id = g.createImageData(w, h), d = id.data;
     for (let i = 0; i < N; i++) {
       if (!C[i]) continue; const x = i % w, y = (i / w) | 0, Mt = this.mats[M[i]] || MATS.olive, hc = H[i];
-      const hl_ = x > 0 && C[i - 1] ? H[i - 1] : hc - 1.2, hr = x < w - 1 && C[i + 1] ? H[i + 1] : hc - 1.2, hu = y > 0 && C[i - w] ? H[i - w] : hc - 1.2, hd = y < h - 1 && C[i + w] ? H[i + w] : hc - 1.2;
+      const hl_ = x > 0 && C[i - 1] ? H[i - 1] : hc - ED, hr = x < w - 1 && C[i + 1] ? H[i + 1] : hc - ED, hu = y > 0 && C[i - w] ? H[i - w] : hc - ED, hd = y < h - 1 && C[i + w] ? H[i + w] : hc - ED;
       let nx = -(hr - hl_) * 0.5, ny = -(hd - hu) * 0.5, nz = 1; const nl = Math.hypot(nx, ny, nz); nx /= nl; ny /= nl; nz /= nl;
       // cast shadow: march toward the light
-      let sh = 1; for (let t = 1; t <= SL; t++) { const X = Math.round(x + sx * t), Y = Math.round(y + sy * t); if (X < 0 || Y < 0 || X >= w || Y >= h) break; const k = Y * w + X; if (C[k] && H[k] > hc + t * rise + 0.25) { sh = Math.max(0.42, 1 - (H[k] - hc - t * rise) * 0.35); if (sh < 0.5) break; } }
+      let sh = 1; for (let t = TS; t <= SL; t += TS) { const X = Math.round(x + sx * t), Y = Math.round(y + sy * t); if (X < 0 || Y < 0 || X >= w || Y >= h) break; const k = Y * w + X; if (C[k] && H[k] > hc + t * rise + 0.25 * hs) { sh = Math.max(0.42, 1 - ((H[k] - hc - t * rise) * 0.35) / hs); if (sh < 0.5) break; } }
       const wrap = Mt.wrap || 0, nd = nx * lx + ny * ly + nz * lz, diff = Math.max(0, (nd + wrap) / (1 + wrap));
       const occ = clamp((B[i] - hc) * aoK, 0, 0.55), sky = 0.3 + 0.14 * (-ny * 0.5 + 0.5) + 0.06 * nz;
       const amb = sky * (Mt.amb || 1) * (1 - occ), kd = 0.78 * sh;
       let spK = Mt.spec || 0, shin = Mt.shin || 10;
-      if (Mt.wet) { const wn = vnoise(x * 0.35, y * 0.35, 5); spK *= 0.55 + wn * 0.9 * Mt.wet; if (hash2(x, y, 41) < 0.012 * Mt.wet) spK += 1.4; } // wet film: patchy gloss + droplets
-      if (Mt.oil) { const on = vnoise(x * 0.2, y * 0.5, 9); spK *= 0.7 + on * 0.8; }                                                   // oiled: streaky sheen
+      if (Mt.wet) { const wn = vnoise((x * 0.35) / hs, (y * 0.35) / hs, 5); spK *= 0.55 + wn * 0.9 * Mt.wet; if (hash2((x / hs) | 0, (y / hs) | 0, 41) < 0.012 * Mt.wet && ((x % hs) + (y % hs)) < hs) spK += 1.4; } // wet film: patchy gloss + droplets
+      if (Mt.oil) { const on = vnoise((x * 0.2) / hs, (y * 0.5) / hs, 9); spK *= 0.7 + on * 0.8; }                                                   // oiled: streaky sheen
       const sp = Math.pow(Math.max(0, nx * Hx + ny * Hy + nz * Hz), shin) * spK * (sh > 0.8 ? 1 : 0.15);
-      const ar = A[i * 3], ag = A[i * 3 + 1], ab = A[i * 3 + 2], met = Mt.metal || 0;
+      const gr_ = hs > 1 ? 1 + (hash2(x, y, 77) - 0.5) * (Mt.rough || 0.04) * 1.6 : 1, ar = A[i * 3] * gr_, ag = A[i * 3 + 1] * gr_, ab = A[i * 3 + 2] * gr_, met = Mt.metal || 0;
       let R, Gc, Bc;
       if (Mt.unlit) { const f = 0.62 + 0.38 * sh; R = ar * f; Gc = ag * f; Bc = ab * f; } // pre-shaded pixel art (icons): keep its colours
       else {
@@ -257,7 +307,7 @@ export class Relief {
       // glass: fresnel darkening on the rim, a broad key reflection, a thin far-edge line, sharp glint
       const gk = G[i];
       if (gk > 0) {
-        const gh = GH[i], gl = x > 0 && G[i - 1] ? GH[i - 1] : gh - 2, gr = x < w - 1 && G[i + 1] ? GH[i + 1] : gh - 2, gu = y > 0 && G[i - w] ? GH[i - w] : gh - 2, gd = y < h - 1 && G[i + w] ? GH[i + w] : gh - 2;
+        const gh = GH[i], gl = x > 0 && G[i - 1] ? GH[i - 1] : gh - 2 * hs, gr = x < w - 1 && G[i + 1] ? GH[i + 1] : gh - 2 * hs, gu = y > 0 && G[i - w] ? GH[i - w] : gh - 2 * hs, gd = y < h - 1 && G[i + w] ? GH[i + w] : gh - 2 * hs;
         let gx = -(gr - gl) * 0.5, gy = -(gd - gu) * 0.5; const gn = Math.hypot(gx, gy, 1); gx /= gn; gy /= gn; const gz = 1 / gn;
         const fr = Math.pow(1 - gz, 2.2) * 0.9 * gk;
         R = R * (1 - fr * 0.5) + fr * 0.08; Gc = Gc * (1 - fr * 0.5) + fr * 0.1; Bc = Bc * (1 - fr * 0.5) + fr * 0.12;
@@ -277,9 +327,10 @@ export class Relief {
     }
     if (o.rim) {
       const rc = col3(o.rim === true ? '#16110d' : o.rim), ra = Math.round((o.rimA ?? 0.92) * 255);
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (C[i]) continue; if ((x > 0 && C[i - 1]) || (x < w - 1 && C[i + 1]) || (y > 0 && C[i - w]) || (y < h - 1 && C[i + w])) { const k = i * 4; d[k] = rc[0] * 255; d[k + 1] = rc[1] * 255; d[k + 2] = rc[2] * 255; d[k + 3] = Math.max(d[k + 3], ra); } }
+      const rw = Math.max(1, Math.round(hs * 0.67)), near = (x, y) => { for (let dy = -rw; dy <= rw; dy++) for (let dx = -rw; dx <= rw; dx++) { const X = x + dx, Y = y + dy; if ((dx || dy) && Math.abs(dx) + Math.abs(dy) <= rw + (rw > 1 ? 1 : 0) && X >= 0 && Y >= 0 && X < w && Y < h && C[Y * w + X]) return true; } return false; };
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const i = y * w + x; if (C[i]) continue; if (near(x, y)) { const k = i * 4; d[k] = rc[0] * 255; d[k + 1] = rc[1] * 255; d[k + 2] = rc[2] * 255; d[k + 3] = Math.max(d[k + 3], ra); } }
     }
-    g.putImageData(id, 0, 0); return c;
+    g.putImageData(id, 0, 0); for (const t of this.overlay) drawLabel(g, t, hs); return c;
   }
 }
 
@@ -295,11 +346,10 @@ export function steelPlate(R, x, y, w, h, o = {}) {
 }
 /** stencil paint (spray through a cut stencil): crisp letters, patchy wear, a faint overspray halo */
 export function stencil(R, str, x, y, o = {}) {
-  const m = R.text(str, x, y, o); if (o.overspray !== false) { const halo = R.sub(R.grow(m, 1), m); R.paint(halo, o.col || '#e9e1c8', { a: 0.12, speck: 0.5, seed: o.seed }); }
-  R.paint(m, o.col || '#e9e1c8', { a: o.a ?? 0.95, wear: o.wear ?? 0.12, seed: o.seed, mat: o.mat }); return m;
+  return R.label(str, x, y, { ...o, col: o.col || '#e9e1c8', mode: 'paint' });
 }
 /** stamped into metal: sunk letters with dark grime in the bottom */
-export function stamp(R, str, x, y, o = {}) { const m = R.text(str, x, y, o); R.deboss(m, o.depth ?? 0.9, { col: o.col || '#1a140e', a: o.a ?? 0.55, bevel: 0.6 }); return m; }
+export function stamp(R, str, x, y, o = {}) { return R.label(str, x, y, { ...o, col: o.col || '#1a140e', a: Math.min(1, (o.a ?? 0.55) + 0.3), mode: 'stamp' }); }
 /** paper sheet: fibres, a soft curl, foxing near the edges */
 export function paperSheet(R, x, y, w, h, o = {}) {
   const m = o.mask || R.rect(x, y, w, h, { cham: o.cham ?? 0 }); const base = col3(o.col || MATS[o.mat || 'paper'].col), s = o.seed ?? 3;

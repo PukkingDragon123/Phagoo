@@ -264,7 +264,7 @@ export class TreeWorld {
     }
     sec.W = W; sec.H = H;
     // stencil plate
-    const pl = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), new THREE.MeshStandardMaterial({ map: stencilTex([`${sec.no} ${L.name}`, L.role], { w: 256, h: 64, size: 17, seed: sec.no * 7 }), roughness: 0.55, metalness: 0.35, envMapIntensity: 0.6 }));
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.05), new THREE.MeshStandardMaterial({ map: stencilTex([`${sec.no} ${L.name}`, L.role], { w: 512, h: 128, size: 32, seed: sec.no * 7 }), roughness: 0.55, metalness: 0.35, envMapIntensity: 0.6 }));
     pl.position.set(...sec.plateAt); fr.add(pl); for (const s of [-1, 1]) k.add(M.brass, prism(6, 0.07, 0.06), [sec.plateAt[0] + s * 1.95, sec.plateAt[1], sec.plateAt[2] + 0.02], RX);
     // header manifold: the section's feed (every root socket hangs off it)
     const xs = lay.roots.map((n) => lay.pos[n.id][1]), hx = -gw / 2 - 0.55, y0 = Math.min(...xs), y1 = Math.max(...xs); sec.hx = hx;
@@ -329,7 +329,7 @@ export class TreeWorld {
     const lampM = T.lampMat.clone(); const base = T.base.clone(); base.material = (Array.isArray(T.base.material) ? T.base.material : [T.base.material]).map((m) => (m === T.lampMat ? lampM : m)); if (base.material.length === 1) base.material = base.material[0];
     const jaws = T.jaws.clone(), cover = T.cover.clone(), ring = T.ring.clone(); ring.material = T.ring.material.clone();
     g.add(base, jaws, cover, ring); Object.assign(sl, { base, jaws, cover, ring, lamp: lampM });
-    sl.proxy = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.55, 1.9)); sl.proxy.position.z = 0.75; sl.proxy.visible = false; sl.proxy.userData.pick = { kind: 'slot', id: sl.id }; g.add(sl.proxy);
+    sl.proxy = new THREE.Mesh(new THREE.BoxGeometry(2, 2.1, 2.2)); /* a socket pitch wide: generous hit target */ sl.proxy.position.z = 0.75; sl.proxy.visible = false; sl.proxy.userData.pick = { kind: 'slot', id: sl.id }; g.add(sl.proxy);
   }
   buildSlotPart(sl) {
     try { const P = buildPart(sl.n, sl.pk, sl.sec.M, LAMP.amber); sl.part = P; sl.anims = P.anims; P.group.position.z = 0.13; sl.g?.add(P.group); this.shadowFor(sl.sec, sl.sec.cast); this.paintSlot(sl, true); }

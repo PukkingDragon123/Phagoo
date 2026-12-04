@@ -114,7 +114,7 @@ export class DemoBay {
     this.needle = add(new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.12, 0.01), new THREE.MeshBasicMaterial({ color: 0xb01a1a })), 2.1, 1.11, -2.25, 0, 0, -0.6);
     add(new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.5), dark), 0.1, 2.05, -0.6);
     add(new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, 0.12), new THREE.MeshBasicMaterial({ color: 0xffd9a0 })), 0.1, 1.98, -0.45);
-    add(new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshStandardMaterial({ map: stencilTex('TEST BAY 2', { w: 128, h: 32, size: 11, seed: 2 }), roughness: 0.6, metalness: 0.3 })), -2.3, 1.02, -2.37);
+    add(new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.35), new THREE.MeshStandardMaterial({ map: stencilTex('TEST BAY 2', { w: 256, h: 64, size: 32, seed: 2 }), roughness: 0.6, metalness: 0.3 })), -2.3, 1.02, -2.37);
     // red cells drifting past behind the glass
     const rbc = new THREE.LatheGeometry([[0, -0.1], [0.45, -0.16], [0.82, -0.3], [1, -0.12], [1, 0.12], [0.82, 0.3], [0.45, 0.16], [0, 0.1]].map(([x, y]) => new THREE.Vector2(x, y)), 12);
     const rm = new THREE.MeshStandardMaterial({ color: 0xb3242c, roughness: 0.4, flatShading: true, emissive: 0x2a0406 });

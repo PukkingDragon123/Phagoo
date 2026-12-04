@@ -6,16 +6,19 @@
 //       missing) and a porthole with a live 3D clip of PHAGOO using it (genomeDemo.js). INSTALL: the part drops onto its socket,
 //       the clamps bite, fluid surges down its veins, lamps go green, the demo PHAGOO lights up.
 // Esc / right click backs out one level; wheel dives / backs out; drag looks around; arrows / WASD / d-pad walk; Enter / A
-// selects and installs; Q / E / bumpers step sections; Tab / L / Start closes. DOM is only crisp text pinned to 3D anchors.
+// selects and installs; Q / E / bumpers step sections; Tab / L / Start closes. Every control is a physical object in the deck
+// (tree/deck.js: riveted plates, keycaps, canisters, a plunger) on its own native-resolution layer; the DOM keeps only the
+// stage, the L1 callouts and the L2 labels, all Alagard. The feed follows the player's pixel mode (hd by default), lighter.
 // Restores timeScale, the camera override, the render scene, post passes, the pixel pass and pause on close. Owner: SKILLTREE.
 import * as THREE from 'three';
-import { engine } from '../core/engine.js';
+import { engine, PIX_MODES } from '../core/engine.js';
 import { input } from '../core/input.js';
 import * as IC from './icons3d.js';
 import { S, bus, slots, stats, buyNode, equip } from '../game/state.js';
 import { PARTS, MUTATIONS, SKILL_INFO } from '../game/data.js';
 import audio from '../audio/audio.js';
-import { TreeWorld, secName, secRole, findNode, hatchShut, SP } from './tree/world.js';
+import { TreeWorld, secName, secRole, findNode, hatchShut, SP, RB } from './tree/world.js';
+import { Deck, measure } from './tree/deck.js';
 import { DemoBay, demoFor } from './genomeDemo.js';
 import './loadout.css';
 
@@ -45,6 +48,8 @@ const tier = () => (innerHeight >= 1400 ? 3 : innerHeight >= 900 ? 2 : 1); // CS
 const _url = new Map();
 function iconURL(name) { if (!name) return null; if (_url.has(name)) return _url.get(name); let u = null; try { if (IC.ICONS?.[name]) { const c = IC.getIconSprite?.(name, 0); if (c?.width) u = c.toDataURL(); } } catch {} _url.set(name, u); return u; }
 const icon = (name, cls = '') => { const u = iconURL(name); return u ? `<img class="tr-ic ${cls}" src="${u}" alt="">` : ''; };
+const _cv = new Map();
+function iconCv(name) { if (!name) return null; if (!_cv.has(name)) { let c = null; try { c = IC.ICONS?.[name] ? IC.getIconSprite?.(name, 0) || null : null; } catch {} _cv.set(name, c?.width ? c : null); } return _cv.get(name); }
 const ric = (f) => (window.requestIdleCallback ? requestIdleCallback(f, { timeout: 400 }) : setTimeout(() => f(null), 60));
 const _v = V3(), _w = V3(), _ndc = new THREE.Vector2(), _ray = new THREE.Raycaster();
 
@@ -53,15 +58,18 @@ export class LoadoutScreen {
   constructor(ui) {
     this.ui = ui; this.phase = null; this.world = null; this.demo = null; this.level = 1; this.pk = null; this.id = null; this.time = 0;
     this.orb = { yaw: 0, pitch: 0, ty: 0, tp: 0 }; this.par = { x: 0, y: 0 }; this.shake = 0; this.lastPk = null;
-    try { document.fonts?.load?.("17px 'Superwide'"); document.fonts?.load?.("11px 'RuneMono'"); } catch {}
-    setTimeout(() => this.prewarm(), 2500); // build the machine in idle slices during play, so the first open is instant
+    let font = null; try { font = document.fonts?.load?.("16px 'Alagard'"); } catch {} // the machine's stencil plates are printed in it
+    setTimeout(() => Promise.resolve(font).catch(() => {}).then(() => this.prewarm()), 2500); // build the machine in idle slices during play, so the first open is instant
     this.debug = { // screenshot / test helpers (window.__loadout.debug)
       rich: () => { S.glucose = 9999; for (const k of ['protein', 'lipid', 'enzyme']) S.mats[k] = 99; bus.emit('stats'); return 'ok'; },
       poor: () => { S.glucose = 30; for (const k of ['protein', 'lipid', 'enzyme']) S.mats[k] = 0; bus.emit('stats'); return 'ok'; },
       ch2: (on = true) => { S.flags.ch2 = !!on; if (!on) delete S.flags.rigHatch; bus.emit('stats'); this.world?.sync(true); return 'ok'; },
       muts: () => { for (const id of Object.keys(MUTATIONS)) S.mutations[id] = { lv: 1 + (id.length % 3), xp: 0 }; bus.emit('mutation'); return 'ok'; },
       nodes: (ids) => { for (const id of ids) S.nodes[id] = true; bus.emit('node'); bus.emit('stats'); this.world?.sync(true); return 'ok'; },
-      state: () => ({ phase: this.phase, level: this.level, pk: this.pk, id: this.id, sel: this.sel, hover: this.hover, fly: !!this.fly, openMs: this.openMs, built: this.world?.done, base: this.world?.base, demo: this.demo?.verb, draws: this.frameStat?.draws, tris: this.frameStat?.tris }),
+      state: () => ({ phase: this.phase, level: this.level, pk: this.pk, id: this.id, sel: this.sel, hover: this.hover, fly: !!this.fly, openMs: this.openMs, built: this.world?.done, base: this.world?.base, demo: this.demo?.verb, draws: this.frameStat?.draws, tris: this.frameStat?.tris, deckDraws: this.deck?.renderer.info.render.calls, deckSettled: this.deck?.settled, pix: engine.pixMode, pr: engine.renderer.getPixelRatio() }),
+      deck: (x, y) => { const h = this.deck?.pick(x, y); return h && { panel: h.panel.name, act: h.act, arg: typeof h.arg === 'object' ? h.arg?.act : h.arg, rect: [h.panel.x, h.panel.y, h.panel.w, h.panel.h] }; },
+      rects: () => this.deck && Object.fromEntries(this.deck.all().filter((p) => p.k > 0).map((p) => [p.name, [p.x, p.y, p.w, p.h, +p.k.toFixed(2)]])),
+      tags: () => [...(this.tags || [])].filter(([, t]) => t.el.classList.contains('on')).map(([pk, t]) => [pk, t.x, t.y, t.w, t.h]),
       cell: () => { this.go({ level: 1 }); return 'ok'; },
       sec: (pk) => { this.go({ level: 2, pk }); return 'ok'; },
       inspect: (id) => { const f = findNode(id); if (f) this.go({ level: 3, pk: f.pk, id }); return 'ok'; },
@@ -104,10 +112,12 @@ export class LoadoutScreen {
       paint: pu && { ink: uv('uInkC')?.clone?.(), edge: uv('uEdgeK'), dith: uv('uPaint'), paper: uv('uPaper'), lev: uv('uLevels'), inkK: uv('uInk') },
     };
     g.paused = true; g.loadoutOpen = true; engine.timeScale = 0; g.hud?.show?.(false); try { audio.setLowpass?.(0.72); } catch {}
-    // the feed: the machine's own scene; no bloom / motion blur / DOF; a finer, quieter pixel pass with a deep maroon ink
+    // the feed: the machine's own scene; no bloom / motion blur / DOF. The pixel pass follows the player's mode (engine.pixMode,
+    // hd by default: native rows; the tree never changes the pixel ratio), only lighter: less dither, more levels, deep maroon ink
     if (engine.renderPass) engine.renderPass.scene = W.scene; engine.skipMain = false;
     if (engine.passDof) engine.passDof.enabled = false; if (engine.passMotion) engine.passMotion.enabled = false;
-    if (pu) { const s = (n, v) => { const u = pu.get(n); if (u) u.value = v; }; s('uPaint', 0.14); s('uPaper', 1); s('uLevels', 30); s('uInk', 0.55); s('uEdgeK', 0.1); pu.get('uInkC')?.value?.setRGB?.(0.05, 0.008, 0.014); }
+    const PM = PIX_MODES[engine.pixMode] || PIX_MODES.hd;
+    if (pu) { const s = (n, v) => { const u = pu.get(n); if (u) u.value = v; }; s('uPaint', PM.dither * 0.6); s('uPaper', 1); s('uLevels', Math.max(PM.levels, 32)); s('uInk', Math.min(PM.ink, 0.6)); s('uEdgeK', PM.edge); pu.get('uInkC')?.value?.setRGB?.(0.05, 0.008, 0.014); }
     if (engine.vignette) { engine.vignette.offset = 0.28; engine.vignette.darkness = 0.66; }
     cam.near = 0.25; cam.far = 420; cam.updateProjectionMatrix();
     // camera: swoop in from the plasma to the whole machine (or straight to a requested section)
@@ -119,14 +129,14 @@ export class LoadoutScreen {
     this.off = engine.on((dt, raw) => this.tick(raw)); this.offLate = engine.onLate(() => this.late());
     this.offKey?.(); this.offKey = input.onKey((c, e) => this.onKey(c, e));
     const dirty = () => { this.dirty = true; this.world?.sync(); }; this.unsub = ['stats', 'node', 'equip', 'mutation', 'glucose', 'levelup', 'skill'].map((e) => bus.on(e, dirty));
-    this.onResize = () => { this.dirty = true; this.portDirty = true; this.setTier(); }; addEventListener('resize', this.onResize);
+    this.onResize = () => { this.dirty = true; this.setTier(); this.deck?.resize(); }; addEventListener('resize', this.onResize);
     this.renderAll(); requestAnimationFrame(() => this.dom?.classList.add('in'));
     this.sfx('ui_open'); this.sfx('current_whoosh', { vol: 0.4, pitch: 0.6, delay: 0.08 });
     return true;
   }
   close() {
     if (!this.phase || this.phase === 'out') return; this.phase = 'out'; this.pt = 0; this.hover = null; this.endPress();
-    this.lastPk = this.pk; this.dom?.classList.remove('in'); this.dom?.classList.add('out'); this.setCursor(null);
+    this.lastPk = this.pk; this.dom?.classList.remove('in'); this.dom?.classList.add('out'); this.setCursor(null); this.deck?.close();
     this.sfx('ui_close'); this.sfx('gun_bolt', { vol: 0.35, pitch: 0.8, delay: 0.1 });
     const p = this.poseFor({ level: 1 }); this.fly = { from: { pos: this.cam.pos.clone(), look: this.cam.look.clone() }, to: { pos: p.pos.clone().add(V3(0, 6, 40)), look: p.look }, t: 0, T: FADE_OUT + 0.1, arc: 0 };
   }
@@ -141,7 +151,7 @@ export class LoadoutScreen {
     engine.rig.override = p.override || null; engine.timeScale = p.timeScale ?? 1; try { engine.resize(); } catch {}
     engine.renderer.info.autoReset = p.autoReset ?? true;
     if (g) { g.paused = !!p.paused; g.loadoutOpen = false; g.hud?.show?.(true); } try { audio.setLowpass?.(0); } catch {}
-    if (this.port) this.port.visible = false;
+    if (this.deck) { this.deck.open = false; this.deck.canvas.remove(); }
     this.setCursor(null); const dom = this.dom; this.dom = null; dom?.remove();
     bus.emit('loadout:close');
   }
@@ -153,7 +163,7 @@ export class LoadoutScreen {
     if (f.level === 3) { const sl = W.slots.get(this.id); this.sel = this.id; if (this.demo && sl) this.demo.play(sl.n); }
     else if (f.level === 2) { if (!this.sel || !W.slots.get(this.sel) || W.slots.get(this.sel).pk !== this.pk) this.sel = W.sections.get(this.pk)?.slots.find((s) => W.stateOf(s.id) === 'ready')?.id || W.sections.get(this.pk)?.slots[0]?.id; }
     else this.sel = this.pk || this.lastPk || null;
-    this.orb.ty = this.orb.tp = 0; this.dirty = true; this.portDirty = true; void prevLevel;
+    this.orb.ty = this.orb.tp = 0; this.dirty = true; void prevLevel;
   }
   // fly the camera to a level (L1 cell / L2 section / L3 part)
   go(f, snd = true) {
@@ -217,7 +227,8 @@ export class LoadoutScreen {
     const near = this.view.L; W.aimLight(this.view.look, this.level === 1 ? 70 : this.level === 2 ? Math.max(9, near * 0.5) : 4.5); W.macroAt(this.level === 3 && this.phase !== 'out', this.view.pos, this.view.look, dt);
     // the whole-cell view re-renders its key shadow at 4 Hz instead of every frame (L1: 1286 -> 1123 draws on the frames between)
     const sh = W.key.shadow, still = this.level === 1 && !this.fly; sh.autoUpdate = !still; if (still && (this.shT = (this.shT || 0) - dt) <= 0) { sh.needsUpdate = true; this.shT = 0.25; }
-    if (this.level === 3 && this.demo && this.phase !== 'out') { try { this.demo.update(dt); this.demo.render(engine.renderer); } catch (e) { console.warn('[genome] demo', e); this.demo = null; } }
+    this.dtLast = dt; const pw = this.level === 3 && this.phase !== 'out' && this.demo && this.deck?.portWindow();
+    if (pw) { try { this.demo.resize(pw.w, pw.h); this.demo.update(dt); this.demo.render(this.deck.renderer); } catch (e) { console.warn('[genome] demo', e); this.demo = null; } }
     // fades
     if (this.phase === 'in') { this.fadeK = 1 - clamp01(this.pt / FADE_IN); if (this.pt > 0.6 || !this.fly) this.phase = 'on'; }
     else if (this.phase === 'out') { this.fadeK = clamp01(this.pt / FADE_OUT); if (this.pt >= FADE_OUT + 0.02) { this.finish(); return; } }
@@ -229,144 +240,139 @@ export class LoadoutScreen {
     if (!this.phase || !this.dom) return; const cam = engine.camera; cam.updateMatrixWorld();
     if (this.openMs == null) this.openMs = Math.round(performance.now() - this.openT0);
     if (this.dirty) { this.dirty = false; this.renderAll(); }
-    this.placeDom(); this.placePort();
+    this.placeDom(); const D = this.deck; if (D) { D.data.hoverId = this.hover?.kind === 'slot' ? this.hover.id : null; D.update(this.dtLast || 0.016); D.render(); }
   }
   face(dt) { const F = this.world?.face; if (!F) return; this.exprT = (this.exprT || 0) - dt; if (this.exprT <= 0 && F.target !== 'determined') F.set('determined', 1); F.lookX = damp(F.lookX || 0, this.par.x * 0.8, 4, dt); F.lookY = damp(F.lookY || 0, -this.par.y * 0.5, 4, dt); }
 
-  // ---------------------------------------------------------------- DOM
+  // ---------------------------------------------------------------- DOM (stage + pins) and the deck
   buildDom() {
     const el = (this.dom = document.createElement('div')); el.className = 'tr'; this.lw = null;
     const W = this.world, tags = [...W.sections.values()].map((s) => `<button class="tr-tag" data-pk="${s.pk}"><i>${s.no}</i><b>${esc(secName(s.pk))}</b><em></em></button>`).join('');
     const labs = [...W.slots.values()].map((s) => `<button class="tr-lab" data-id="${s.id}"><b>${esc(s.n.name)}</b><em></em></button>`).join('');
     el.innerHTML = `
       <div class="tr-stage"></div>
-      <svg class="tr-lines" xmlns="http://www.w3.org/2000/svg">${[...W.sections.values()].filter((s) => s.lead).map((s) => `<path data-pk="${s.pk}"/>`).join('')}</svg>
+      <svg class="tr-lines" xmlns="http://www.w3.org/2000/svg">${[...W.sections.values()].map((s) => `<path data-pk="${s.pk}"/>`).join('')}</svg>
       <div class="tr-pins">${tags}${labs}</div>
-      <header class="tr-top"><div class="tr-title"><span class="tr-logo">GENOME</span><span class="tr-crumb"></span></div>
-        <div class="tr-res">${MATS.map((k) => `<div class="tr-mat" data-res="${k}">${icon(k)}<b>${nice(have(k))}</b></div>`).join('')}</div></header>
-      <section class="tr-sec"></section>
-      <aside class="tr-insp"><div class="tr-port"><span class="tr-port-cap"></span><i class="tr-bolt a"></i><i class="tr-bolt b"></i><i class="tr-bolt c"></i><i class="tr-bolt d"></i></div><div class="tr-plate"></div></aside>
-      <aside class="tr-rack"></aside>
-      <footer class="tr-keys"></footer>
-      <button class="tr-back" data-act="back"><span>BACK</span></button>
       <div class="tr-fade"></div>`;
     (this.ui.root || document.getElementById('ui')).appendChild(el);
     const q = (s) => el.querySelector(s);
-    Object.assign(this, { stage: q('.tr-stage'), crumb: q('.tr-crumb'), secEl: q('.tr-sec'), insp: q('.tr-insp'), plate: q('.tr-plate'), portEl: q('.tr-port'), portCap: q('.tr-port-cap'), rack: q('.tr-rack'), keysEl: q('.tr-keys'), fadeEl: q('.tr-fade') });
+    Object.assign(this, { stage: q('.tr-stage'), fadeEl: q('.tr-fade') });
     this.fadeEl.style.opacity = '1';
+    try { this.deck ||= new Deck(); this.deck.demoTex = this.demo?.rt.texture || null; this.deck.attach(el); q('.tr-pins').after(this.deck.canvas); } catch (e) { console.warn('[genome] deck', e); this.deck = null; }
     this.linesEl = q('.tr-lines'); this.lines = new Map([...el.querySelectorAll('.tr-lines path')].map((e) => [e.dataset.pk, e]));
     this.tags = new Map([...el.querySelectorAll('.tr-tag')].map((e) => [e.dataset.pk, { el: e, em: e.querySelector('em') }]));
     this.labs = new Map([...el.querySelectorAll('.tr-lab')].map((e) => [e.dataset.id, { el: e, em: e.querySelector('em') }]));
-    this.mat = {}; for (const k of MATS) { const e = q(`.tr-mat[data-res="${k}"]`); this.mat[k] = { el: e, b: e.querySelector('b'), v: have(k) }; }
-    el.addEventListener('click', (e) => this.onClick(e));
-    el.addEventListener('contextmenu', (e) => { e.preventDefault(); const r = e.target.closest?.('[data-sock]'); if (r) { const [k, i] = r.dataset.sock.split(':'); this.eject(k, +i); } else if (this.phase === 'on') this.back(); });
+    // callout columns: each section keeps its side (left / right of the machine) for the whole visit, no flip-flopping as the camera drifts
+    const side = [...W.sections.values()].map((s) => [s.pk, (s.lead ? s.leadAt : s.center).x]), mid = side.filter(([, x]) => Math.abs(x) < 3);
+    for (const [pk, x] of side) this.tags.get(pk).side = Math.abs(x) < 3 ? (mid.findIndex(([k]) => k === pk) % 2 ? 0 : 1) : x < 0 ? 0 : 1;
+    this.matV = Object.fromEntries(MATS.map((k) => [k, have(k)]));
+    const deckHit = (e) => (this.deck && this.phase === 'on' ? this.deck.pick(e.clientX, e.clientY) : null);
+    // the deck sits in front of everything: a press on it never reaches the machine or a label behind it
+    el.addEventListener('pointerdown', (e) => { if (e.button !== 0) return; const h = deckHit(e); if (!h) return; e.stopPropagation(); e.preventDefault(); this.ateClick = true; this.deckAct(h); }, true);
+    el.addEventListener('click', (e) => { if (this.ateClick) { this.ateClick = false; e.stopPropagation(); e.preventDefault(); return; } this.onClick(e); }, true);
+    el.addEventListener('contextmenu', (e) => { e.preventDefault(); if (this.phase !== 'on') return; const h = deckHit(e); if (h?.act === 'sock') { const [k, i] = h.arg.split(':'); this.eject(k, +i); } else this.back(); });
     el.addEventListener('pointermove', (e) => { this.mx = e.clientX; this.my = e.clientY; this.par.x = (e.clientX / innerWidth) * 2 - 1; this.par.y = (e.clientY / innerHeight) * 2 - 1; this.overStage = e.target === this.stage; this.kbd = false; const tg = e.target.closest?.('.tr-tag, .tr-lab'); this.tagHover = tg ? (tg.dataset.pk ? { kind: 'sec', pk: tg.dataset.pk } : { kind: 'slot', id: tg.dataset.id }) : null; });
     el.addEventListener('pointerover', (e) => { const t = e.target.closest?.('button'); if (t && t !== this.hovEl) { this.hovEl = t; this.sfx('ui_hover', { vol: 0.2 }); } });
     this.stage.addEventListener('pointerdown', (e) => this.onDown(e));
     this.stage.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); this.onWheel(e); }, { passive: false });
     this.setTier();
   }
-  setTier() { if (this.dom) this.dom.dataset.tier = tier(); this.pinGen = (this.pinGen || 0) + 1; }
+  setTier() { if (this.dom) this.dom.dataset.tier = tier(); this.pinGen = (this.pinGen || 0) + 1; this.lw = null; }
   setCursor(c) { const el = this.ui.cursor; if (!el) return; el.classList.toggle('gn-hot', c === 'hot'); el.classList.toggle('gn-grab', c === 'grab'); }
-  renderAll() { this.renderRes(); this.renderPins(); this.renderCrumb(); this.renderSec(); this.renderInsp(); this.renderRack(); this.renderKeys(); this.dom?.setAttribute('data-level', this.level); }
-  renderRes() { for (const k of MATS) { const L = this.mat?.[k]; if (!L) continue; const v = have(k); if (v !== L.v) { L.el.classList.remove('up', 'down'); void L.el.offsetWidth; L.el.classList.add(v > L.v ? 'up' : 'down'); } L.v = v; L.b.textContent = nice(v); } }
+  renderAll() { this.renderRes(); this.renderPins(); this.pushDeck(); this.dom?.setAttribute('data-level', this.level); }
+  renderRes() { for (const k of MATS) { const v = have(k), o = this.matV?.[k]; if (o != null && v !== o) this.deck?.canister(k, v > o ? 'up' : 'down'); if (this.matV) this.matV[k] = v; } }
   costHtml(n, st) { if (st === 'own' || st === 'sealed') return ''; return MATS.filter((k) => n.cost?.[k]).map((k) => `<i class="${have(k) >= n.cost[k] ? '' : 'short'}">${icon(k)}${nice(n.cost[k])}</i>`).join(''); }
   renderPins() {
     const W = this.world; this.pinGen = (this.pinGen || 0) + 1;
-    for (const [pk, t] of this.tags) { const s = W.secStats(pk); t.em.innerHTML = s.sealed ? '<span class="bad">SEALED</span>' : `${s.own}/${s.n}${s.ready ? ` <span class="rdy">+${s.ready}</span>` : ''}`; t.el.classList.toggle('sealed', !!s.sealed); t.el.classList.toggle('done', s.own === s.n); }
-    for (const [id, t] of this.labs) { const sl = W.slots.get(id), st = W.stateOf(id); t.el.dataset.st = st; t.em.innerHTML = st === 'own' ? 'INSTALLED' : st === 'lock' ? 'LOCKED' : st === 'sealed' ? 'SEALED' : this.costHtml(sl.n, st); }
-  }
-  renderCrumb() {
-    const p = this.pk, sl = this.id && this.world.slots.get(this.id);
-    this.crumb.innerHTML = `<span data-go="1">PHAGOO</span>${p ? `<i>/</i><span data-go="2">${esc(secName(p))}</span>` : ''}${sl ? `<i>/</i><span>${esc(sl.n.name)}</span>` : ''}`;
-  }
-  renderSec() {
-    const p = this.pk; if (!p || this.level !== 2) { this.secEl.innerHTML = ''; return; }
-    const s = this.world.secStats(p), sec = this.world.sections.get(p);
-    this.secEl.innerHTML = `<div class="tr-kick">${sec.no} / ${esc(secRole(p))}</div><h2>${esc(secName(p))}</h2><p>${esc(PARTS[p]?.desc || '')}</p>
-      <div class="tr-meter">${sec.slots.map((q) => `<i class="${this.world.stateOf(q.id)}"></i>`).join('')}<b>${s.sealed ? 'SEALED: CLEAR CHAPTER I' : `${s.own}/${s.n} INSTALLED${s.ready ? ` / ${s.ready} READY` : ''}`}</b></div>`;
+    for (const [pk, t] of this.tags) { const s = W.secStats(pk); t.em.innerHTML = s.sealed ? '<span class="bad">SEALED</span>' : `${s.own}/${s.n}${s.ready ? ` <span class="rdy">+${s.ready} READY</span>` : ''}`; t.el.classList.toggle('sealed', !!s.sealed); t.el.classList.toggle('done', s.own === s.n); t.sealed = !!s.sealed; }
+    for (const [id, t] of this.labs) { const sl = W.slots.get(id), st = W.stateOf(id), c = this.costHtml(sl.n, st); t.el.dataset.st = st; t.em.innerHTML = `<span class="st${c ? ' has' : ''}">${WORD[st]}</span>${c ? `<span class="cost">${c}</span>` : ''}`; }
   }
   fxLine(n) { // the one stat line that changes, before > after
     let a = {}, b = {}; const k = Object.keys(n.fx || {}).find((q) => FX[q]); if (!k) return null;
     try { const was = S.nodes[n.id]; S.nodes[n.id] = false; a = { ...stats(), ...slots() }; S.nodes[n.id] = true; b = { ...stats(), ...slots() }; if (was === undefined) delete S.nodes[n.id]; else S.nodes[n.id] = was; } catch { return null; }
     const f = FX[k]; if (a[f[1]] === undefined) return null; const A = fmt(f[2], a[f[1]]), B = fmt(f[2], b[f[1]]); return A === B ? null : { label: f[0], a: A, b: B };
   }
-  renderInsp() {
-    const sl = this.level === 3 && this.world.slots.get(this.id); this.insp.classList.toggle('on', !!sl); if (!sl) return;
-    const n = sl.n, st = this.world.stateOf(sl.id), sec = sl.sec, fx = st !== 'sealed' ? this.fxLine(n) : null;
-    const reqs = (n.req || []).map((r) => { const f = findNode(r); return `<li class="${S.nodes?.[r] ? 'ok' : 'no'}">${esc(f?.n?.name || r)}</li>`; });
-    if (n.reqSkill) reqs.push(`<li class="${S.skills?.[n.reqSkill] ? 'ok' : 'no'}">${esc(SKILL_INFO?.[n.reqSkill]?.name || n.reqSkill)} (SKILL)</li>`);
-    const btn = st === 'own' ? ['INSTALLED', 'own', true] : st === 'ready' ? ['INSTALL', 'go', false] : st === 'poor' ? ['NOT ENOUGH MATERIAL', 'poor', true] : st === 'sealed' ? ['SEALED', 'lock', true] : ['LOCKED', 'lock', true];
-    const tierN = (sec.lay.depth[n.id] || 0) + 1;
-    this.plate.innerHTML = `
-      <div class="tr-kick">${sec.no} ${esc(secName(sl.pk))} / TIER ${tierN}</div>
-      <h2>${esc(n.name)}</h2>
-      <div class="tr-state ${st}">${WORD[st]}</div>
-      <p class="tr-desc">${esc(n.desc || '')}</p>
-      ${st === 'sealed' ? '<p class="tr-warn">Bolted shut. Clear CHAPTER I (the Gum Breach) to unseal it.</p>' : ''}
-      ${fx ? `<div class="tr-fx"><span>${fx.label}</span><b>${fx.a}</b><i>&gt;</i><b class="new">${fx.b}</b></div>` : ''}
-      ${reqs.length ? `<div class="tr-req"><span>REQUIRES</span><ul>${reqs.join('')}</ul></div>` : ''}
-      ${st !== 'own' && st !== 'sealed' ? `<div class="tr-cost">${this.costHtml(n, st)}</div>` : ''}
-      <button class="tr-buy ${btn[1]}" data-act="install" ${btn[2] ? 'disabled' : ''}><span>${btn[0]}</span>${btn[1] === 'go' ? `<kbd>${this.padSeen ? 'A' : 'ENTER'}</kbd>` : ''}</button>`;
-    this.portCap.textContent = `LIVE / ${String(demoFor(n)).toUpperCase()}`; this.portDirty = true;
+  // everything the deck shows, as plain data (it redraws a part only when its data changes)
+  pushDeck() {
+    const D = this.deck; if (!D) return; const W = this.world, lv = this.level, pk = this.pk, P = this.padSeen, sl = lv === 3 && W.slots.get(this.id);
+    const head = { crumbs: [{ t: 'PHAGOO', go: lv > 1 ? 1 : 0 }, ...(pk ? [{ t: secName(pk), go: lv > 2 ? 2 : 0 }] : []), ...(sl ? [{ t: sl.n.name, go: 0 }] : [])] };
+    const res = MATS.map((k) => ({ k, v: have(k), label: nice(have(k)), icon: iconCv(k) }));
+    let sec = null, rack = null, insp = null;
+    if (lv === 2 && pk) {
+      const s = W.secStats(pk), S2 = W.sections.get(pk);
+      sec = { kick: `${S2.no} / ${secRole(pk)}`, title: secName(pk), desc: PARTS[pk]?.desc || '', pips: S2.slots.map((q) => W.stateOf(q.id)), ids: S2.slots.map((q) => q.id), sealed: !!s.sealed, line: s.sealed ? 'SEALED: CLEAR CHAPTER I' : `${s.own}/${s.n} INSTALLED${s.ready ? ` / ${s.ready} READY` : ''}` };
+      if (pk === 'nucleus') {
+        const ss = slots(), owned = Object.keys(MUTATIONS).filter((m) => (S.mutations?.[m]?.lv || 0) > 0).length;
+        rack = { rows: ['active', 'passive'].map((kind) => ({ kind, label: kind.toUpperCase(), socks: [0, 1, 2].map((i) => { const lock = i >= (ss[kind] || 0), id = S.equipped?.[kind]?.[i], d = MUTATIONS[id];
+          return { key: SOCK_KEYS[kind][i], lock, name: d ? d.name : '', sub: d ? `LV ${S.mutations?.[id]?.lv || 1}` : lock ? 'LOCKED' : 'EMPTY', icon: d ? iconCv(d.icon) : null }; }) })),
+        note: owned ? 'Click a socket to cycle your mutations. Right click ejects.' : 'No mutations carried yet. Digest germs to catch some.' };
+      }
+    }
+    if (sl) {
+      const n = sl.n, st = W.stateOf(sl.id), fx = st !== 'sealed' ? this.fxLine(n) : null;
+      const reqs = (n.req || []).map((r) => ({ t: findNode(r)?.n?.name || r, ok: !!S.nodes?.[r] })); if (n.reqSkill) reqs.push({ t: `${SKILL_INFO?.[n.reqSkill]?.name || n.reqSkill} (SKILL)`, ok: !!S.skills?.[n.reqSkill] });
+      const cost = st === 'own' || st === 'sealed' ? [] : MATS.filter((k) => n.cost?.[k]).map((k) => ({ k, n: nice(n.cost[k]), short: have(k) < n.cost[k], icon: iconCv(k) }));
+      const mode = st === 'own' ? 'own' : st === 'ready' ? 'go' : st === 'poor' ? 'poor' : 'lock';
+      insp = { cap: `LIVE / ${String(demoFor(n)).toUpperCase()}`,
+        plate: { kick: `${sl.sec.no} ${secName(sl.pk)} / TIER ${(sl.sec.lay.depth[n.id] || 0) + 1}`, title: n.name, st, word: WORD[st], desc: n.desc || '', warn: st === 'sealed' ? 'Bolted shut. Clear CHAPTER I (the Gum Breach) to unseal it.' : '', fx, reqs, cost },
+        btn: { mode, label: mode === 'go' ? 'INSTALL' : mode === 'own' ? 'INSTALLED' : mode === 'poor' ? 'NEED MORE' : st === 'sealed' ? 'SEALED' : 'LOCKED', key: mode === 'go' ? (P ? 'PRESS A' : 'CLICK / ENTER') : '' } };
+    }
+    const K = (cap, pad, act, codes, run, hot) => ({ cap: P ? pad : cap, act, codes, run, hot }), arrows = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'];
+    const back = K('ESC', 'B', lv === 1 ? 'CLOSE' : 'BACK', ['Escape', 'Backspace'], () => this.keys('Escape'));
+    const keys = lv === 1 ? [K('ENTER', 'A', 'DIVE IN', ['Enter', 'Space', 'NumpadEnter'], () => this.keys('Enter')), K('ARROWS', 'D-PAD', 'SELECT', arrows, () => this.navigate(1, 0)), K('DRAG', 'R-STICK', 'LOOK', []), back]
+      : lv === 2 ? [K('ENTER', 'A', 'INSPECT', ['Enter', 'Space', 'NumpadEnter'], () => this.keys('Enter')), K('Q / E', 'LB / RB', 'SECTION', ['KeyQ', 'KeyE', 'BracketLeft', 'BracketRight'], () => this.keys('KeyE')), ...(pk === 'nucleus' ? [K('1 - 6', '1 - 6', 'SPLICE', ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6'])] : []), back]
+        : [...(insp?.btn.mode === 'go' ? [K('ENTER', 'A', 'INSTALL', ['Enter', 'Space', 'NumpadEnter'], () => this.install(this.id), true)] : []), K('ARROWS', 'D-PAD', 'NEXT PART', arrows, () => this.navigate(1, 0)), K('DRAG', 'R-STICK', 'TURN', []), back];
+    D.set({ level: lv, pad: !!P, head, res, sec, rack, insp, keys });
   }
-  renderRack() {
-    const on = this.pk === 'nucleus' && this.level === 2; this.rack.classList.toggle('on', on); if (!on) return;
-    const sl = slots(), row = (kind) => [0, 1, 2].map((i) => { const lock = i >= (sl[kind] || 0), id = S.equipped?.[kind]?.[i], d = MUTATIONS[id], lv = S.mutations?.[id]?.lv || 1;
-      return `<button class="tr-sock ${lock ? 'lock' : d ? 'full' : 'empty'}" data-sock="${kind}:${i}" ${lock ? 'disabled' : ''}><i>${SOCK_KEYS[kind][i]}</i>${d ? `${icon(d.icon)}<b>${esc(d.name)}</b><em>LV ${lv}</em>` : `<b>${lock ? 'LOCKED' : 'EMPTY'}</b><em>${lock ? (kind === 'active' ? 'GENE SLOT NODE' : 'GENE SLOT NODE') : 'CLICK TO SPLICE'}</em>`}</button>`; }).join('');
-    const owned = Object.keys(MUTATIONS).filter((m) => (S.mutations?.[m]?.lv || 0) > 0).length;
-    this.rack.innerHTML = `<div class="tr-kick">SPLICE RACK</div><div class="tr-row"><span>ACTIVE</span>${row('active')}</div><div class="tr-row"><span>PASSIVE</span>${row('passive')}</div>
-      <p>${owned ? 'Click a socket to cycle your mutations. Right click ejects.' : 'No mutations carried yet. Digest germs to catch some.'}</p>`;
-  }
-  renderKeys() {
-    const P = this.padSeen, k = (a, b) => `<span><kbd>${P ? b : a}</kbd>`;
-    const L = this.level === 1 ? `${k('CLICK', 'A')}DIVE IN</span>${k('ARROWS', 'D-PAD')}SELECT</span>${k('DRAG', 'R-STICK')}LOOK</span>${k('ESC', 'B')}CLOSE</span>`
-      : this.level === 2 ? `${k('CLICK', 'A')}INSPECT</span>${k('Q / E', 'LB / RB')}SECTION</span>${k('WHEEL', 'B')}BACK OUT</span>${k('ESC', 'B')}BACK</span>`
-        : `${this.world?.stateOf(this.id) === 'ready' ? `${k('ENTER', 'A')}INSTALL</span>` : ''}${k('ARROWS', 'D-PAD')}NEXT PART</span>${k('DRAG', 'R-STICK')}TURN</span>${k('ESC', 'B')}BACK</span>`;
-    this.keysEl.innerHTML = L;
+  deckAct(h) {
+    if (this.phase !== 'on' || !h?.act) return; h.panel.tap?.(); this.sfx('ui_click', { vol: 0.45 }); this.sfx('gun_bolt', { vol: 0.12, pitch: 1.6 });
+    if (h.act === 'back') this.back();
+    else if (h.act === 'go') { if (h.arg === 1) this.go({ level: 1 }); else if (h.arg === 2 && this.pk) this.go({ level: 2, pk: this.pk }); }
+    else if (h.act === 'install') this.install(this.id);
+    else if (h.act === 'sock') { const [k, i] = String(h.arg).split(':'); this.cycleCart(k, +i); }
+    else if (h.act === 'key') h.arg?.run?.();
   }
   // pins follow their 3D anchors (integer pixels, kept on screen)
   placeDom() {
-    const W = this.world, cam = engine.camera, w = innerWidth, h = innerHeight, show1 = this.level === 1 && !this.fly?.open, hv = this.hover;
+    const W = this.world, cam = engine.camera, w = innerWidth, h = innerHeight, show1 = this.level === 1 && !this.fly?.open, hv = this.hover, u = tier();
     const proj = (P) => { _v.copy(P).project(cam); return _v.z < 1 && _v.z > -1 ? [Math.round((_v.x * 0.5 + 0.5) * w), Math.round((-_v.y * 0.5 + 0.5) * h)] : null; };
-    const lines = this.linesEl, u = tier();
     const fit = (t) => { if (t.gen !== this.pinGen) { t.gen = this.pinGen; t.w = t.el.offsetWidth; t.h = t.el.offsetHeight; } }; // pins sit on whole pixels (no -50% half-pixel blur)
-    for (const [pk, t] of this.tags) {
-      const s = W.sections.get(pk), p = show1 ? proj(s.tagAt) : null; t.el.classList.toggle('on', !!p); if (!p) continue;
-      const hot = hv?.kind === 'sec' && hv.pk === pk; if (t.hot !== hot) { t.hot = hot; t.el.classList.toggle('hot', hot); t.gen = -1; } fit(t);
-      t.el.style.transform = `translate(${p[0] - (t.w >> 1)}px,${p[1] - t.h}px)`;
-      const ln = this.lines?.get(pk); if (ln) { const q = s.lead ? proj(s.leadAt) : null; ln.style.display = q ? '' : 'none'; if (q) { const y0 = p[1] + Math.round(2 * u); ln.setAttribute('d', `M${p[0] + 0.5} ${y0} L${p[0] + 0.5} ${y0 + Math.round(6 * u)} L${q[0] + 0.5} ${q[1] + 0.5}`); ln.classList.toggle('hot', hv?.kind === 'sec' && hv.pk === pk); } }
+    if (show1) { // L1: callouts stack in two columns beside the machine (never over a room), a leader from each to its section
+      const D = this.deck?.P, top = D ? D.head.y + D.head.h + 18 * u : 90 * u, bot = D?.rail.h ? D.rail.y - 14 * u : h - 60 * u, gap = 8 * u, m = 16 * u;
+      const L0 = proj(_w.set(-RB * 1.05, 0, 0)), R0 = proj(_w.set(RB * 1.05, 0, 0)), cols = [[], []];
+      for (const [pk, t] of this.tags) { const s = W.sections.get(pk); t.a = proj(s.lead ? s.leadAt : s.center); if (!t.a || !L0 || !R0) continue; const hot = hv?.kind === 'sec' && hv.pk === pk; if (t.hot !== hot) { t.hot = hot; t.el.classList.toggle('hot', hot); t.gen = -1; } fit(t); cols[t.side].push(t); }
+      cols.forEach((col, sd) => {
+        col.sort((a, b) => a.a[1] - b.a[1]); let y = top; for (const t of col) { t.y = Math.max(Math.round(t.a[1] - t.h / 2), y); y = t.y + t.h + gap; }
+        for (let i = col.length - 1, lim = bot; i >= 0; i--) { col[i].y = Math.max(top, Math.min(col[i].y, lim - col[i].h)); lim = col[i].y - gap; }
+        for (const t of col) t.x = sd ? Math.min(w - m - t.w, R0[0] + 30 * u) : Math.max(m, L0[0] - 30 * u - t.w);
+      });
     }
-    if (lines) lines.style.display = show1 ? '' : 'none';
+    for (const [pk, t] of this.tags) {
+      const on = show1 && t.a && t.x != null; t.el.classList.toggle('on', !!on); const ln = this.lines.get(pk); if (ln) ln.style.display = on ? '' : 'none'; if (!on) continue;
+      t.el.style.transform = `translate(${t.x}px,${t.y}px)`;
+      const x0 = t.side ? t.x : t.x + t.w, y0 = t.y + (t.h >> 1), x1 = x0 + (t.side ? -12 : 12) * u, a = t.a, r = 2 * u;
+      ln.setAttribute('d', `M${x0} ${y0 + 0.5} L${x1} ${y0 + 0.5} L${a[0] + 0.5} ${a[1] + 0.5} M${a[0] - r} ${a[1] - r} h${2 * r} v${2 * r} h${-2 * r} Z`); ln.classList.toggle('hot', !!t.hot); ln.classList.toggle('sealed', !!t.sealed && !t.hot);
+    }
+    if (this.linesEl) this.linesEl.style.display = show1 ? '' : 'none';
     const show2 = this.level === 2 && (!this.fly || this.fly.t > this.fly.T * 0.6);
-    if (show2) { // names wrap to one socket pitch on screen, so neighbours never overlap however far the room sits
+    if (show2) { // names wrap to one socket pitch on screen (two lines at most), so neighbours never overlap however far the room sits
       const s = W.sections.get(this.pk), a = s && proj(s.frame.localToWorld(_w.set(0, 0, s.mz))), b = s && proj(s.frame.localToWorld(_w.set(SP, 0, s.mz)));
-      if (a && b) { const lw = Math.max(48, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.23) * 4); /* 4px steps: no relayout churn from parallax */ if (lw + this.pk !== this.lw) {
-        // label type follows the room, not the screen: the biggest integer NarrowPixel scale (<= text tier) at which this room's widest name fits one pitch
-        const mw = this.nameW(this.pk), pad = 10 * tier(); let k = 1; while (k < tier() && mw * (k + 1) + pad <= lw) k++;
-        this.lw = lw + this.pk; this.dom.style.setProperty('--lw', lw + 'px'); this.dom.style.setProperty('--f-lab', 15 * k + 'px'); this.pinGen = (this.pinGen || 0) + 1;
+      if (a && b) { const lw = Math.max(48, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.24) * 4); /* 4px steps: no relayout churn from parallax */ if (lw + this.pk !== this.lw) {
+        // label type follows the room: the biggest Alagard multiple (<= text tier) at which every name fits a pitch in two lines and its longest word in one
+        const { mw, ww } = this.nameW(this.pk), pad = 12 * u; let k = 1; while (k < tier() && ww * (k + 1) + pad <= lw && mw * (k + 1) + 2 * pad <= 2 * lw) k++;
+        this.lw = lw + this.pk; this.dom.style.setProperty('--lw', lw + 'px'); this.dom.style.setProperty('--f-lab', 16 * k + 'px'); this.dom.style.setProperty('--lab-ol', k > 1 ? 'var(--ol2)' : 'var(--ol)'); this.pinGen = (this.pinGen || 0) + 1;
       } }
     }
     for (const [id, t] of this.labs) {
-      const sl = W.slots.get(id), on = show2 && sl.pk === this.pk; let p = null; if (on) { sl.sec.frame.localToWorld(_w.set(sl.x, sl.y - 0.8, sl.sec.mz + 0.3)); p = proj(_w); }
+      const sl = W.slots.get(id), on = show2 && sl.pk === this.pk; let p = null; if (on) { sl.sec.frame.localToWorld(_w.set(sl.x, sl.y - 0.85, sl.sec.mz + 0.3)); p = proj(_w); }
       t.el.classList.toggle('on', !!p); if (!p) continue; const hot = hv?.kind === 'slot' && hv.id === id; if (t.hot !== hot) { t.hot = hot; t.el.classList.toggle('hot', hot); t.gen = -1; } fit(t);
       t.el.style.transform = `translate(${p[0] - (t.w >> 1)}px,${p[1]}px)`;
     }
   }
-  // the porthole: a camera-locked quad behind the DOM frame, showing the demo bay's render target pixel for pixel
-  nameW(pk) { // widest gene name of a section at 1x NarrowPixel (cached once the font is live)
+  nameW(pk) { // widest gene name and widest single word of a section, Alagard 16 (cached once the font is live)
     const c = (this.nameWs ||= {}); if (c[pk]) return c[pk];
-    const ctx = (this.measCtx ||= document.createElement('canvas').getContext('2d')), live = document.fonts?.check?.("15px 'NarrowPixel'") ?? true; ctx.font = "15px 'NarrowPixel', monospace";
-    const w = Math.ceil(Math.max(0, ...(PARTS[pk]?.nodes || []).map((n) => ctx.measureText(String(n.name || n.id)).width))); if (live) c[pk] = w; return w;
-  }
-  placePort() {
-    const on = this.level === 3 && !!this.demo && this.phase !== 'out' && (!this.fly || this.fly.t > this.fly.T * 0.5);
-    if (!this.port && this.demo) { this.hud = new THREE.Group(); this.world.scene.add(this.hud); this.port = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: this.demo.texture, depthTest: false, depthWrite: false, fog: false, transparent: true }) /* transparent list + renderOrder: drawn after the glass veins */); this.port.renderOrder = 1000; this.port.frustumCulled = false; this.hud.add(this.port); }
-    if (!this.port) return; this.port.visible = on; if (!on) return;
-    if (this.portDirty || !this.portRect) { const r = this.portEl.getBoundingClientRect(); this.portRect = { x: r.left + 3 * tier(), y: r.top + 3 * tier(), w: r.width - 6 * tier(), h: r.height - 6 * tier() }; this.portDirty = false; const pr = engine.renderer.getPixelRatio(); this.demo.resize(this.portRect.w * pr, this.portRect.h * pr); }
-    const cam = engine.camera, d = 1, k = (2 * d * Math.tan((cam.fov * Math.PI) / 360)) / innerHeight, R = this.portRect;
-    this.hud.position.copy(cam.position); this.hud.quaternion.copy(cam.quaternion);
-    this.port.scale.set(R.w * k, R.h * k, 1); this.port.position.set((R.x + R.w / 2 - innerWidth / 2) * k, -(R.y + R.h / 2 - innerHeight / 2) * k, -d);
+    const names = (PARTS[pk]?.nodes || []).map((n) => String(n.name || n.id)), r = { mw: Math.max(0, ...names.map((n) => measure(n, 16))), ww: Math.max(0, ...names.flatMap((n) => n.split(/\s+/)).map((q) => measure(q, 16))) };
+    if (document.fonts?.check?.("16px 'Alagard'") ?? true) c[pk] = r; return r;
   }
 
   // ---------------------------------------------------------------- input: pointer
@@ -374,7 +380,8 @@ export class LoadoutScreen {
   pick(x, y) { if (x == null) return null; _ray.setFromCamera(this.ndc(x, y), engine.camera); const hit = _ray.intersectObjects(this.world.pickList(this.level, this.pk), false)[0]; return hit?.object.userData.pick || null; }
   hoverTick() {
     if (this.phase !== 'on' && this.phase !== 'in') { this.hover = null; return; }
-    let h = this.forceHover || null;
+    let h = this.forceHover || null; const dh = !this.kbd && !this.press?.drag && this.phase === 'on' ? this.deck?.pick(this.mx, this.my) : null; this.deck?.setHover(dh?.act ? dh : null);
+    if (dh) { if (dh.act && dh.key !== this.deckKey) this.sfx('ui_tick', { vol: 0.16, pitch: 1.8 }); this.deckKey = dh.key; this.hover = h; this.setCursor(dh.act ? 'hot' : null); return; } this.deckKey = null;
     if (!h && !this.kbd && this.overStage && !this.press?.drag && !this.fly) h = this.pick(this.mx, this.my);
     if (!h && this.tagHover) h = this.tagHover;
     if (!h && this.kbd && this.sel) h = this.level === 1 ? { kind: 'sec', pk: this.sel } : { kind: 'slot', id: this.sel };
@@ -415,7 +422,7 @@ export class LoadoutScreen {
   onKey(code, e) {
     if (!this.phase || this.phase === 'out' || !this.dom || e?.ctrlKey || e?.metaKey || e?.altKey) return;
     if (['Tab', 'Escape', 'Enter', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace'].includes(code)) e?.preventDefault?.();
-    try { this.keys(code); } catch (err) { console.error('[genome] key', code, err); if (code === 'Tab' || code === 'KeyL' || code === 'Escape') this.close(); }
+    this.deck?.pressKey(code); try { this.keys(code); } catch (err) { console.error('[genome] key', code, err); if (code === 'Tab' || code === 'KeyL' || code === 'Escape') this.close(); }
   }
   keys(code) {
     const hit = (c) => c === code;
@@ -465,12 +472,12 @@ export class LoadoutScreen {
     const W = this.world, sl = W.slots.get(id); if (!sl || this.phase !== 'on' || sl.inst) return false;
     const st = W.stateOf(id); if (st !== 'ready' || !buyNode(sl.pk, id)) { this.refuse(id, W.stateOf(id)); return false; }
     if (this.level !== 3 || this.id !== id) this.go({ level: 3, pk: sl.pk, id }, false);
-    W.install(id); this.sfx('gun_bolt', { vol: 0.7, pitch: 0.8 }); this.sfx('current_whoosh', { vol: 0.35, pitch: 1.6, delay: 0.1 });
+    W.install(id); this.deck?.slam(); this.sfx('gun_bolt', { vol: 0.7, pitch: 0.8 }); this.sfx('current_whoosh', { vol: 0.35, pitch: 1.6, delay: 0.1 });
     this.world.face?.set('determined', 1); this.exprT = 1.4; this.dirty = true; return true;
   }
   refuse(id, st) {
     this.world?.refuse(id); this.sfx('ui_error', { vol: 0.6 }); this.shake = Math.max(this.shake, 0.25);
-    if (st === 'poor') { const n = this.world.slots.get(id)?.n; for (const k of MATS) if (n?.cost?.[k] && have(k) < n.cost[k]) { const p = this.mat[k]?.el; p?.classList.remove('short'); void p?.offsetWidth; p?.classList.add('short'); } }
+    if (st === 'poor') { const n = this.world.slots.get(id)?.n; for (const k of MATS) if (n?.cost?.[k] && have(k) < n.cost[k]) this.deck?.canister(k, 'short'); }
     else if (st === 'sealed') this.sfx('wall_bonk', { vol: 0.4 });
     this.world.face?.set('sad', 0.8); this.exprT = 1; const a = this.demo?.actor; if (a) a.face.set('sad', 1);
   }

@@ -4,7 +4,7 @@
 //   rivets, hazard-yellow stencils and chevrons — and, where a panel opens, a sunk lining of living tissue (dark arterial
 //   maroon, muscle fibre, wet sheen, veins bulging under the membrane) that the text sits on.
 // plateArt(W, H, kind, seed, o) → canvas at 1 art px (cached). pix.js skin() and the FR 9-slice frames are built on it.
-import { Relief, MATS, col3, hash2, fbm, vnoise, stencil, stamp } from './relief.js';
+import { Relief, MATS, col3, hash2, fbm, vnoise, stencil, stamp, renderScale } from './relief.js';
 
 const CACHE = new Map();
 const clamp = (v, a = 0, b = 1) => (v < a ? a : v > b ? b : v);
@@ -113,9 +113,9 @@ export function paintKind(R, kind, seed, o = {}) { (KINDS[kind] || KINDS.steel)(
 /** paint a housing; cached by its arguments */
 export function plateArt(W, H, kind = 'steel', seed = 1, o = {}) {
   W = Math.max(6, Math.round(W)); H = Math.max(6, Math.round(H));
-  const key = `${kind}|${W}|${H}|${seed}|${JSON.stringify(o)}`; let c = CACHE.get(key); if (c) return c;
+  const ss = o.ss ?? renderScale(), key = `${kind}|${W}|${H}|${seed}|${ss}|${JSON.stringify(o)}`; let c = CACHE.get(key); if (c) return c;
   const R = new Relief(W, H, { seed }); (KINDS[kind] || KINDS.steel)(R, W, H, seed, o);
-  c = R.render({ rim: o.rim ?? INK, rimA: 0.95, drop: o.drop === false ? null : [2, 2], dropA: 0.45, shadowLen: o.shadowLen ?? 10 });
+  c = R.render({ rim: o.rim ?? INK, rimA: 0.95, drop: o.drop === false ? null : [2, 2], dropA: 0.45, shadowLen: o.shadowLen ?? 10, ss });
   CACHE.set(key, c); if (CACHE.size > 120) CACHE.delete(CACHE.keys().next().value); return c;
 }
 
@@ -131,4 +131,4 @@ export function signArt(W, H, kind, seed, o, lines = []) {
 }
 function maskCanvas(R, m) { const c = document.createElement('canvas'); c.width = R.w; c.height = R.h; const g = c.getContext('2d'), id = g.createImageData(R.w, R.h); for (let i = 0; i < m.length; i++) if (m[i]) { id.data[i * 4 + 3] = 255; } g.putImageData(id, 0, 0); return c; }
 /** a canvas sized in art px, CSS-scaled by px (crisp) */
-export function artCanvas(src, px, cls) { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); c.style.width = src.width * px + 'px'; c.style.height = src.height * px + 'px'; if (cls) c.className = cls; return c; }
+export function artCanvas(src, px, cls) { const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); c.style.width = (src.artW ?? src.width) * px + 'px'; c.style.height = (src.artH ?? src.height) * px + 'px'; if (src.ss > 1) c.style.imageRendering = 'auto'; if (cls) c.className = cls; return c; }

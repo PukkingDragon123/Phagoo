@@ -18,7 +18,7 @@ export const U = { time: { value: 0 }, beat: { value: 0 } }; // shared animated 
 function rng(seed) { let s = (seed * 2654435761) >>> 0 || 1; return () => { s ^= s << 13; s ^= s >>> 17; s ^= s << 5; return (s >>> 0) / 4294967296; }; }
 const C = (h) => { const c = new THREE.Color(h); return [c.r * 255, c.g * 255, c.b * 255]; };
 function canvas(w, h) { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; }
-export function texOf(c, { nearest = true, repeat = true, srgb = true, mip = true } = {}) {
+export function texOf(c, { nearest = false, repeat = true, srgb = true, mip = true } = {}) { // smooth + mipmapped: the machine reads as hi-res metal and meat, not pixel mush
   const t = new THREE.CanvasTexture(c); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
   t.magFilter = nearest ? THREE.NearestFilter : THREE.LinearFilter; t.minFilter = mip ? (nearest ? THREE.NearestMipmapNearestFilter : THREE.LinearMipmapLinearFilter) : nearest ? THREE.NearestFilter : THREE.LinearFilter;
   t.generateMipmaps = mip; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t;
@@ -202,21 +202,21 @@ export function bodyMembrane(win) {
   m.customProgramCacheKey = () => 'trbody'; return m;
 }
 // stencil text painted onto blackened steel (used where the object is big on screen; small type is crisp DOM on top)
-export function stencilTex(lines, { w = 256, h = 64, bg = PAL.black, ink = PAL.bone, font = 'Superwide', size = 22, seed = 5 } = {}) {
+export function stencilTex(lines, { w = 256, h = 64, bg = PAL.black, ink = PAL.bone, font = 'Alagard', size = 32, seed = 5 } = {}) { // Alagard at its 16 px grid
   const c = canvas(w, h), g = c.getContext('2d', { willReadFrequently: true }), R = rng(seed), mt = metalTex(bg, { seed, chips: 1.5, n: 64 });
   try { for (let y = 0; y < h; y += 64) for (let x = 0; x < w; x += 64) g.drawImage(mt.map.image, x, y); } catch { g.fillStyle = bg; g.fillRect(0, 0, w, h); }
   g.fillStyle = PAL.hazard; for (let x = -h; x < w; x += 16) { g.beginPath(); g.moveTo(x, h); g.lineTo(x + 8, h); g.lineTo(x + 14, h - 6); g.lineTo(x + 6, h - 6); g.fill(); }
   g.fillStyle = ink; g.textBaseline = 'middle'; g.textAlign = 'center';
   const L = Array.isArray(lines) ? lines : [lines];
-  L.forEach((s, i) => { g.font = `${i ? Math.round(size * 0.55) : size}px '${i ? 'RuneMono' : font}', monospace`; g.fillText(s, w / 2, h * (L.length === 1 ? 0.46 : (i + 0.62) / (L.length + 0.4))); });
+  L.forEach((s, i) => { g.font = `${i ? Math.max(16, (size >> 5) * 16) : size}px '${font}', monospace`; g.fillText(s, w / 2, h * (L.length === 1 ? 0.46 : (i + 0.62) / (L.length + 0.4))); });
   try { const D = g.getImageData(0, 0, w, h).data; for (let q = 0; q < 60; q++) { const x = (R() * w) | 0, y = (R() * h) | 0; if (D[(y * w + x) * 4] > 150) { g.fillStyle = R() < 0.6 ? bg : PAL.rust; g.fillRect(x, y, 1 + ((R() * 2) | 0), 1); } } } catch {}
   const t = texOf(c, { nearest: false, repeat: false }); t.anisotropy = 4; return t;
 }
 
 // a warm wet-world environment for reflections (hot softbox top-left, deep red bounce from below)
-let _env = null;
+const _env = new WeakMap(); // one per renderer: the deck's overlay layer has its own GL context
 export function envMap(renderer) {
-  if (_env) return _env;
+  if (_env.has(renderer)) return _env.get(renderer);
   const sc = new THREE.Scene(), geo = new THREE.SphereGeometry(10, 24, 16);
   const mat = new THREE.ShaderMaterial({ side: THREE.BackSide, vertexShader: 'varying vec3 vp; void main(){ vp = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }',
     fragmentShader: `varying vec3 vp; void main(){ vec3 d = normalize(vp); float up = d.y * 0.5 + 0.5;
@@ -224,5 +224,5 @@ export function envMap(renderer) {
       c += vec3(2.6, 2.2, 1.7) * smoothstep(0.88, 0.97, dot(d, normalize(vec3(-0.45, 0.75, 0.5))));
       c += vec3(0.9, 0.2, 0.14) * smoothstep(0.6, 1.0, dot(d, normalize(vec3(0.7, -0.4, 0.4)))) * 0.7;
       gl_FragColor = vec4(c, 1.0); }` });
-  sc.add(new THREE.Mesh(geo, mat)); const pm = new THREE.PMREMGenerator(renderer); _env = pm.fromScene(sc, 0.03).texture; pm.dispose(); geo.dispose(); mat.dispose(); return _env;
+  sc.add(new THREE.Mesh(geo, mat)); const pm = new THREE.PMREMGenerator(renderer), t = pm.fromScene(sc, 0.03).texture; pm.dispose(); geo.dispose(); mat.dispose(); _env.set(renderer, t); return t;
 }

@@ -13,7 +13,8 @@
 //     stack, the top round sits in the feed lips, the follower rises as it empties; on reload the old mag is pulled out
 //     and a fresh one dropped in on reloadP), and the mutation ports: brass portholes with the ability inside whose steel
 //     iris closes on use and opens as the cooldown runs; the shield port's glass cracks as the membrane shield wears.
-import { Relief, col3, hash2 } from './relief.js';
+import { Relief, col3, hash2, renderScale } from './relief.js';
+import { hudStage, Vitals3D, Mag3D } from '../hud3d.js';
 import { getIconSprite, ICONS } from '../icons3d.js';
 import { S, bus } from '../../game/state.js';
 import { MUTATIONS } from '../../game/data.js';
@@ -58,9 +59,10 @@ const CYTO_T = col3('#e8606a'), CYTO_B = col3('#9a1e30');
 
 // ---------------------------------------------------------------- canvas host
 class Host {
-  constructor(parent, cls) { this.cv = document.createElement('canvas'); this.cv.className = cls; parent.appendChild(this.cv); this.px = 2; }
-  size(w, h) { if (this.cv.width !== w || this.cv.height !== h) { this.cv.width = w; this.cv.height = h; this.restyle(); } }
-  restyle() { this.cv.style.width = this.cv.width * this.px + 'px'; this.cv.style.height = this.cv.height * this.px + 'px'; }
+  constructor(parent, cls) { this.cv = document.createElement('canvas'); this.cv.className = cls; parent.appendChild(this.cv); this.px = 2; this.aw = 1; this.ah = 1; }
+  /** art size w×h; the backing store is ss× (device resolution) for relief renders, 1× for the 2D fx layer */
+  size(w, h, ss = 1) { this.aw = w; this.ah = h; const W = w * ss, H = h * ss; if (this.cv.width !== W || this.cv.height !== H) { this.cv.width = W; this.cv.height = H; } this.restyle(); if (ss > 1) this.cv.style.imageRendering = 'auto'; }
+  restyle() { this.cv.style.width = this.aw * this.px + 'px'; this.cv.style.height = this.ah * this.px + 'px'; }
   layout(px) { this.px = px; this.restyle(); }
 }
 
@@ -71,11 +73,13 @@ export class Vitals {
     this.hud = hud; this.el = document.createElement('div'); this.el.className = 'fk-vitals'; parent.appendChild(this.el);
     this.host = new Host(this.el, 'fk-cv'); this.fx = new Host(this.el, 'fk-fx'); this.fxg = this.fx.cv.getContext('2d');
     this.plus = document.createElement('b'); this.plus.className = 'fk-plus'; this.el.appendChild(this.plus);
+    this.gluEl = document.createElement('b'); this.gluEl.className = 'fk-glu'; this.el.appendChild(this.gluEl); this._gluTxt = '';
+    this.k3 = new Vitals3D(hudStage(hud.el || parent), { X0: BOT_W + 5, PL_W, PL_H, PL_STEP, PL_Y, POCK_Y, BOT_W, STRAP_Y });
     this.t = 0; this.sig = ''; this.drawT = 0; this.shards = []; this.bubbles = []; this.bits = []; this.slosh = 0; this.sloshV = 0; this.lastMasks = null; this.gainT = {}; this.lostT = {};
     this.glu = S.glucose | 0; this.gluShown = this.glu; this.roll = 0; this.tube = 0; this.beat = 0; this.shakeT = 0;
     this.unsub = [
       bus.on('mask:lost', () => { this.shakeT = 0.35; this.sloshV += 8; }),
-      bus.on('digested', (d) => { const c = d?.def?.color; this.bits.push({ x: 9 + Math.random() * 12, y: 20, vy: 0, r: 2.8, life: 1, col: typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : '#8fd14f' }); this.sloshV += 5; }),
+      bus.on('digested', (d) => { const c = d?.def?.color; this.k3.digest(typeof c === 'number' ? c : 0x8fd14f); this.bits.push({ x: 9 + Math.random() * 12, y: 20, vy: 0, r: 2.8, life: 1, col: typeof c === 'number' ? '#' + c.toString(16).padStart(6, '0') : '#8fd14f' }); this.sloshV += 5; }),
       bus.on('glucose', (v) => { if (v > 0) { this.plusN = (this.plusT > 0 ? this.plusN : 0) + v; this.plusT = 1.6; } }),
       bus.on('focus:start', () => { this.sloshV += 3; }),
       bus.on('bench', () => { this.sloshV += 6; }),
@@ -112,50 +116,31 @@ export class Vitals {
     const G = S.glucose | 0; if (G !== this.glu) { this.glu = G; } if (this.gluShown !== this.glu) { this.roll += dt * 9; if (this.roll >= 1) { this.roll = 0; this.gluShown += Math.sign(this.glu - this.gluShown) * Math.max(1, Math.floor(Math.abs(this.glu - this.gluShown) / 6)); sfx('ui_tick', { vol: 0.12 }); } } else this.roll = 0;
     this.plusT = Math.max(0, (this.plusT || 0) - dt); this.shakeT = Math.max(0, this.shakeT - dt);
     // redraw only when something visible changed (≤ 24 fps)
-    const sig = [n, masks, Math.round(chip * 8), Math.round(this.vShown * 60), Math.round(this.slosh * 6), focusing ? Math.round(fp * 24) : -1, Math.round(this.tube * 12), this.bubbles.length && Math.round(this.t * 16), this.bits.length && Math.round(this.t * 16), Math.round(this.beat * 6), this.gluShown, Math.round(this.roll * 8), Object.keys(this.gainT).map((k) => k + ':' + Math.round(this.gainT[k] * 20)).join(), Object.keys(this.lostT).join(), P.dead ? 1 : 0].join('|');
+    const sig = [n, masks, Math.round(this.beat * 6), Object.keys(this.lostT).join(), P.dead ? 1 : 0, renderScale()].join('|');
     if (sig !== this.sig && this.drawT <= 0) { this.sig = sig; this.drawT = 1 / 24; this.draw({ n, masks, chip, focusing, fp, dead: !!P.dead }); }
     this.drawFx(dt);
+    this.k3.update(dt, { el: this.host.cv, px: this.px || artPx(), n, masks, focusing, fp, vessel: this.vShown, slosh: this.slosh, beat: this.beat, dead: !!P.dead });
+    const gt = `<i>GLU</i>${String(Math.max(0, Math.min(9999, this.gluShown))).padStart(4, '0')}`; if (gt !== this._gluTxt) { this._gluTxt = gt; this.gluEl.innerHTML = gt; }
+    const px_ = this.px || artPx(); this.gluEl.style.left = (BOT_W + 5 + 4 + 2) * px_ + 'px'; this.gluEl.style.top = (TAL_Y + 1) * px_ + 'px'; this.gluEl.style.height = 13 * px_ + 'px';
     const sh = this.shakeT > 0 ? Math.round((Math.random() - 0.5) * 2) * this.px : 0; this.el.style.transform = sh ? `translate(${sh}px,${Math.round(Math.random() - 0.5) * this.px}px)` : '';
     if (this.plusT > 0) { const txt = '+' + this.plusN; if (this.plus.textContent !== txt) this.plus.textContent = txt; this.plus.classList.add('on'); this.plus.style.opacity = Math.min(1, this.plusT * 2).toFixed(2); this.plus.style.transform = `translate(${(BOT_W + 52) * this.px}px, ${Math.round((TAL_Y + 1 - (1.6 - this.plusT) * 6)) * this.px}px)`; } else this.plus.classList.remove('on');
   }
   levelY(v) { return Math.round(53 - v * 30); } // bottle liquid surface row (art px): empty 53 → full 23
   draw(s) {
-    const W = this.W, H = 64, R = new Relief(W, H, { seed: 7 }); this.host.size(W, H);
+    const W = this.W, H = 64, R = new Relief(W, H, { seed: 7 }); this.host.size(W, H, renderScale());
     const X0 = BOT_W + 5; // first plate slot
     // ---- webbing: olive cotton strap, stitched edges, bar-tacks between pockets, a ladder-lock buckle and its tail
     const strap = R.rect(BOT_W - 8, STRAP_Y, W - (BOT_W - 8) - 7, 11, { r: 2 }); R.solid(strap, { h: 2.4, bevel: 2, mat: 'sinew', profile: 'pillow' });
     R.grime(strap, { k: 0.3, seed: 3, col: '#5a1a1a' });
     const bk = W - 9, buckle = R.rect(bk, STRAP_Y - 2, 6, 15, { r: 1 }); R.solid(buckle, { z: 1.5, h: 2.2, mat: 'black', bevel: 1 }); R.chips(buckle, { seed: 4, primer: '#6a6e70', metal: '#c8ccce', amt: 1.2 }); R.deboss(R.rect(bk + 1, STRAP_Y, 4, 3), 1.5, { col: '#141414', a: 0.8 }); R.deboss(R.rect(bk + 1, STRAP_Y + 7, 4, 3), 1.5, { col: '#141414', a: 0.8 });
     R.solid(R.rect(bk + 6, STRAP_Y + 1, 3, 9), { z: 0.5, h: 1.5, mat: 'sinew', bevel: 1 });
-    // ---- plates in their pockets
+    // ---- the beds under the plates: raw wet flesh on the tendon (the 3D bone plates + steel clips sit on top; a lost plate bares it)
     for (let k = 0; k < s.n; k++) {
-      const x = X0 + k * PL_STEP, full = k < s.masks, growing = !full && k === s.masks && s.focusing, gT = this.gainT[k];
-      const dy = gT != null ? Math.round(-8 * Math.pow(1 - clamp(gT / 0.25), 2)) + (gT > 0.25 && gT < 0.4 ? 1 : 0) : 0;
-      // the bed under each plate: raw wet flesh on the tendon (you only see it when the plate is gone)
-      const lt0 = this.lostT[k], pb = R.rect(x + 1, PL_Y + 6, PL_W - 2, POCK_Y - PL_Y - 4, { r: 3 }); R.solid(pb, { z: 1.6, h: 1.6, bevel: 2, mat: 'flesh', profile: 'pillow', seed: 80 + k });
-      const pm = R.rect(x, PL_Y + dy, PL_W, PL_H, { chamTL: 5, chamTR: 5, chamBL: 1, chamBR: 1 });
-      if (full || growing) {
-        const fillY = growing ? PL_Y + PL_H - Math.round(s.fp * (PL_H - 6)) - 6 : -99, m = growing ? R.and(pm, R.rect(x, fillY, PL_W, PL_H)) : pm, top = k === s.masks - 1;
-        R.solid(m, { z: 3.4, h: 2.6, bevel: 2.4, mat: growing ? 'flesh' : 'bone', profile: 'lin', seed: 20 + k, col: (X, Y) => { const t = (Y - PL_Y - dy) / PL_H; return growing ? lerpC(col3('#d87070'), TISSUE_D, t * 0.7) : lerpC(IVORY_T, IVORY_B, t); } });
-        if (!growing) {
-          const D = R.dist(pm), cart = col3('#c6a86c'); for (let i = 0; i < pm.length; i++) if (pm[i] && D[i] < 2.2) { const t = 0.55 - D[i] * 0.2; R.A[i * 3] += (cart[0] - R.A[i * 3]) * t; R.A[i * 3 + 1] += (cart[1] - R.A[i * 3 + 1]) * t; R.A[i * 3 + 2] += (cart[2] - R.A[i * 3 + 2]) * t; } // yellowed cartilage rim
-          for (let p = 0; p < 6; p++) { const px_ = x + 3 + Math.floor(hash2(k, p, 9) * 10), py_ = PL_Y + dy + 4 + Math.floor(hash2(k, p, 11) * 13); const i = py_ * W + px_; if (pm[i]) { R.A[i * 3] *= 0.9; R.A[i * 3 + 1] *= 0.85; R.A[i * 3 + 2] *= 0.83; R.H[i] -= 0.3; } } // pores
-          R.paint(R.and(pm, bits(R, String(k + 1), x + PL_W / 2 - 2, PL_Y + dy + 6, DIG4)), '#7a1018', { a: 0.9, wear: 0.12, seed: 70 + k }); // stencilled plate number
-          R.deboss(R.and(pm, R.rect(x + 3, PL_Y + dy + 15, PL_W - 6, 1)), 0.6, { col: '#8a7048', a: 0.5 }); // growth seam
-          if (top && s.chip > 0.02) { const cm = R.and(crackMask(R, x, PL_Y + dy, PL_W, PL_H - 8, s.chip, 31 + k), pm); R.deboss(cm, 1.3, { col: '#5a0e14', a: 0.95 }); R.emit(cm, '#7a1018', 0.25 + this.beat * 0.4); }
-          if (this.beat > 0.01 && top) R.paint(pm, '#c8484a', { a: this.beat * 0.24 });
-        } else R.paint(R.and(m, R.rect(x, fillY, PL_W, 1)), '#f0a8a0', { a: 0.7 });
-      } else { if (lt0 != null && lt0 < 0.12) R.paint(pb, '#f0e0c8', { a: 0.6 }); if (this.beat > 0.01) R.emit(pb, '#d02030', this.beat * 0.14); }
-      // holder: a bent blackened-steel clip riveted through the tendon, worn bright on its edges; it springs up when empty
-      const sag = full || growing ? 0 : -1, lt = this.lostT[k];
-      const pf = R.rect(x - 2, POCK_Y + sag, PL_W + 4, 11, { cham: 2 });
-      R.solid(pf, { z: 6.4, h: 2.2, bevel: 1.5, mat: 'black', seed: 40 + k }); R.chips(pf, { seed: 40 + k, primer: '#5e6466', metal: '#c4c8ca', amt: 1.3 }); R.rust(pf, { seed: 40 + k, k: 0.6 });
-      R.paint(R.and(pf, R.rect(x - 2, POCK_Y + sag + 8, PL_W + 4, 1)), '#e8ac1c', { a: 0.85, wear: 0.25, seed: 9 + k }); // hazard edge mark
-      R.rivet(x + 1, POCK_Y + sag + 4.5, 1.4, { mat: 'brass', z: 8.6 }); R.rivet(x + PL_W - 1, POCK_Y + sag + 4.5, 1.4, { mat: 'brass', z: 8.6 });
-      if (lt != null && lt < 0.12) R.paint(pf, '#f0e0c8', { a: 0.5 });
+      const x = X0 + k * PL_STEP, full = k < s.masks, lt0 = this.lostT[k], pb = R.rect(x + 1, PL_Y + 6, PL_W - 2, POCK_Y - PL_Y - 4, { r: 3 });
+      R.solid(pb, { z: 1.6, h: 1.6, bevel: 2, mat: 'flesh', profile: 'pillow', seed: 80 + k });
+      if (!full) { if (lt0 != null && lt0 < 0.12) R.paint(pb, '#f0e0c8', { a: 0.6 }); if (this.beat > 0.01) R.emit(pb, '#d02030', this.beat * 0.14); }
+      R.deboss(R.rect(x - 2, POCK_Y + 10, PL_W + 4, 2), 0.5, { col: '#1a0808', a: 0.45 }); // the clip's shadow on the strap
     }
-    // ---- cytoplasm bottle (vessel)
-    this.drawBottle(R, s);
     // ---- glucose tally counter, clipped under the webbing
     this.drawTally(R, X0 + 4, TAL_Y);
     R.render({ rim: true, drop: [2, 2], into: this.host.cv });
@@ -195,27 +180,20 @@ export class Vitals {
     R.solid(ring(R, x + 4, y - 2, 1.4, 3.2), { z: 4, h: 1.4, profile: 'dome', mat: 'brass' });
     const body = R.rect(x, y, W, H, { r: 5 }); R.solid(body, { z: 2, h: 3, bevel: 3, mat: 'gunmetal', profile: 'pillow' }); R.chips(body, { seed: 6, primer: '#5e6466', metal: '#c8ccce', amt: 0.8 }); R.scratches(body, 5, { seed: 4, col: '#9aa0a4' });
     R.solid(R.rect(x + W - 8, y - 3, 5, 4, { r: 1 }), { z: 3, h: 2.5, profile: 'cylY', mat: 'brass' });
-    R.paint(bits(R, 'GLU', x + 3, y + 5, DIG3, 1), '#e8ac1c', { a: 0.9, wear: 0.15 });
-    const wx = x + 17, wy = y + 3, win = R.rect(wx - 1, wy - 1, 4 * 5 + 1, 10); R.deboss(win, 1.6, { col: '#0c0c0c', a: 0.95 });
-    const val = String(Math.max(0, Math.min(9999, this.gluShown))).padStart(4, '0'), nxt = String(Math.max(0, Math.min(9999, this.gluShown + Math.sign(this.glu - this.gluShown) * Math.max(1, Math.floor(Math.abs(this.glu - this.gluShown) / 6))))).padStart(4, '0');
-    for (let d = 0; d < 4; d++) {
-      const dx = wx + d * 5, drum = R.rect(dx, wy, 4, 8); R.solid(drum, { z: R.at(dx, wy), h: 1.1, profile: 'cylX', mat: 'rubber', col: '#1c1c1a' });
-      const rolling = val[d] !== nxt[d] && this.roll > 0, off = rolling ? Math.round(this.roll * 8) : 0;
-      R.paint(R.and(drum, bits(R, val[d], dx, wy + 1 - off, DIG4)), '#ece6d4'); if (rolling) R.paint(R.and(drum, bits(R, nxt[d], dx, wy + 9 - off, DIG4)), '#ece6d4');
-    }
+    const wx = x + 2, wy = y + 2, win = R.rect(wx, wy, W - 5, H - 4, { r: 2 }); R.deboss(win, 1.6, { col: '#0c0c0c', a: 0.95 });
     R.glass(win, { h: 1.2, profile: 'cylX', k: 0.5 });
   }
   burst(k) {
     // shards of the lost plate fly off (drawn on the fx overlay)
-    const x = BOT_W + 5 + k * PL_STEP + PL_W / 2, y = PL_Y + PL_H / 3; sfx('glass_break', { vol: 0.25, pitch: 1.4 });
-    for (let i = 0; i < 7; i++) { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4; this.shards.push({ x: x + (Math.random() - 0.5) * 8, y: y + (Math.random() - 0.5) * 10, vx: Math.cos(a) * (20 + Math.random() * 30), vy: Math.sin(a) * (20 + Math.random() * 30), w: 2 + Math.floor(Math.random() * 3), h: 2 + Math.floor(Math.random() * 4), t: 0, red: i > 4 }); }
+    const x = BOT_W + 5 + k * PL_STEP + PL_W / 2, y = PL_Y + PL_H / 3; sfx('glass_break', { vol: 0.25, pitch: 1.4 }); void x; void y;
+    for (let i = 0; i < 0; i++) { const a = -Math.PI / 2 + (Math.random() - 0.5) * 2.4; this.shards.push({ x: x + (Math.random() - 0.5) * 8, y: y + (Math.random() - 0.5) * 10, vx: Math.cos(a) * (20 + Math.random() * 30), vy: Math.sin(a) * (20 + Math.random() * 30), w: 2 + Math.floor(Math.random() * 3), h: 2 + Math.floor(Math.random() * 4), t: 0, red: i > 4 }); }
   }
   drawFx(dt) {
     const W = this.W + 20, H = 90; this.fx.size(W, H); const g = this.fxg; if (!this.shards.length && !this._fxDirty) return; g.clearRect(0, 0, W, H); this._fxDirty = this.shards.length > 0;
     for (const s of this.shards) { s.t += dt; s.vy += 140 * dt; s.x += s.vx * dt; s.y += s.vy * dt; const X = Math.round(s.x), Y = Math.round(s.y); g.fillStyle = '#16110d'; g.fillRect(X - 1, Y - 1, s.w + 2, s.h + 2); g.fillStyle = s.red ? '#a8303a' : '#ddd0b8'; g.fillRect(X, Y, s.w, s.h); g.fillStyle = s.red ? '#d86060' : '#f4ecdc'; g.fillRect(X, Y, s.w, 1); }
     this.shards = this.shards.filter((s) => s.t < 0.8 && s.y < H);
   }
-  dispose() { this.unsub.forEach((f) => f()); this.host.cv.removeEventListener('pointerdown', this._dn); this.el.remove(); }
+  dispose() { this.unsub.forEach((f) => f()); this.host.cv.removeEventListener('pointerdown', this._dn); this.k3?.dispose(); this.el.remove(); }
 }
 
 // ================================================================ ARMORY
@@ -223,7 +201,9 @@ const PORT = 28, MAG_W = 28;
 export class Armory {
   constructor(hud, parent) {
     this.hud = hud; this.el = document.createElement('div'); this.el.className = 'fk-armory'; parent.appendChild(this.el);
-    this.host = new Host(this.el, 'fk-cv');
+    this.host = new Host(this.el, 'fk-cv'); this.W = 3 * PORT + 8 + MAG_W;
+    this.ammo = document.createElement('b'); this.ammo.className = 'fk-ammo'; this.el.appendChild(this.ammo); this._am = '';
+    this.m3 = new Mag3D(hudStage(hud.el || parent));
     this.t = 0; this.sig = ''; this.drawT = 0; this.kick = 0; this.flash = {}; this.wasCd = {}; this.seat = 0;
     this.unsub = [bus.on('gun:fire', () => { this.kick = 1; }), bus.on('gun:reloaded', () => { this.seat = 0.2; })];
     fontsReady.then(() => { this.sig = ''; });
@@ -243,17 +223,20 @@ export class Armory {
     const mag = armed ? clamp(Math.round(G.mag ?? 0), 0, 99) : 0, magMax = G?.magMax ?? 14, rel = !!G?.reloading, rp = clamp(G?.reloadP ?? 0);
     this.el.classList.toggle('noarms', !armed);
     const sig = [ports.map((p) => `${p.icon}|${Math.ceil((p.cd || 0) * 10)}|${p.on ? 1 : 0}|${p.shield ? Math.round(p.val * 12) + (p.broken ? 'b' + (Math.floor(this.t * 4) & 1) : '') : ''}|${Math.round((this.flash[p.id] || 0) * 5)}`).join(','), mag, magMax, rel ? Math.round(rp * 30) : -1, Math.round(this.kick * 3), Math.round(this.seat * 10), armed].join('|');
-    if (sig !== this.sig && this.drawT <= 0) { this.sig = sig; this.drawT = 1 / 30; this.draw(ports, { mag, magMax, rel, rp, armed }); }
+    const sig2 = [ports.map((p) => `${p.icon}|${Math.ceil((p.cd || 0) * 10)}|${p.on ? 1 : 0}|${p.shield ? Math.round(p.val * 12) + (p.broken ? 'b' + (Math.floor(this.t * 4) & 1) : '') : ''}|${Math.round((this.flash[p.id] || 0) * 5)}`).join(','), armed, renderScale()].join('|'); void sig;
+    if (sig2 !== this.sig && this.drawT <= 0) { this.sig = sig2; this.drawT = 1 / 30; this.draw(ports, { mag, magMax, rel, rp, armed }); }
+    const px = this.px || artPx(); this.m3.update(dt, { el: this.host.cv, px, x: this.W - MAG_W + 13, y: 70, mag, magMax, rel, rp, armed });
+    const am = !armed ? '' : rel ? 'RELOAD' : String(mag); if (am !== this._am) { this._am = am; this.ammo.textContent = am; } this.ammo.classList.toggle('rel', rel); this.ammo.classList.toggle('low', !rel && armed && mag <= Math.max(2, Math.round(magMax * 0.2)));
   }
   draw(ports, g) {
-    const np = ports.length, W = np * PORT + 8 + MAG_W, H = 92, R = new Relief(W, H, { seed: 19 }); this.host.size(W, H);
+    const np = ports.length, W = (this.W = np * PORT + 8 + MAG_W), H = 92, R = new Relief(W, H, { seed: 19 }); this.host.size(W, H, renderScale());
     // ---- the bracket: an olive steel strap bolted along the bottom, carrying the portholes and the magazine clip
     const by = H - 24, br = R.rect(2, by, W - 5, 16, { cham: 2 }); R.solid(br, { h: 2.4, bevel: 1.5, mat: 'black' }); R.chips(br, { seed: 5, amt: 1.2, primer: '#5e6466', metal: '#c4c8ca' }); R.rust(br, { seed: 5, k: 0.8 }); R.scratches(br, 7, { seed: 2, col: '#8a9094' }); R.grime(br, { k: 0.3, bottom: true, y0: by + 6, span: 10 });
     R.paint(R.and(br, R.draw((gg) => { for (let xx = -20; xx < W; xx += 6) { gg.beginPath(); gg.moveTo(xx, by + 16); gg.lineTo(xx + 3, by + 16); gg.lineTo(xx + 7, by + 12); gg.lineTo(xx + 4, by + 12); gg.fill(); } })), (xx, yy) => (yy >= by + 13 ? '#e8ac1c' : null), { a: 0.9, wear: 0.2, seed: 3 }); // hazard chevrons along the bottom lip
     for (let k = 0; k <= np; k++) R.screw(4 + k * PORT, by + 12, 1.3, { mat: 'steel', z: 2.4 });
-    R.paint(bits(R, 'AB47', W - MAG_W + 6, by + 6, DIG3), '#e8ac1c', { a: 0.92, wear: 0.12, seed: 4 });
+    R.label('AB-47', W - MAG_W + 13, by + 4, { font: 'Alagard', size: 5.4, align: 'center', col: '#e8ac1c', mode: 'paint' });
     ports.forEach((p, i) => this.port(R, 4 + i * PORT + PORT / 2, by - 2, p));
-    this.magazine(R, W - MAG_W + 5, by, g);
+    void g; // the magazine itself is a 3D object (hud3d.js Mag3D) seated in this bracket
     R.render({ rim: true, drop: [2, 2], into: this.host.cv });
   }
   port(R, cx, cy, p) {
@@ -277,7 +260,7 @@ export class Armory {
     const bez = ring(R, cx, cy, ri - 0.2, ro); R.solid(bez, { z: 3, h: 2.6, bevel: 1.6, mat: 'brass', profile: 'round' }); R.scratches(bez, 4, { seed: cx });
     for (let s = 0; s < 4; s++) { const a = Math.PI / 4 + s * Math.PI / 2; R.screw(cx + Math.cos(a) * (ro - 1.6), cy + Math.sin(a) * (ro - 1.6), 1.2, { mat: 'steel', z: 4.6 }); }
     const tab = R.rect(cx - 4, cy + ro - 1, 9, 8, { r: 1 }); R.solid(tab, { z: 2.6, h: 1.6, bevel: 1, mat: p.on ? 'yellow' : 'brassHi' });
-    R.deboss(bits(R, p.key, cx - 1, cy + ro + 1), 0.8, { col: '#24180a', a: 0.85 });
+    R.label(p.key, cx, cy + ro - 1, { font: 'Alagard', size: 5.4, align: 'center', col: '#f0e0c0', mode: 'ink' });
   }
   magazine(R, x0, by, g) {
     // magazine position: seated on the bracket clip, pulled up and out (first 40% of the reload) or dropped back in
@@ -310,5 +293,5 @@ export class Armory {
     for (let d = 0; d < 2; d++) { const drum = R.rect(wx + d * 5, wy, 4, 8); R.solid(drum, { z: R.at(wx + d * 5, wy), h: 1.1, profile: 'cylX', mat: 'rubber', col: '#1c1c1a' }); R.paint(R.and(drum, bits(R, str[d], wx + d * 5, wy + 1, DIG4)), low ? '#f06a40' : '#ece6d4'); }
     R.glass(R.rect(wx - 1, wy - 1, 11, 10), { h: 1, profile: 'cylX', k: 0.4 });
   }
-  dispose() { this.unsub.forEach((f) => f()); this.el.remove(); }
+  dispose() { this.unsub.forEach((f) => f()); this.m3?.dispose(); this.el.remove(); }
 }

@@ -78,6 +78,7 @@ export class UI {
     const col = h('div', 'tcol'); el.appendChild(col);
     const sign = h('div', 'tsign'); col.appendChild(sign); const paint = () => { sign.innerHTML = ''; sign.appendChild(artCanvas(titleSign(), artPx())); }; paint(); fontsReady.then(paint);
     this._tsRs = () => paint(); addEventListener('resize', this._tsRs);
+    this._tsMv = (e) => { col.style.setProperty('--mx', ((e.clientX / innerWidth - 0.5) * 2).toFixed(3)); col.style.setProperty('--my', ((e.clientY / innerHeight - 0.5) * 2).toFixed(3)); }; addEventListener('pointermove', this._tsMv, { passive: true });
     const nav = h('nav', 'tmenu'); col.appendChild(nav); const L = this.makeList(nav);
     const d = hasSave() ? saveData() : null;
     if (d) L.add('Continue', () => this.startGame(true), `${ROOMS[d.room]?.name || 'Bloodstream'} · Lv ${d.level ?? 1} · ${fmtTime(d.playTime)}`);
@@ -98,7 +99,7 @@ export class UI {
     this.titleEl.classList.add('leave'); const ms = this.menuScene; let t = 0;
     await new Promise((r) => { const off = engine.on((dt, raw) => { t += raw; ms.push = Math.min(1, t / 1.6); if (t > 1.4) ms.dive = Math.min(1, (t - 1.4) / 1.1); if (t > 2.5) { off(); r(); } }); });
     const fade = h('div', 'whiteout'); this.root.appendChild(fade); requestAnimationFrame(() => fade.classList.add('on')); await sleep(700);
-    this.titleOff?.(); this.titleEl.remove(); removeEventListener('resize', this._tsRs); ms.dispose(); this.menuScene = null;
+    this.titleOff?.(); this.titleEl.remove(); removeEventListener('resize', this._tsRs); removeEventListener('pointermove', this._tsMv); ms.dispose(); this.menuScene = null;
     if (cont) load(); else { newGame(); try { localStorage.removeItem('phagoo_save_v1'); } catch {} }
     await this.onStart(cont); this.starting = false;
     fade.classList.remove('on'); setTimeout(() => fade.remove(), 1200);
@@ -239,8 +240,7 @@ function titleSign() {
   if (_sign) return _sign; const W = 300, H = 104, R = new Relief(W, H, { seed: 77 });
   paintKind(R, 'case', 77, { x: 1, y: 6, w: W - 3, hh: H - 9, frame: 7, well: false, hazard: true, vein: true, cham: 8 });
   // the name: Superwide at 3×, bone-ivory spray with a painted shadow, worn
-  const m = R.text('PHAGOO', W / 2, 22, { font: 'Superwide', size: 30, ls: 3, align: 'center' }), sh = R.text('PHAGOO', W / 2 + 2, 24, { font: 'Superwide', size: 30, ls: 3, align: 'center' });
-  R.paint(R.sub(sh, m), '#0a0606', { a: 0.7 }); R.paint(m, '#ecdcc0', { a: 0.97, wear: 0.07, seed: 5 }); R.emboss(m, 0.35, { bevel: 0.6 });
+  R.label('PHAGOO', W / 2, 20, { font: 'Alagard', size: 32, ls: 6, align: 'center', col: '#ecdcc0', mode: 'ink', big: true });
   // brass strip, stamped
   const bw = 196, bx = Math.round(W / 2 - bw / 2); paintKind(R, 'brass', 78, { x: bx, y: 66, w: bw, hh: 15 }); stamp(R, 'IMMUNE FIELD CORPS  WBC-01', W / 2, 69, { font: 'RuneMono', size: 12, ls: 1, align: 'center', col: '#2a1806', a: 0.85 });
   // tendon straps lashing the ends of the plate

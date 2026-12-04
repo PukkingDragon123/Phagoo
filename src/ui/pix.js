@@ -14,7 +14,7 @@
 //      sprites:  --sp-arrow --sp-arrow-hot --sp-ptr --sp-pip --sp-chev --sp-quest --sp-skull --sp-screw --sp-lamp[-amber|-red|-green]
 //                --sp-fader[-hot] --sp-toggle-up/-down --sp-inf --sp-tail
 //  - artPx(): current UI art pixel in CSS px (2 / 3 / 4 by viewport height tier, see theme.css)
-import { fontsReady } from './cell/relief.js';
+import { fontsReady, renderScale } from './cell/relief.js';
 import { plateArt } from './cell/kit.js';
 
 export const C = {
@@ -95,13 +95,14 @@ export const cssUrl = (c) => `url("${url(c)}")`;
 export function artPx() { const v = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--px')); return v > 0 ? v : 2; }
 
 // ---------------------------------------------------------------- fonts + crisp text
-export const FONT = { narrow: ['NarrowPixel', 15], wide: ['Superwide', 10], mono: ['RuneMono', 12], sans: ['PixelSans', 11], quest: ['QuestSquare', 15] };
+export const FONT = { narrow: ['Alagard', 16], wide: ['Alagard', 16], mono: ['Alagard', 16], sans: ['Alagard', 16], quest: ['Alagard', 16] };
 /** resolves once every UI font is usable on canvas (registered by cell/relief.js, independent of CSS load order) */
 export { fontsReady };
 const TXT = new Map(); let FONTS_OK = false;
 fontsReady.then(() => { FONTS_OK = true; TXT.clear(); }); // anything rasterised with a fallback face is re-rendered
 /** crisp pixel text: rendered at the font's native size (or a whole multiple), alpha thresholded. o.outline: colour → 1px outline */
 export function pxText(text, col, font = 'Superwide', size = 10, o = {}) {
+  size = Math.max(16, Math.round((size * ({ Superwide: 1.6, RuneMono: 0.75, PixelSans: 1.45 }[font] ?? 1)) / 16) * 16); font = 'Alagard'; // the one UI face, on its 16 px grid
   const key = `${text}|${col}|${font}|${size}|${o.outline || ''}|${o.ls || 0}`; let c = TXT.get(key); if (c) return c;
   const m = cv(1, 1).getContext('2d'); m.font = `${size}px "${font}"`; if (o.ls) m.letterSpacing = o.ls + 'px';
   const w = Math.max(1, Math.ceil(m.measureText(text).width) + 2), hgt = Math.ceil(size * 1.25) + 2;
@@ -203,7 +204,7 @@ function repaint(el) {
   const s = SKINS.get(el); if (!s) return; const px = artPx(), w = el.offsetWidth, h = el.offsetHeight; if (!w || !h) return;
   const W = Math.ceil(w / px - 0.01), H = Math.ceil(h / px - 0.01);
   if (s.o.snap !== false) { if (Math.abs(W * px - w) > 0.5) el.style.minWidth = W * px + 'px'; if (Math.abs(H * px - h) > 0.5) el.style.minHeight = H * px + 'px'; }
-  const seed = s.o.seed != null ? hashStr(s.o.seed) : hashStr(s.kind + W + 'x' + H), key = `${s.kind}|${W}|${H}|${seed}|${JSON.stringify(s.o)}`;
+  const seed = s.o.seed != null ? hashStr(s.o.seed) : hashStr(s.kind + W + 'x' + H), key = `${s.kind}|${W}|${H}|${seed}|${renderScale()}|${JSON.stringify(s.o)}`;
   if (key === s.key && el.style.backgroundImage) return; s.key = key;
   let u = PLATES.get(key); if (!u) { const c = paintPlate(W, H, s.kind, seed, s.o); s.o.paint?.(c.getContext('2d'), W, H, c); u = cssUrl(c); PLATES.set(key, u); if (PLATES.size > 160) PLATES.delete(PLATES.keys().next().value); }
   el.style.backgroundImage = u; el.style.backgroundSize = `${W * px}px ${H * px}px`; el.style.backgroundRepeat = 'no-repeat'; el.style.backgroundOrigin = 'border-box'; el.style.backgroundPosition = '0 0';
@@ -242,7 +243,8 @@ const PAT = {
 
 // ---------------------------------------------------------------- 9-slice frames (relief-rendered tiles)
 const K = C.void;
-const PL = (w, h, kind, seed, o) => paintPlate(w, h, kind, seed, o);
+const PL = (w, h, kind, seed, o) => paintPlate(w, h, kind, seed, { ...o, ss: 1 }); // legacy --fr-* tiles stay 1 art px per texel (other owners' slices)
+const PLH = (w, h, kind, seed, o) => paintPlate(w, h, kind, seed, o);              // hi-res (device-resolution) tiles for --frs-*
 const FR = {
   panel: () => PL(26, 26, 'steel', 5, { cham: 4 }),
   hud: () => PL(16, 16, 'steel', 6, { rivets: false }),
@@ -305,6 +307,18 @@ const SPR = {
 // ---------------------------------------------------------------- install CSS vars once
 let installed = false;
 export const SPRITES = {};
+// hi-res frames for 9-slice borders: device-resolution tiles + slice numbers scaled to match (--frs-k = "url() slices fill")
+const FRS = {
+  btn: [() => PLH(16, 16, 'steel', 16, { rivets: false, cham: 2 }), '5'], 'btn-hot': [() => PLH(16, 16, 'hazard', 17, { band: 3, cham: 2 }), '5'],
+  card: [() => PLH(16, 16, 'steel', 7, { rivets: false }), '5'], 'card-atp': [() => PLH(16, 16, 'steel', 8, { rivets: false, stripe: '#e8ac1c' }), '5'],
+  slot: [() => PLH(14, 14, 'well', 20, {}), '4'], key: [() => PLH(13, 13, 'gunmetal', 22, { rivets: false, cham: 2 }), '3 3 4 3'], 'key-hot': [() => PLH(13, 13, 'brass', 23, { cham: 2 }), '3 3 4 3'],
+};
+let hiSS = 0;
+function installHiFrames() {
+  const ss = renderScale(); if (ss === hiSS) return; hiSS = ss; const st = document.documentElement.style;
+  try { for (const [k, [f, sl]] of Object.entries(FRS)) { const u = cssUrl(f()); st.setProperty('--frs-' + k, `${u} ${sl.split(' ').map((v) => v * ss).join(' ')} fill`); st.setProperty('--frsrc-' + k, u); } } catch (e) { console.warn('hi frames', e); }
+}
+addEventListener('resize', () => requestAnimationFrame(installHiFrames));
 export function installPixelKit() {
   if (installed) return; installed = true;
   const st = document.documentElement.style;
@@ -313,5 +327,6 @@ export function installPixelKit() {
     for (const [k, f] of Object.entries(FR)) st.setProperty('--fr-' + k, cssUrl(f()));
     for (const [k, f] of Object.entries(SPR)) { const c = f(); SPRITES[k] = c; st.setProperty('--sp-' + k, cssUrl(c)); st.setProperty('--sp-' + k + '-w', c.width); st.setProperty('--sp-' + k + '-h', c.height); }
   } catch (e) { console.warn('pixel kit', e); }
+  installHiFrames(); fontsReady.then(() => { hiSS = 0; installHiFrames(); });
 }
 installPixelKit();

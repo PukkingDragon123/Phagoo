@@ -10,6 +10,7 @@
    Pixel-art kit (src/ui/pix.js + cell/kit.js) installs frames / patterns / sprites as CSS vars: --fr-*, --pt-*, --sp-*.
    Crisp text: every font has a design-pixel base (--u-*); use font: calc(var(--u-x) * var(--zN)) so glyphs land on whole
    screen pixels. Box sizes: calc(var(--px) * n). No radii, no blur, no gradient text, no glow halos, no neon. */
+@font-face { font-family: 'Alagard'; src: url('./fonts/Alagard.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'NarrowPixel'; src: url('./fonts/NarrowPixel.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'Superwide'; src: url('./fonts/Superwide.ttf') format('truetype'); font-display: block; }
 @font-face { font-family: 'RuneMono'; src: url('./fonts/RuneMono.ttf') format('truetype'); font-display: block; }
@@ -17,21 +18,22 @@
 @font-face { font-family: 'QuestSquare'; src: url('./fonts/QuestSquare.ttf') format('truetype'); font-display: block; }
 
 :root {
-  /* type: the user's own faces. QuestSquare is the word face for menus / HUD words (--font-new kept for other owners);
-     Superwide = big stencil titles, NarrowPixel = counters, RuneMono = serials / readouts, PixelSans = body + dialogue */
-  --font-new: 'QuestSquare', 'PixelSans', monospace; --font-type: 'RuneMono', monospace; --font-typeset: 'PixelSans', monospace; --font-crt: 'RuneMono', monospace;
-  --font-nixie: 'NarrowPixel', monospace; --font-sign: 'Superwide', monospace;
+  /* type (round 6): ALAGARD is the one UI face — every word, every number. It is a 16 px-grid pixel face, so it is only ever set
+     at 16 / 32 / 48 / 64 px (--t1..--t4 below) with an ink outline; canvas type (relief.js label) snaps the same way. */
+  --font-new: 'Alagard', monospace; --font-type: 'Alagard', monospace; --font-typeset: 'Alagard', monospace; --font-crt: 'Alagard', monospace;
+  --font-nixie: 'Alagard', monospace; --font-sign: 'Alagard', monospace; --f-ui: 'Alagard', monospace;
   --t-ink: #140a0a;
   --text-ink: 1px 0 0 var(--t-ink), -1px 0 0 var(--t-ink), 0 1px 0 var(--t-ink), 0 -1px 0 var(--t-ink), 1px 1px 0 var(--t-ink), -1px 1px 0 var(--t-ink), 1px -1px 0 var(--t-ink), -1px -1px 0 var(--t-ink);
   --text-ink-2: 2px 0 0 var(--t-ink), -2px 0 0 var(--t-ink), 0 2px 0 var(--t-ink), 0 -2px 0 var(--t-ink), 2px 2px 0 var(--t-ink), -2px 2px 0 var(--t-ink), 2px -2px 0 var(--t-ink), -2px -2px 0 var(--t-ink);
-  --f-display: 'NarrowPixel', 'RuneMono', monospace;
-  --f-head: 'Superwide', 'RuneMono', monospace;
-  --f-num: 'NarrowPixel', 'RuneMono', monospace;
-  --f-dig: 'NarrowPixel', 'RuneMono', monospace;
-  --f-body: 'PixelSans', 'QuestSquare', monospace;
-  --f-mono: 'RuneMono', 'PixelSans', monospace;
-  --f-alt: 'QuestSquare', 'PixelSans', monospace;
-  --u-display: 15px; --u-num: 15px; --u-dig: 15px; --u-head: 10px; --u-body: 11px; --u-mono: 12px; --u-alt: 15px; --u-bold: 13px; --u-sans: 11px;
+  --f-display: 'Alagard', monospace;
+  --f-head: 'Alagard', monospace;
+  --f-num: 'Alagard', monospace;
+  --f-dig: 'Alagard', monospace;
+  --f-body: 'Alagard', monospace;
+  --f-mono: 'Alagard', monospace;
+  --f-alt: 'Alagard', monospace;
+  --u-display: 8px; --u-num: 8px; --u-dig: 8px; --u-head: 8px; --u-body: 8px; --u-mono: 8px; --u-alt: 8px; --u-bold: 8px; --u-sans: 8px;
+  --t1: 16px; --t2: 16px; --t3: 32px; --t4: 48px; /* Alagard sizes: label, body, title, hero */
 
   /* meat and metal */
   --paper: #e6dcc0; --bone: #ddcfae; --cartilage: #c6a86c; --fat: #dc9c3c; --bile: #8aa82a; --bruise: #4a2c48; --sinew: #d09486;
@@ -61,10 +63,10 @@
   --blood: var(--alarm); --blood-hi: #f07a6a; --blood-lo: var(--alarm-2);
   --ox: var(--warn); --olive: #4e5232; --olive-hi: #747b45; --olive-lo: #2e3018; --khaki: var(--enamel-2); --steel: var(--steel-4);
 
-  --px: 2px; --z1: 1; --z2: 2; --z3: 3; --z4: 4; --z6: 6; --z8: 8; --z12: 12;
+  --px: 2px; --z1: 2; --z2: 2; --z3: 4; --z4: 4; --z6: 6; --z8: 8; --z12: 12;
 }
-@media (min-height: 900px) { :root { --px: 3px; --z1: 2; --z2: 3; --z3: 4; --z4: 6; --z6: 9; --z8: 12; --z12: 18; } }
-@media (min-height: 1400px) { :root { --px: 4px; --z1: 2; --z2: 4; --z3: 6; --z4: 8; --z6: 12; --z8: 16; --z12: 24; } }
+@media (min-height: 900px) { :root { --px: 3px; --z1: 2; --z2: 4; --z3: 4; --z4: 6; --z6: 8; --z8: 12; --z12: 18; --t1: 16px; --t2: 32px; --t3: 48px; --t4: 64px; } }
+@media (min-height: 1400px) { :root { --px: 4px; --z1: 2; --z2: 4; --z3: 6; --z4: 8; --z6: 12; --z8: 16; --z12: 24; --t1: 32px; --t2: 32px; --t3: 64px; --t4: 96px; } }
 
 /* neutralise any leftover .t3d usage (other owners) — plain ink text */
 .t3d { background: none !important; -webkit-text-fill-color: currentColor !important; filter: none !important; color: inherit; }
