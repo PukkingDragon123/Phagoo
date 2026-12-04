@@ -1182,6 +1182,50 @@ def('ammo_pickup', { wet: 0.2 }, (o, t, p) => {        // chunky crate grab + 8-
   return 0.3;
 });
 
+/* ---------- masks / focus / shade / skills (Hollow-Knight layer) ---------- */
+def('mask_break', { wet: 0.35, stable: true, duck: 0.4 }, (o, t, p) => {   // a mask cracks: glassy shatter over a deep body blow
+  thud(o, t, 120 * p, 42, 0.32, 0.7);
+  click(o, t, 0.45, 5200, 0.01);
+  noise(o, t, { ft: 'highpass', f: 3200 * p, q: 0.8, dur: 0.22, vol: 0.32 });
+  noise(o, t + 0.01, { ft: 'bandpass', f: 1800 * p, f2: 700 * p, q: 3, dur: 0.18, vol: 0.22 });
+  [3520, 4186, 2794, 4699, 3136].forEach((f, i) => tone(o, t + 0.015 + i * 0.022 + rnd(0, 0.01), { type: 'triangle', f: f * p, f2: f * p * 0.82, dur: 0.12 + i * 0.03, vol: 0.05 }));
+  bell(o, t + 0.02, 1046 * p, 0.6, 0.06, 1.4);
+  tone(o, t, { type: 'sawtooth', f: 220 * p, f2: 70 * p, dur: 0.35, vol: 0.12, lp: 900 });
+  return 0.8;
+});
+def('focus_heal', { wet: 0.55, stable: true, duck: 0.2 }, (o, t, p) => {   // FOCUS completes: a mask regrows (swell + bright chime)
+  tone(o, t, { f: 160 * p, f2: 320 * p, dur: 0.35, a: 0.02, vol: 0.18 });
+  [76, 79, 84, 88].forEach((m, i) => bell(o, t + 0.03 + i * 0.045, mtof(m) * p, 1.1, 0.07, 1.1));
+  fm(o, t, { f: mtof(64) * p, ratio: 2, index: 1.2, dur: 0.6, a: 0.01, vol: 0.06 });
+  noiseSus(o, t, { ft: 'bandpass', f: 2400, f2: 7000, q: 4, a: 0.02, hold: 0.05, r: 0.4, vol: 0.06 });
+  sparkles(o, t + 0.12, 6, 2600 * p, 0.5, 0.05);
+  return 1.2;
+});
+def('vessel_full', { wet: 0.45, stable: true }, (o, t, p) => {            // vessel brimming: liquid gulp + soft rising chime
+  bubble(o, t, 420 * p, 0.08, 0.3); bubble(o, t + 0.06, 700 * p, 0.06, 0.22);
+  [72, 79, 84].forEach((m, i) => bell(o, t + 0.05 + i * 0.06, mtof(m) * p, 0.8, 0.05, 0.9));
+  return 0.9;
+});
+def('shade_pop', { wet: 0.6, stable: true, duck: 0.4 }, (o, t, p) => {    // the husk bursts and the glucose comes home
+  thud(o, t, 90 * p, 36, 0.5, 0.6);
+  squish(o, t, { dur: 0.25, vol: 0.35, f0: 900 * p, f1: 160 * p, q: 3 });
+  noise(o, t, { kind: 'pink', ft: 'lowpass', f: 1600, f2: 200, dur: 0.6, vol: 0.25 });
+  whoosh(o, t + 0.05, { dur: 0.6, vol: 0.18, f0: 300 * p, f1: 3000 * p, q: 1.4 });
+  [67, 71, 74, 79, 83, 86].forEach((m, i) => bell(o, t + 0.12 + i * 0.05, mtof(m) * p, 1.2, 0.05, 1.1));
+  sparkles(o, t + 0.25, 10, 2400 * p, 0.8, 0.05);
+  return 1.6;
+});
+def('skill_get', { wet: 0.7, stable: true, duck: 0.7 }, (o, t, p) => {     // permanent skill: low boom, rising choir, big major chord
+  thud(o, t, 70 * p, 28, 0.9, 0.8);
+  noise(o, t, { kind: 'brown', ft: 'lowpass', f: 300, dur: 1, vol: 0.4 });
+  noiseSus(o, t, { ft: 'bandpass', f: 400, f2: 5000, q: 3, a: 0.7, hold: 0.1, r: 0.5, vol: 0.12 });
+  [55, 62, 67, 71, 74].forEach((m, i) => tone(o, t + 0.05, { type: 'sawtooth', f: mtof(m) * p, dur: 2.2, a: 0.5, vol: 0.035, lp: 1800, vib: 0.006, vibRate: 5 + i }));
+  [79, 83, 86, 91].forEach((m, i) => bell(o, t + 0.75 + i * 0.07, mtof(m) * p, 2, 0.08, 1.2));
+  tone(o, t + 0.75, { f: 98 * p, dur: 1.6, a: 0.02, vol: 0.25 });
+  sparkles(o, t + 0.9, 16, 2800 * p, 1.4, 0.06);
+  return 3.0;
+});
+
 /** loudness balancing measured from offline renders (peak-matched) */
 const SFX_TRIM = {
   punch_whoosh: 3, crab_skitter: 4, membrane_tear: 4, sparkle: 2, enemy_alert: 2.5, spin: 2, dash: 1.8, alarm: 2,
@@ -1199,6 +1243,26 @@ for (const k in SFX_TRIM) SFX[k].gain = SFX_TRIM[k];
 /* ------------------------------------------------------------------ */
 
 const LOOPS = {
+  focus(out, t) {                                // FOCUS channel: breathy rising hum + shimmer; param = progress 0..1
+    const fl = F('bandpass', 500, 5, out);
+    const s = N('pink', fl);
+    const o1 = O('sine', 196, G(0.35, out));
+    const o2 = O('triangle', 294, G(0.12, out));
+    const sh = O('sine', 1568), shG = G(0, out); sh.connect(shG);
+    const trm = O('sine', 7); trm.connect(G(0.12, shG.gain));
+    return {
+      srcs: [s, o1, o2, sh, trm],
+      set(v, tt) {
+        fl.frequency.setTargetAtTime(500 + 2600 * v, tt, 0.06);
+        o1.frequency.setTargetAtTime(196 * Math.pow(2, v), tt, 0.06);
+        o2.frequency.setTargetAtTime(294 * Math.pow(2, v), tt, 0.06);
+        sh.frequency.setTargetAtTime(1568 * Math.pow(2, v * 0.5), tt, 0.06);
+        shG.gain.setTargetAtTime(0.05 + 0.12 * v, tt, 0.06);
+        out.gain.setTargetAtTime(0.12 + 0.16 * v, tt, 0.06);
+      },
+      def: 0,
+    };
+  },
   swim(out, t) {
     const st = G(0.5, out);                      // stroke amplitude (LFO-modulated)
     const fl = F('bandpass', 600, 1.2, st);

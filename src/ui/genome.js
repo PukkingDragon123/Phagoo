@@ -1,191 +1,164 @@
-// GENOME RIG — the 3D gene-expression apparatus the LOADOUT screen bolts together around PHAGOO (no screen of its own).
-// A wall-mounted steel backboard with one BAY per body part. A conduit runs from the specimen mount (an octagonal clamp ring,
-// wired to the cell by an electrode lead clipped onto that part's anchor) to the bay's junction box, then along the bay to
-// GENE CARTRIDGES: hex glass vials in steel holders on cream enamel plates. Expressed genes hold fluid and light a green lamp,
-// open genes blink amber, genes you cannot pay for blink red, locked genes are dark, capped and taped off. The chapter-II bays
-// sit in a bolted cabinet until the Gum Breach is cleared. The NUCLEUS bay feeds the MUTATION BAY: six gene sockets
-// (active / passive) and two cartridge racks you drag cartridges between. Low-poly, flat toon steps, rendered through the
-// game's own pixel pass (it lives in engine.scene while the screen is open). Owner: SKILLTREE agent.
+// GENOME RIG — the 3D skill tree the LOADOUT screen bolts onto the lab wall around PHAGOO (no screen of its own).
+// A bright enamel wall panel with the specimen in a mint well at its heart. Every body part (PARTS, data-driven) is a BRANCH:
+// a steel junction box with the part's icon next to the cell, wired to it by an electrode lead, then GENE MODULES that grow
+// outward tier by tier on concentric octagonal TIER RINGS painted on the board (inner ring = tier I). Prerequisites are steel
+// conduits with a coloured power strip. A module is a chunky low-poly octagonal cartridge: steel housing, a state-coloured
+// bezel, a glass face that fills with the branch's fluid and the part's hand-pixeled icon big on it, and a lamp on top.
+//   owned  = face full of fluid, bezel in branch colour, green lamp, conduit lit
+//   ready  = clean white face, amber bezel, blinking amber lamp      (can buy now)
+//   poor   = clean white face, steel bezel, slow red lamp            (prereqs met, materials short)
+//   locked = sunk into the board, grey glass, icon in silhouette, dark (a prior gene is missing)
+//   sealed = hazard shutter bolted over the face (chapter-II branches until the Gum Breach is cleared)
+// The NUCLEUS branch ends in the gene-socket bank (3 active + 3 passive mutation sockets). Rendered through the game's own
+// pixel pass; one board texel = one icon sprite pixel at zoom 1, so the camera can rest on whole-pixel scales. Owner: SKILLTREE.
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import * as IC from './icons3d.js';
 import { S, slots, canAfford } from '../game/state.js';
 import { PARTS, MUTATIONS } from '../game/data.js';
 import { clamp, lerp, ease, rand, TAU } from '../core/math.js';
 
-// ---------------------------------------------------------------- layout (rig-local units; the cell sits at 0,0; 1 u ≈ 1.8 R)
-// side -1 = left bank, 1 = right bank, 0 = under the specimen. fluid = what the vials fill with (four lab fluids, no rainbow).
-const FL = { amber: '#d9a24a', rust: '#c4653e', teal: '#5fb29c', green: '#93c25a', cream: '#d8cfa9' };
-export const BAYS = [
-  { pk: 'membrane', side: -1, row: 0, no: '01', fluid: FL.amber },
-  { pk: 'arms', side: -1, row: 1, no: '02', fluid: FL.rust },
-  { pk: 'flagella', side: -1, row: 2, no: '03', fluid: FL.teal },
-  { pk: 'stomach', side: -1, row: 3, no: '04', fluid: FL.green },
-  { pk: 'nucleus', side: 0, row: 0, no: '05', fluid: FL.cream },
-  { pk: 'shield', side: 1, row: 0, no: '06', fluid: FL.teal },
-  { pk: 'granules', side: 1, row: 1, no: '07', fluid: FL.rust, ch2: true },
-  { pk: 'lysosome', side: 1, row: 2, no: '08', fluid: FL.green, ch2: true },
-  { pk: 'mito', side: 1, row: 3, no: '09', fluid: FL.amber, ch2: true },
-].filter((b) => PARTS[b.pk]);
-export const BAY = Object.fromEntries(BAYS.map((b) => [b.pk, b]));
-const ROWS = [2.7, 0.9, -0.9, -2.7]; // 1.8 apart: forked pairs (±FORK) keep a gutter to the next row's pair
-const JX = 2.2, TX0 = 2.95, TDX = 0.9, FORK = 0.45, BAY_X1 = 5.05, LAB_X = 5.12;
-const Z_BOARD = -1.55, Z_MOD = -1.05, Z_CON = -1.08, RING_R = 1.32;
-const VIAL_H = 0.38, CAP_Y = 0.24;
-const SOCK_Y = -4.35, NUC_Y0 = -2.45, NUC_DY = 0.8, NUC_DX = 0.85;
+// ---------------------------------------------------------------- scale + layout (rig-local units; the cell sits at 0,0)
+export const TEX = 40;                       // board texels per rig unit = icon sprite px per unit at zoom 1
+const ICON = 0.5;                            // icon quad: 20 sprite px
+const APO = 0.4;                             // module octagon apothem (flat-to-flat 0.8)
+const PITCH = 1.0, TIER = 1.25;              // arc spacing between modules on a ring, ring-to-ring spacing
+export const Z_BOARD = -1.6;
+const DEPTH = 0.44;                          // module stands this far off the board (deep enough for the ink outline pass)
+export const Z_FACE = Z_BOARD + DEPTH + 0.02; // icon plane (the camera rests on whole-pixel scales of this plane)
+const Z_PIPE = Z_BOARD + 0.07;
+const SOCK_DX = 0.66;
+// known parts: order around the rings (counter-clockwise from the gun at 3 o'clock) + branch colour. Anything appended to
+// PARTS later is placed after these with a colour from the cycle; ch2 = sealed behind hazard shutters until chapter II.
+// Deep branches (3+ tiers) sit on the sides and diagonal corners, shallow ones on the top / bottom flats, so the whole
+// tree stays ~16:8 and the overview rests at a whole-pixel zoom: gun → right, nucleus + socket bank → left, CH-II below.
+const KNOWN = [
+  ['gun', '#e0903e'], ['arms', '#da7758'], ['shield', '#6fa3c6'], ['stomach', '#89bd5a'], ['membrane', '#d9ab4c'],
+  ['nucleus', '#b9a46a'], ['flagella', '#4fb09c'], ['mito', '#d7848f', 'ch2'], ['lysosome', '#8fbf62', 'ch2'], ['granules', '#cd6c4a', 'ch2'],
+];
+const CYCLE = ['#6fa3c6', '#da7758', '#4fb09c', '#d9ab4c', '#89bd5a', '#cd6c4a'];
+const NAMES = { membrane: 'MEMBRANE', arms: 'PSEUDOPODS', flagella: 'FLAGELLA', stomach: 'VACUOLE', nucleus: 'NUCLEUS', shield: 'SHIELD', granules: 'GRANULES', lysosome: 'LYSOSOME', mito: 'MITOCHONDRIA', gun: 'AB-47 BLASTER' };
+export const partName = (pk) => NAMES[pk] || String(PARTS[pk]?.name || pk).toUpperCase();
+export const BAYS = []; // [{ pk, col, ch2, no }] in ring order (rebuilt from PARTS on every build)
+export const BAY = {};
+function readBays() {
+  BAYS.length = 0; for (const k of Object.keys(BAY)) delete BAY[k];
+  const seen = new Set(), add = (pk, col, ch2) => { if (!PARTS[pk] || seen.has(pk)) return; seen.add(pk); const b = { pk, col, ch2: !!ch2 || !!PARTS[pk].ch2, no: String(BAYS.length + 1).padStart(2, '0') }; BAYS.push(b); BAY[pk] = b; };
+  for (const [pk, col, f] of KNOWN) add(pk, col, f === 'ch2');
+  let i = 0; for (const pk of Object.keys(PARTS)) if (!seen.has(pk)) add(pk, PARTS[pk].color || CYCLE[i++ % CYCLE.length]);
+}
+readBays();
 export const SOCK_KEYS = { active: ['Q', '2', '3'], passive: ['I', 'II', 'III'] };
-const SOCK_X = { active: [-1.6, -1.05, -0.5], passive: [0.5, 1.05, 1.6] };
-export const MUT_ORDER = { active: Object.keys(MUTATIONS).filter((id) => MUTATIONS[id].type === 'active'), passive: Object.keys(MUTATIONS).filter((id) => MUTATIONS[id].type === 'passive') };
-const RACK_X = { active: -4.45, passive: 2.55 }, RACK_COLS = 4, RACK_DX = 0.6, RACK_Y = [-4.08, -4.62];
-// overview framing (what the camera fits) and the hatch cabinet
-export const RIG_BOX = { x0: -7.2, x1: 7.2, y0: -5.62, y1: 3.78 };
-const HATCH = { x0: 1.88, x1: 5.16, y0: -3.58, y1: 1.79 };
 export const ch2Open = () => !!(S.flags?.ch2 || S.flags?.boss1 || (S.chapter || 0) >= 2);
 export const ch2Seen = () => BAYS.some((b) => b.ch2 && (PARTS[b.pk]?.nodes || []).some((n) => S.nodes?.[n.id]));
 export const hatchShut = () => !ch2Open() && !ch2Seen();
 
 // ---------------------------------------------------------------- small utils
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
-const cvs = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
-function prng(seed) { let s = seed >>> 0 || 1; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); }
+const cvs = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c; };
+const snap = (v) => Math.round(v * TEX) / TEX; // onto the board texel grid
+const mixHex = (a, b, k) => '#' + new THREE.Color(a).lerp(new THREE.Color(b), k).getHexString();
 let _grad = null;
-function gradMap() { if (!_grad) { _grad = new THREE.DataTexture(new Uint8Array([52, 104, 170, 255]), 4, 1, THREE.RedFormat); _grad.magFilter = _grad.minFilter = THREE.NearestFilter; _grad.generateMipmaps = false; _grad.needsUpdate = true; } return _grad; }
+function gradMap() { if (!_grad) { _grad = new THREE.DataTexture(new Uint8Array([70, 120, 180, 255]), 4, 1, THREE.RedFormat); _grad.magFilter = _grad.minFilter = THREE.NearestFilter; _grad.generateMipmaps = false; _grad.needsUpdate = true; } return _grad; }
 function toon(color, o = {}) { const m = new THREE.MeshToonMaterial({ color, gradientMap: gradMap(), ...o }); m.flatShading = true; m.fog = false; return m; }
 const basic = (color, o = {}) => new THREE.MeshBasicMaterial({ color, fog: false, ...o });
-function tex(c, repeat = false) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping; return t; }
+function tex(c) { const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.magFilter = t.minFilter = THREE.NearestFilter; t.generateMipmaps = false; return t; }
 const box = (w, h, d, x = 0, y = 0, z = 0) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
-const hexY = (r, h, x = 0, y = 0, z = 0, seg = 6) => new THREE.CylinderGeometry(r, r, h, seg, 1).translate(x, y, z); // axis = y
-const hexZ = (r, h, x = 0, y = 0, z = 0, seg = 6) => new THREE.CylinderGeometry(r, r, h, seg, 1).rotateX(Math.PI / 2).rotateZ(Math.PI / seg).translate(x, y, z);
-function colorize(geo, col) { const g = geo.index ? geo.toNonIndexed() : geo, c = new THREE.Color(col), n = g.attributes.position.count, a = new Float32Array(n * 3); for (let i = 0; i < n; i++) a.set([c.r, c.g, c.b], i * 3); g.setAttribute('color', new THREE.BufferAttribute(a, 3)); return g; }
-const merged = (list) => mergeGeometries(list.map(([g, c]) => colorize(g, c)));
-function planarUV(geo, k = 1, ox = 0, oy = 0) { const g = geo.index ? geo.toNonIndexed() : geo, p = g.attributes.position, uv = new Float32Array(p.count * 2), n = g.attributes.normal; for (let i = 0; i < p.count; i++) { const side = Math.abs(n.getX(i)) > 0.7; uv[i * 2] = ((side ? p.getZ(i) : p.getX(i)) + ox) * k; uv[i * 2 + 1] = ((Math.abs(n.getY(i)) > 0.7 ? p.getZ(i) : p.getY(i)) + oy) * k; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return g; }
-function mesh(geo, mat, { cast = true, recv = false } = {}) { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = recv; return m; }
-const hexCol = (h, k = 1) => new THREE.Color(h).multiplyScalar(k);
+// octagonal prism along z, flats on the axes (apothem a), spanning z0..z1
+const octZ = (a, z0, z1) => new THREE.CylinderGeometry(a / Math.cos(Math.PI / 8), a / Math.cos(Math.PI / 8), z1 - z0, 8, 1).rotateX(Math.PI / 2).rotateZ(Math.PI / 8).translate(0, 0, (z0 + z1) / 2);
+function octRingGeo(a0, a1) { // flat octagonal frame (outline collar) between apothems a0 < a1
+  const s = new THREE.Shape(), r1 = a1 / Math.cos(Math.PI / 8), r0 = a0 / Math.cos(Math.PI / 8);
+  for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + (k * TAU) / 8; k ? s.lineTo(Math.cos(a) * r1, Math.sin(a) * r1) : s.moveTo(Math.cos(a) * r1, Math.sin(a) * r1); }
+  const h = new THREE.Path(); for (let k = 7; k >= 0; k--) { const a = Math.PI / 8 + (k * TAU) / 8; k === 7 ? h.moveTo(Math.cos(a) * r0, Math.sin(a) * r0) : h.lineTo(Math.cos(a) * r0, Math.sin(a) * r0); }
+  s.holes.push(h); return new THREE.ShapeGeometry(s);
+}
+function mesh(geo, mat, cast = false) { const m = new THREE.Mesh(geo, mat); m.castShadow = cast; m.receiveShadow = false; return m; }
 
-// ---------------------------------------------------------------- pixel textures (drawn at ~32 px per rig unit = 1:1 in the overview)
-function steelCanvas(base, seed, { scratches = 3, rivet = false } = {}) {
-  const N = 32, c = cvs(N, N), g = c.getContext('2d'), r = prng(seed), B = new THREE.Color(base);
-  const px = (x, y, k) => { const q = B.clone().multiplyScalar(k); g.fillStyle = `#${q.getHexString()}`; g.fillRect(x, y, 1, 1); };
-  g.fillStyle = base; g.fillRect(0, 0, N, N);
-  for (let i = 0; i < 70; i++) px((r() * N) | 0, (r() * N) | 0, r() < 0.5 ? 0.86 : 1.1);              // pitting
-  for (let i = 0; i < scratches; i++) { let x = (r() * N) | 0, y = (r() * N) | 0; const dx = r() < 0.5 ? 1 : -1; for (let k = 0; k < 4 + r() * 6; k++) { px((x + N) % N, (y + N) % N, 1.22); x += dx; if (r() < 0.4) y++; } }
-  for (let i = 0; i < 4; i++) { const x = (r() * N) | 0, y = (r() * N) | 0; for (let k = 0; k < 9; k++) px((x + ((r() * 4) | 0)) % N, (y + ((r() * 3) | 0)) % N, 0.78); } // grime
-  if (rivet) { px(2, 2, 1.45); px(3, 2, 1.2); px(2, 3, 1.2); px(3, 3, 0.7); }
-  return c;
-}
-function hazardCanvas() { const c = cvs(16, 16), g = c.getContext('2d'); for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { g.fillStyle = ((x + y) >> 2) % 2 ? '#1f1e1a' : '#d9a227'; g.fillRect(x, y, 1, 1); } g.fillStyle = 'rgba(0,0,0,.18)'; for (let i = 0; i < 9; i++) g.fillRect((i * 7) % 16, (i * 5) % 16, 1, 1); return c; }
-function iconCanvas(name) { // icons3d native sprite (20 px) when present, else the bigger bake
-  try { const s = IC.getIconSprite?.(name, 0); if (s && s.width) return s; const b = IC.getIcon?.(name, 0); if (b && b.width) { const c = cvs(20, 20), g = c.getContext('2d'); g.imageSmoothingEnabled = false; g.drawImage(b, 0, 0, 20, 20); return c; } } catch {}
-  return null;
-}
-const hasIcon = (n) => !!(n && IC.ICONS?.[n]);
+// ---------------------------------------------------------------- icons (icons3d native sprites, 20 px) + silhouettes
 const _itex = new Map();
-function iconTex(name) { if (_itex.has(name)) return _itex.get(name); const c = hasIcon(name) ? iconCanvas(name) : null; const t = c ? tex(c) : null; _itex.set(name, t); return t; }
-// hand-drawn 5x7 stencil letters (with the bridges a cut stencil needs); canvas fonts alias into mush at this size
-const GLYPH = {
-  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'], C: ['.####', '#....', '#....', '.....', '#....', '#....', '.####'],
-  D: ['###..', '#..#.', '#...#', '#...#', '#...#', '#..#.', '###..'], E: ['#####', '#....', '#....', '###..', '#....', '#....', '#####'],
-  H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'], I: ['###', '.#.', '.#.', '...', '.#.', '.#.', '###'],
-  L: ['#....', '#....', '#....', '#....', '.....', '#....', '#####'], N: ['#...#', '##..#', '##..#', '#.#.#', '#..##', '#..##', '#...#'],
-  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'], S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
-  '-': ['...', '...', '...', '###', '...', '...', '...'], ' ': ['..', '..', '..', '..', '..', '..', '..'],
-};
-const glyphW = (t, k) => [...t].reduce((w, ch) => w + ((GLYPH[ch] || GLYPH[' '])[0].length + 1) * k, -k);
-function stencilCanvas(lines, { w = 96, h = 32, bg = '#d6cfba', ink = '#1d1c18', border = true } = {}) {
-  const c = cvs(w, h), g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = ink;
-  if (border) { g.fillRect(1, 1, w - 2, 1); g.fillRect(1, h - 2, w - 2, 1); g.fillRect(1, 1, 1, h - 2); g.fillRect(w - 2, 1, 1, h - 2); }
-  for (const L of lines) {
-    const k = L.k || 1; let x = Math.round((w - glyphW(L.t, k)) / 2);
-    for (const ch of L.t) { const G = GLYPH[ch] || GLYPH[' ']; G.forEach((row, r) => [...row].forEach((b, q) => { if (b === '#') g.fillRect(x + q * k, L.y + r * k, k, k); })); x += (G[0].length + 1) * k; }
+const hasIcon = (n) => !!(n && IC.ICONS?.[n]);
+function iconCanvas(name) { try { const s = IC.getIconSprite?.(name, 0); if (s?.width) return s; } catch {} return null; }
+function iconTex(name, mode = '') { // mode '' = colour, 'sil' = locked silhouette
+  const key = name + '|' + mode; if (_itex.has(key)) return _itex.get(key);
+  let t = null; const src = hasIcon(name) ? iconCanvas(name) : null;
+  if (src) {
+    let c = src;
+    if (mode === 'sil') { c = cvs(src.width, src.height); const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(src, 0, 0); const id = g.getImageData(0, 0, c.width, c.height), d = id.data;
+      for (let i = 0; i < d.length; i += 4) { if (d[i + 3] < 100) { d[i + 3] = 0; continue; } const l = (d[i] * 0.3 + d[i + 1] * 0.59 + d[i + 2] * 0.11) / 255, v = l < 0.3 ? [86, 95, 98] : l < 0.62 ? [112, 121, 124] : [134, 143, 146]; d[i] = v[0]; d[i + 1] = v[1]; d[i + 2] = v[2]; d[i + 3] = 255; }
+      g.putImageData(id, 0, 0); }
+    t = tex(c);
   }
-  return c;
+  _itex.set(key, t); return t;
 }
+export const nodeIconName = (pk, n) => [n?.icon, PARTS[pk]?.icon, pk === 'gun' ? 'wpn_ab_rifle' : null, 'part_' + pk].find(hasIcon) || n?.icon || PARTS[pk]?.icon;
+export const partIconName = (pk) => [PARTS[pk]?.icon, 'part_' + pk, pk === 'gun' ? 'wpn_ab_rifle' : null].find(hasIcon) || PARTS[pk]?.icon;
+function hazardCanvas(w = 29, h = 8) { const c = cvs(w, h), g = c.getContext('2d'); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { g.fillStyle = y === 0 || y === h - 1 ? '#4a5356' : (((x + y) / 3) | 0) % 2 ? '#4a5356' : '#ebbd4e'; g.fillRect(x, y, 1, 1); } return c; } // hazard tape: one texel per board texel
 
-// ---------------------------------------------------------------- shared materials + geometry
-const M = {};
-function mats() {
-  if (M.ok) return M; M.ok = true;
-  const st = (col, seed, o) => { const t = tex(steelCanvas(col, seed, o), true); return toon('#ffffff', { map: t }); };
-  M.board = st('#3a3f43', 7); M.panel = st('#454a4f', 19, { rivet: true }); M.bay = st('#4d5257', 31); M.bayLock = st('#2d3033', 43);
-  M.door = st('#5c6166', 57, { scratches: 6 }); M.hazard = toon('#ffffff', { map: tex(hazardCanvas(), true) });
-  M.vc = toon('#ffffff', { vertexColors: true }); M.capLock = toon('#c99a2a');
-  M.steel = toon('#676e74'); M.steelD = toon('#32373b'); M.steelL = toon('#9ba1a3'); M.rubber = toon('#202224');
-  M.enamel = toon('#d4ccb6'); M.enamelPoor = toon('#b3ab95'); M.enamelLock = toon('#57544a'); M.enamelHot = toon('#ebdfae'); M.enamelSel = toon('#eaf2df');
-  M.glass = toon('#25312f'); M.glassLock = toon('#171a19'); M.cap = toon('#7a8186'); M.capOwn = toon('#a7adaf');
-  M.lampOff = basic('#2a2925'); M.lampG = basic('#8ff0a1'); M.lampA = basic('#ffb546'); M.lampAd = basic('#6a4614'); M.lampR = basic('#e2492f'); M.lampRd = basic('#4a1912');
-  M.hover = basic('#f2c552'); M.select = basic('#e8f2dc'); M.bad = basic('#d8452e');
-  M.conduit = toon('#40464b'); M.elbow = toon('#5b6268'); M.strip = basic('#ffffff'); M.packet = basic('#ffffff');
-  M.lead = toon('#ffffff'); M.clip = toon('#b9814c');
-  M.fluid = {}; for (const b of BAYS) M.fluid[b.pk] = toon(b.fluid, { emissive: new THREE.Color(b.fluid), emissiveIntensity: 0.38 });
-  M.cart = { active: toon('#d9a43a'), passive: toon('#6fb382') };
-  M.dial = null; M.icon = new Map();
-  return M;
+// ---------------------------------------------------------------- tier rings: parallel octagons, parametrised by arc length (CCW from 3 o'clock)
+class Ring {
+  constructor(W, H, c) {
+    this.W = W; this.H = H; this.c = c;
+    const v = [[W, 0], [W, H - c], [W - c, H], [-(W - c), H], [-W, H - c], [-W, -(H - c)], [-(W - c), -H], [W - c, -H], [W, -(H - c)], [W, 0]];
+    this.seg = []; let s = 0;
+    for (let i = 0; i < v.length - 1; i++) { const [ax, ay] = v[i], [bx, by] = v[i + 1], l = Math.hypot(bx - ax, by - ay); if (l < 1e-6) continue; const tx = (bx - ax) / l, ty = (by - ay) / l; this.seg.push({ ax, ay, tx, ty, nx: ty, ny: -tx, l, s }); s += l; }
+    this.P = s;
+  }
+  at(s, out = {}) {
+    s = ((s % this.P) + this.P) % this.P; let g = this.seg[this.seg.length - 1]; for (const q of this.seg) if (s < q.s + q.l) { g = q; break; }
+    const u = s - g.s; out.x = g.ax + g.tx * u; out.y = g.ay + g.ty * u; out.nx = g.nx; out.ny = g.ny; return out;
+  }
 }
-const G = {};
-function geos() {
-  if (G.ok) return G; G.ok = true;
-  // gene cartridge module — origin: plate front face; +z toward the camera. Plate 0.46 x 0.62.
-  G.plate = box(0.5, 0.68, 0.05, 0, 0, -0.025);
-  const s = '#666d73', sd = '#353a3e', sl = '#a0a6a8', gl = '#cfe1dc';
-  G.body = merged([
-    [box(0.06, 0.06, 0.66, -0.16, 0.2, -0.38), sd], [box(0.06, 0.06, 0.66, 0.16, -0.2, -0.38), sd],              // standoffs to the board
-    [box(0.44, 0.13, 0.3, 0, -0.25, 0.15), s], [box(0.46, 0.03, 0.32, 0, -0.183, 0.15), sl],                   // holder block + lip
-    [box(0.09, 0.48, 0.06, 0, 0.02, 0.03), sd],                                                               // back bracket
-    [box(0.33, 0.05, 0.04, 0, 0.05, 0.31), s], [box(0.04, 0.05, 0.22, -0.16, 0.05, 0.2), s], [box(0.04, 0.05, 0.22, 0.16, 0.05, 0.2), s], // clamp strap
-    [box(0.03, 0.24, 0.012, -0.07, 0.0, 0.29), gl],                                                          // glass glint
-    ...[[-0.2, 0.29], [0.2, 0.29], [-0.2, -0.29], [0.2, -0.29]].map(([x, y]) => [box(0.045, 0.045, 0.025, x, y, 0.012), sl]),
-  ]);
-  G.vial = hexY(0.125, 1, 0, 0, 0.17); G.cap = hexY(0.15, 0.08, 0, 0, 0.17); G.lamp = box(0.11, 0.065, 0.03, 0.13, -0.25, 0.315);
-  G.tape = planarUV(box(0.34, 0.11, 0.012), 1.6); G.proxy = box(0.56, 0.76, 0.5, 0, 0, 0.12);
-  G.frame = mergeGeometries([box(0.62, 0.04, 0.02, 0, 0.38), box(0.62, 0.04, 0.02, 0, -0.38), box(0.04, 0.8, 0.02, -0.31, 0), box(0.04, 0.8, 0.02, 0.31, 0)].map((g) => g.toNonIndexed()));
-  G.unit = new THREE.BoxGeometry(1, 1, 1);
-  // socket (origin: face plane) + cover, cartridge (origin: centre)
-  G.sock = merged([[box(0.46, 0.5, 0.6, 0, 0, -0.3), '#596066'], [box(0.32, 0.36, 0.02, 0, -0.02, 0.0), '#121415'], [box(0.36, 0.04, 0.03, 0, 0.18, 0.005), '#8a9194'],
-    ...[[-0.19, 0.21], [0.19, 0.21], [-0.19, -0.21], [0.19, -0.21]].map(([x, y]) => [box(0.035, 0.035, 0.02, x, y, 0.01), '#a0a6a8'])]);
-  G.sockLamp = box(0.07, 0.035, 0.03, 0, 0.215, 0.02);
-  G.cover = planarUV(box(0.47, 0.51, 0.035, 0, 0, 0.04), 2.2);
-  G.coverBolts = merged([[-0.18, 0.2], [0.18, 0.2], [-0.18, -0.2], [0.18, -0.2]].map(([x, y]) => [hexZ(0.035, 0.04, x, y, 0.07), '#b9bdbd']));
-  G.cart = merged([[box(0.26, 0.34, 0.2), '#3c4247'], [box(0.27, 0.07, 0.21, 0, 0.12), '#ffffff'], [box(0.2, 0.04, 0.18, 0, -0.17), '#24282b']]);
-  G.cartFace = new THREE.PlaneGeometry(0.2, 0.2).translate(0, -0.03, 0.101);
-  G.pip = box(0.045, 0.025, 0.05);
-  G.cartProxy = box(0.32, 0.4, 0.3);
-  return G;
-}
+const ringFor = (L, t) => new Ring(L.W0 + t * TIER, L.H0 + t * TIER, L.C0 + t * TIER * (2 - Math.SQRT2));
 
-// ---------------------------------------------------------------- tree layout from PARTS (data-driven; survives data edits)
 function tierMap(nodes) {
   const by = Object.fromEntries(nodes.map((n) => [n.id, n])), tier = {};
   const tf = (n, seen = new Set()) => { if (tier[n.id] != null) return tier[n.id]; if (seen.has(n.id)) return 0; seen.add(n.id); const rq = (n.req || []).map((r) => by[r]).filter(Boolean); return (tier[n.id] = rq.length ? 1 + Math.max(...rq.map((r) => tf(r, seen))) : 0); };
   nodes.forEach((n) => tf(n)); return tier;
 }
-function layoutBay(bay) {
-  const nodes = PARTS[bay.pk].nodes || [], tier = tierMap(nodes), tiers = [], out = {};
-  nodes.forEach((n) => (tiers[tier[n.id]] ||= []).push(n));
-  if (bay.side) {
-    const s = bay.side, rowY = ROWS[bay.row] ?? 0;
-    tiers.forEach((list, t) => {
-      if (!list) return; const x = s * (TX0 + t * TDX);
-      const want = list.map((n) => { const ps = (n.req || []).map((r) => out[r]).filter(Boolean); return ps.length ? ps.reduce((a, p) => a + p.y, 0) / ps.length : rowY; });
-      if (list.length === 1) { out[list[0].id] = { x, y: want[0], t }; return; }
-      const ord = list.map((n, i) => i).sort((a, b) => want[b] - want[a] || a - b), span = list.length - 1;
-      ord.forEach((i, k) => { out[list[i].id] = { x, y: rowY + FORK * (span ? 1 - (2 * k) / span : 0) * (list.length > 2 ? 1.4 : 1), t }; });
-    });
-  } else { // under the specimen: tiers step down, children hang under their parents
-    tiers.forEach((list, t) => {
-      if (!list) return; const y = NUC_Y0 - t * NUC_DY;
-      if (!t) { list.forEach((n, k) => { out[n.id] = { x: (k - (list.length - 1) / 2) * NUC_DX, y, t }; }); return; }
-      const want = list.map((n) => { const ps = (n.req || []).map((r) => out[r]).filter(Boolean); return ps.length ? ps.reduce((a, p) => a + p.x, 0) / ps.length : 0; });
-      const ord = list.map((n, i) => i).sort((a, b) => want[a] - want[b]); let last = -1e9;
-      ord.forEach((i) => { const x = Math.max(want[i], last + NUC_DX); last = x; out[list[i].id] = { x, y, t }; });
-    });
+// the whole tree: ring sizes, branch spans, node + hub positions (pure data; no meshes)
+function layoutTree() {
+  const br = BAYS.map((b) => { const nodes = PARTS[b.pk].nodes || [], tier = tierMap(nodes), tiers = []; nodes.forEach((n) => (tiers[tier[n.id]] ||= []).push(n)); for (let i = 0; i < tiers.length; i++) tiers[i] ||= [];
+    const w = Math.max(1, ...tiers.map((l) => l.length), b.pk === 'nucleus' ? 3 : 0); return { b, nodes, tier, tiers, w }; });
+  // ring 0: wide octagon (16:9 screens), grown until every ring holds all the modules that sit on it (appended parts grow it)
+  const maxT0 = Math.max(0, ...br.map((x) => x.tiers.length - 1)), fits = (L) => { for (let t = 0; t <= maxT0; t++) if (ringFor(L, t).P < br.reduce((a, x) => a + (x.tiers[t]?.length || 0), 0) * PITCH * 1.08) return false; return true; };
+  let k = 1; const base = { W0: 3.05, H0: 2.1, C0: 1.0 }, L = { ...base };
+  for (let i = 0; i < 60 && !fits(L); i++) { k += 0.03; L.W0 = base.W0 * k; L.H0 = base.H0 * (1 + (k - 1) * 0.6); L.C0 = base.C0 * k; }
+  const R0 = ringFor(L, 0), unit = R0.P / br.reduce((a, x) => a + x.w, 0);
+  let s = -br[0].w * unit / 2; for (const x of br) { x.s0 = s; x.s1 = s + x.w * unit; x.sc = (x.s0 + x.s1) / 2; x.frac = x.sc / R0.P; s = x.s1; }
+  const maxT = Math.max(0, ...br.map((x) => x.tiers.length - 1)), rings = []; for (let t = 0; t <= maxT + 1; t++) rings.push(ringFor(L, t));
+  const pos = {}; // id → { s, t, x, y, nx, ny }
+  for (let t = 0; t <= maxT; t++) {
+    const R = rings[t], on = [];
+    for (const x of br) {
+      const list = x.tiers[t]; if (!list?.length) continue; const sc = x.frac * R.P;
+      const want = list.map((n) => { const ps = (n.req || []).map((r) => pos[r]).filter((p) => p && p.t < t); if (!ps.length) return sc; let a = 0; for (const p of ps) { let f = p.s / rings[p.t].P; if (f - x.frac > 0.5) f -= 1; if (x.frac - f > 0.5) f += 1; a += f; } return (a / ps.length) * R.P; });
+      const ord = list.map((n, i) => i).sort((a, b) => want[a] - want[b] || a - b), mid = want.reduce((a, v) => a + v, 0) / want.length;
+      ord.forEach((i, j) => { const s = mid + (j - (list.length - 1) / 2) * PITCH; on.push({ id: list[i].id, s, want: s, x }); });
+    }
+    // relax: every pair of neighbours on the ring keeps one pitch of arc between them (circular)
+    for (let it = 0; it < 60; it++) {
+      on.sort((a, b) => a.s - b.s); let moved = false;
+      for (let i = 0; i < on.length; i++) { const a = on[i], b = on[(i + 1) % on.length]; if (a === b) break; let gap = b.s - a.s; if (i === on.length - 1) gap += R.P; const d = PITCH * 1.02 - gap; if (d > 1e-4) { a.s -= d / 2; b.s += d / 2; moved = true; } }
+      for (const q of on) q.s += (q.want - q.s) * 0.02; // drift back toward where the parents want them
+      if (!moved) break;
+    }
+    for (const q of on) { const p = R.at(q.s); pos[q.id] = { s: q.s, t, x: snap(p.x), y: snap(p.y), nx: p.nx, ny: p.ny, ring: R }; }
   }
-  return out;
+  // hubs: a ring inside ring 0, same arc fraction as the branch centre
+  const HR = new Ring(L.W0 - 0.95, L.H0 - 0.92, Math.max(0.3, L.C0 - 0.5)), hubs = [];
+  for (const x of br) {
+    // the branch's own centre for its hub: mean fraction of its tier-0 modules (keeps the hub in front of them)
+    const t0 = (x.tiers[0] || []).map((n) => pos[n.id]).filter(Boolean); let f = x.frac;
+    if (t0.length) { let a = 0; for (const p of t0) { let g = p.s / R0.P; if (g - x.frac > 0.5) g -= 1; if (x.frac - g > 0.5) g += 1; a += g; } f = a / t0.length; }
+    hubs.push({ x, s: f * HR.P, want: f * HR.P });
+  }
+  for (let it = 0; it < 60; it++) { hubs.sort((a, b) => a.s - b.s); let moved = false; for (let i = 0; i < hubs.length; i++) { const a = hubs[i], b = hubs[(i + 1) % hubs.length]; if (a === b) break; let gap = b.s - a.s; if (i === hubs.length - 1) gap += HR.P; const d = 0.86 - gap; if (d > 1e-4) { a.s -= d / 2; b.s += d / 2; moved = true; } } for (const q of hubs) q.s += (q.want - q.s) * 0.03; if (!moved) break; }
+  for (const q of hubs) { const h = HR.at(q.s); q.x.hub = { x: snap(h.x), y: snap(h.y), nx: h.nx, ny: h.ny, frac: q.s / HR.P }; }
+  // the whole tree's mean module fraction per branch (socket bank placement etc.)
+  for (const x of br) { const ps = x.nodes.map((n) => pos[n.id]).filter(Boolean); let a = 0; for (const p of ps) { let g = p.s / rings[p.t].P; if (g - x.frac > 0.5) g -= 1; if (x.frac - g > 0.5) g += 1; a += g; } x.mfrac = ps.length ? a / ps.length : x.frac; }
+  return { L, rings, br, pos, maxT, R0, HR };
 }
-// conduit routes: straight runs with 45-degree chamfers (pipe-fitter style)
-function routeH(a, b) { if (Math.abs(a.y - b.y) < 1e-3) return [a, b]; const dx = b.x - a.x, s = Math.sign(dx) || 1, dy = Math.abs(b.y - a.y), h = Math.max(0.02, Math.min(dy / 2, Math.abs(dx) / 2 - 0.04)), mx = (a.x + b.x) / 2; return [a, { x: mx - s * h, y: a.y }, { x: mx + s * h, y: b.y }, b]; }
-function routeV(a, b) { if (Math.abs(a.x - b.x) < 1e-3) return [a, b]; const dy = b.y - a.y, s = Math.sign(dy) || 1, dx = Math.abs(b.x - a.x), h = Math.max(0.02, Math.min(dx / 2, Math.abs(dy) / 2 - 0.04)), my = (a.y + b.y) / 2; return [a, { x: a.x, y: my - s * h }, { x: b.x, y: my + s * h }, b]; }
 
-// ---------------------------------------------------------------- pixel particles (square points; sparks, steam, fluid)
+// ---------------------------------------------------------------- pixel particles (square points; sparks, steam)
 const PFX_VS = /* glsl */`attribute float aSize; attribute float aAlpha; attribute vec3 aCol; uniform float uScale; varying vec3 vC; varying float vA;
 void main(){ vec4 mv = modelViewMatrix * vec4(position, 1.0); gl_Position = projectionMatrix * mv; gl_PointSize = aAlpha > 0.0 ? max(1.0, floor(aSize * uScale / -mv.z + 0.5)) : 0.0; vC = aCol; vA = aAlpha; }`;
 const PFX_FS = /* glsl */`varying vec3 vC; varying float vA; void main(){ if (vA < 0.5) discard; gl_FragColor = vec4(vC, 1.0); }`;
@@ -213,284 +186,303 @@ class PixFx {
       if (this.life[i] <= 0) { this.alpha[i] = 0; continue; } any = true; this.life[i] -= dt; const k = Math.max(0, this.life[i] / this.max[i]), f = Math.exp(-this.drag[i] * dt);
       this.v[i * 3] *= f; this.v[i * 3 + 1] = this.v[i * 3 + 1] * f + this.grav[i] * dt; this.v[i * 3 + 2] *= f;
       for (let j = 0; j < 3; j++) this.pos[i * 3 + j] += this.v[i * 3 + j] * dt;
-      this.size[i] = this.s0[i] * Math.ceil(k * 3) / 3; this.alpha[i] = k > 0 ? 1 : 0;
+      this.size[i] = (this.s0[i] * Math.ceil(k * 3)) / 3; this.alpha[i] = k > 0 ? 1 : 0;
     }
     const at = this.pts.geometry.attributes; at.position.needsUpdate = at.aSize.needsUpdate = at.aAlpha.needsUpdate = at.aCol.needsUpdate = true; if (!any) this.live = false;
   }
 }
 
+// ---------------------------------------------------------------- the board texture: painted lab panel (1 texel = 1/TEX unit)
+const PAL = {
+  board: [234, 231, 220], board2: [226, 222, 210], seam: [208, 205, 192], rivet: [182, 186, 180], rivetHi: [247, 245, 238],
+  well: [208, 229, 216], wellRim: [158, 186, 170], wellRim2: [233, 243, 236], ring: [196, 199, 190], ringHi: [244, 242, 234], sealed: [214, 210, 198],
+};
+const rgbOf = (h) => { const c = new THREE.Color(h); return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)]; };
+
 // ---------------------------------------------------------------- the rig
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = V3(), _p = V3(), _a = V3(), _b = V3(), _zAxis = V3(0, 0, 1), _c = new THREE.Color(), _c2 = V3();
 const stepE = (k, n = 5) => Math.round(clamp(k) * n) / n; // stepped easing: mechanical, frame-by-frame
 export class GeneRig {
-  constructor() { this.built = false; this.cue = () => {}; }
+  constructor() { this.built = false; this.cue = () => {}; this.hatchState = 'open'; }
   build() {
-    if (this.built) return; this.built = true; mats(); geos();
-    const R = (this.root = new THREE.Group()); R.name = 'gene-rig'; this.pieces = []; this.proxies = []; this.nodes = new Map(); this.bays = new Map();
-    this.segs = []; this.paths = new Map(); this.socks = []; this.carts = new Map(); this.labels = {};
-    this.buildBoard(); this.buildRing(); this.buildGauge();
-    for (const bay of BAYS) this.buildBay(bay);
-    this.buildConduits(); this.buildMutationBay(); this.buildHatch(); this.buildLeads(); this.buildHighlights();
-    this.fx = new PixFx(R); this.packets = []; this.packetMesh = new THREE.InstancedMesh(G.unit, M.packet, 40); this.packetMesh.count = 40; this.packetMesh.frustumCulled = false; this.packetMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    for (let i = 0; i < 40; i++) { this.packetMesh.setMatrixAt(i, _m.makeScale(0, 0, 0)); this.packetMesh.setColorAt(i, _c.set('#ffffff')); } R.add(this.packetMesh);
+    if (this.built) return; this.built = true; readBays();
+    const R = (this.root = new THREE.Group()); R.name = 'gene-rig'; this.proxies = []; this.nodes = new Map(); this.bays = new Map(); this.segs = []; this.socks = []; this.pieces = [];
+    this.mats(); this.geos();
+    this.lay = layoutTree();
+    for (const x of this.lay.br) this.buildBranch(x);
+    this.computeBoxes(); this.buildBoard(); this.buildConduits(); this.buildSockets(); this.buildLeads(); this.buildHighlights();
+    this.fx = new PixFx(R); this.packets = []; this.packetMesh = new THREE.InstancedMesh(this.G.unit, this.M.packet, 48); this.packetMesh.frustumCulled = false; this.packetMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    for (let i = 0; i < 48; i++) { this.packetMesh.setMatrixAt(i, _m.makeScale(0, 0, 0)); this.packetMesh.setColorAt(i, _c.set('#ffffff')); } R.add(this.packetMesh);
     this.ray = new THREE.Raycaster();
-    // bench lights: on the ARSENAL / KIT tabs the board behind the specimen drops into shadow so the cell reads first
-    this.dimmer = new THREE.Mesh(new THREE.PlaneGeometry(40, 30).translate(0, 0, -0.34), new THREE.MeshBasicMaterial({ color: 0x050607, transparent: true, opacity: 0, depthWrite: false, fog: false }));
-    this.dimmer.visible = false; this.dimmer.renderOrder = 2; this.dimK = 0; R.add(this.dimmer);
   }
-  piece(o, d, l, mode, extra = {}) { const p = { o, d, l, mode, p0: o.position.clone(), s0: o.scale.clone(), r0: o.rotation.clone(), ...extra }; this.pieces.push(p); return p; }
-
-  // ---------------- board + specimen mount
-  buildBoard() {
-    const R = this.root, B = RIG_BOX, W = B.x1 - B.x0 + 0.2, H = B.y1 - B.y0 + 0.2, cy = (B.y0 + B.y1) / 2;
-    // two halves that slide in behind the specimen like shutter doors
-    for (const s of [-1, 1]) {
-      const g = new THREE.Group(); R.add(g); g.position.set(s * W / 4, cy, Z_BOARD - 0.06);
-      const back = mesh(planarUV(box(W / 2, H, 0.12), 1, s * W / 4, cy), M.board, { cast: false, recv: true }); g.add(back);
-      // panel seams + edge trims
-      const trim = []; for (const yy of [-H / 2 + 0.06, H / 2 - 0.06]) trim.push([box(W / 2, 0.12, 0.05, 0, yy, 0.075), '#2b2f33']);
-      trim.push([box(0.05, H, 0.04, -s * (W / 4) + s * 0.02, 0, 0.07), '#1f2225']); trim.push([box(0.12, H, 0.05, s * (W / 4) - s * 0.06, 0, 0.075), '#2b2f33']);
-      for (let k = 1; k < 3; k++) trim.push([box(0.04, H - 0.2, 0.02, s * (k * W / 6 - W / 4), 0, 0.065), '#2a2e31']);
-      for (let k = 0; k < 9; k++) for (const yy of [-H / 2 + 0.06, H / 2 - 0.06]) trim.push([box(0.05, 0.05, 0.03, -W / 4 + 0.3 + k * (W / 2 - 0.6) / 8, yy, 0.11), '#8a9093']);
-      g.add(mesh(merged(trim), M.vc, { cast: false, recv: true }));
-      this.piece(g, 0.0, 0.32, 'slide', { off: V3(s * W * 0.55, 0, 0) });
-    }
+  mats() {
+    const M = (this.M = {});
+    M.housing = toon('#c3cacc'); M.housingD = toon('#9aa4a7'); M.hub = toon('#a7b0b3'); M.hubFace = basic('#f4f1e8'); M.bank = toon('#b4bcbf');
+    M.bz = { ready: toon('#f0b83c'), poor: toon('#c9d0d2'), lock: toon('#8e989b'), sealed: toon('#8e989b') };
+    M.bzOwn = {}; M.fluid = {}; M.faceOwn = {}; M.lead = {};
+    for (const b of BAYS) { M.bzOwn[b.pk] = toon(b.col); M.fluid[b.pk] = basic(mixHex(b.col, '#ffffff', 0.42)); M.faceOwn[b.pk] = basic(mixHex(b.col, '#ffffff', 0.72)); M.lead[b.pk] = toon(mixHex(b.col, '#3b4446', 0.15)); }
+    M.face = basic('#fbfaf5'); M.faceLock = basic('#b4bcbe'); M.faceFlash = basic('#ffffff');
+    M.lampOff = basic('#6a7477'); M.lampG = basic('#5ed17e'); M.lampGd = basic('#3d8a53'); M.lampA = basic('#ffc23d'); M.lampAd = basic('#9a6a16'); M.lampR = basic('#ec4f3a'); M.lampRd = basic('#7b2a1f');
+    M.shadow = new THREE.MeshBasicMaterial({ color: 0x1d2a2c, transparent: true, opacity: 0.16, depthWrite: false, fog: false });
+    M.hazard = basic('#ffffff', { map: tex(hazardCanvas()) }); M.hazardS = basic('#ffffff', { map: tex(hazardCanvas(21, 6)) }); M.bolt = toon('#d9dddc'); M.coverPlate = toon('#cdd3d4');
+    M.pipe = toon('#9ea8ab'); M.elbow = toon('#b3bcbf'); M.strip = basic('#ffffff'); M.packet = basic('#ffffff');
+    M.collar = basic('#27302f'); M.collarHot = basic('#27302f'); M.collarBad = basic('#d9432f');
+    M.cart = { active: toon('#e3a83a'), passive: toon('#62b07c') }; M.cartBody = toon('#59646a'); M.sockIn = basic('#3a4447');
+    M.clip = toon('#c58e52');
+    M.icon = new Map(); // name|mode → material
   }
-  buildRing() {
-    const R = this.root, g = (this.ring = new THREE.Group()); R.add(g);
-    const parts = [], apo = RING_R * Math.cos(Math.PI / 8), side = 2 * RING_R * Math.sin(Math.PI / 8);
-    for (let k = 0; k < 8; k++) { const a = (k * Math.PI) / 4, b = box(side + 0.03, 0.13, 0.22); b.rotateZ(a + Math.PI / 2); b.translate(Math.cos(a) * apo, Math.sin(a) * apo, 0); parts.push([b, '#5f666c']); const v = a + Math.PI / 8; parts.push([box(0.09, 0.09, 0.26, Math.cos(v) * RING_R, Math.sin(v) * RING_R, 0), '#9aa0a3']); }
-    // four struts back to the board, foot plates
-    for (const a of [Math.PI * 0.375, Math.PI * 0.625, Math.PI * 1.375, Math.PI * 1.625]) { const x = Math.cos(a) * RING_R, y = Math.sin(a) * RING_R; parts.push([box(0.08, 0.08, 1.6, x, y, -0.85), '#3a3f44'], [box(0.22, 0.22, 0.05, x, y, Z_BOARD + 0.03), '#4c5257']); }
-    g.add(mesh(merged(parts), M.vc));
-    this.ports = {}; const pg = [];
-    const port = (key, x, y) => { this.ports[key] = V3(x, y, 0.02); pg.push([box(0.15, 0.15, 0.3, x, y, -0.02), '#2c3135'], [box(0.09, 0.09, 0.06, x, y, 0.14), '#b9814c']); };
-    for (const bay of BAYS) { if (!bay.side) { port(bay.pk, 0, -apo); continue; } const r = ROWS[bay.row]; if (Math.abs(r) < 1.5) port(bay.pk, bay.side * apo, Math.sign(r) * 0.3); else { const d = apo * Math.SQRT1_2; port(bay.pk, bay.side * d, Math.sign(r) * d); } }
-    g.add(mesh(merged(pg), M.vc)); this.piece(g, 0.12, 0.3, 'ring');
-  }
-  buildGauge() { // the expression gauge above the specimen: needle = share of the genome expressed
-    const g = (this.gauge = new THREE.Group()); g.position.set(0, 2.42, Z_BOARD + 0.55); this.root.add(g);
-    g.add(mesh(merged([[hexZ(0.56, 0.18, 0, 0, 0, 8), '#4d5358'], [hexZ(0.6, 0.05, 0, 0, -0.1, 8), '#2b2f33'], [box(0.1, 0.5, 0.45, 0, -0.62, -0.3), '#3a3f44'], [box(0.5, 0.1, 0.05, 0, -0.86, -0.5), '#4c5257']]), M.vc));
-    const c = cvs(36, 36), x = c.getContext('2d'); x.fillStyle = '#d4ccb6'; x.fillRect(0, 0, 36, 36);
-    for (let i = 0; i <= 10; i++) { const a = (-135 + i * 27) * Math.PI / 180, r0 = i % 5 ? 13 : 11; for (let r = r0; r <= 15; r++) { x.fillStyle = i >= 9 ? '#b8331f' : '#1d1c18'; x.fillRect(Math.round(18 + Math.sin(a) * r), Math.round(18 - Math.cos(a) * r), 1, 1); } }
-    x.fillStyle = '#1d1c18'; x.fillRect(16, 16, 4, 4); x.fillStyle = '#6a6555'; x.fillRect(12, 26, 12, 1); x.fillRect(14, 28, 8, 1);
-    const face = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.84).translate(0, 0, 0.092), toon('#ffffff', { map: tex(c) })); g.add(face);
-    const needle = (this.needle = new THREE.Group()); needle.position.z = 0.1; g.add(needle); needle.add(mesh(merged([[box(0.035, 0.34, 0.02, 0, 0.15, 0), '#b8331f'], [box(0.08, 0.08, 0.03, 0, 0, 0.005), '#1d1c18']]), M.vc, { cast: false }));
-    this.needleA = -2.36; this.piece(g, 0.3, 0.2, 'drop');
+  iconMat(name, mode = '') { const k = name + '|' + mode; let m = this.M.icon.get(k); if (m === undefined) { const t = iconTex(name, mode); m = t ? basic('#ffffff', { map: t, transparent: true, alphaTest: 0.5 }) : null; this.M.icon.set(k, m); } return m; }
+  geos() {
+    const G = (this.G = {});
+    G.housing = octZ(APO, 0.02, DEPTH - 0.06); G.bezel = octZ(APO + 0.005, DEPTH - 0.06, DEPTH - 0.015);
+    G.face = box(0.6, 0.6, 0.03, 0, 0, DEPTH - 0.01); G.fluid = new THREE.PlaneGeometry(0.6, 0.6).translate(0, 0.3, 0); // anchored at its bottom edge
+    G.icon = new THREE.PlaneGeometry(ICON, ICON); G.lamp = box(0.16, 0.055, 0.05, 0, APO - 0.05, DEPTH - 0.02);
+    G.shadow = new THREE.ShapeGeometry((() => { const s = new THREE.Shape(), r = APO / Math.cos(Math.PI / 8); for (let k = 0; k < 8; k++) { const a = Math.PI / 8 + (k * TAU) / 8; k ? s.lineTo(Math.cos(a) * r, Math.sin(a) * r) : s.moveTo(Math.cos(a) * r, Math.sin(a) * r); } return s; })());
+    G.shutter = box(0.725, 0.2, 0.03, 0, -0.02, DEPTH + 0.025); G.bolts = [[-0.3, -0.02], [0.3, -0.02]].map(([x, y]) => box(0.075, 0.075, 0.04, x, y, DEPTH + 0.05)); // a strap of hazard tape across the face, bolted at both ends
+    G.proxy = box(0.9, 0.9, 0.7, 0, 0, DEPTH / 2);
+    G.collar = octRingGeo(APO + 0.04, APO + 0.1);
+    G.unit = new THREE.BoxGeometry(1, 1, 1);
+    // hub: a squat steel junction box (square, chamfered) with an enamel icon window, a spout toward the cell
+    G.hubBody = box(0.66, 0.66, DEPTH - 0.04, 0, 0, (DEPTH - 0.04) / 2 + 0.02); G.hubLip = box(0.72, 0.08, DEPTH - 0.02, 0, 0.3, (DEPTH - 0.02) / 2 + 0.02);
+    G.hubFace = box(0.56, 0.5, 0.02, 0, -0.03, DEPTH); G.hubLamp = box(0.12, 0.045, 0.04, 0.2, 0.3, DEPTH + 0.01);
+    // socket + cartridge
+    G.sock = box(0.54, 0.62, 0.17, 0, 0, DEPTH - 0.085); G.sockIn = box(0.4, 0.46, 0.02, 0, -0.02, DEPTH);
+    G.sockLamp = box(0.1, 0.04, 0.04, 0, 0.27, DEPTH + 0.01); G.cover = box(0.5, 0.56, 0.03, 0, 0, DEPTH + 0.03); G.coverStrap = box(0.525, 0.15, 0.03, 0, 0, DEPTH + 0.05);
+    G.coverBolts = [[-0.19, 0.21], [0.19, 0.21], [-0.19, -0.21], [0.19, -0.21]].map(([x, y]) => box(0.06, 0.06, 0.03, x, y, DEPTH + 0.055));
+    G.cart = box(0.36, 0.42, 0.14, 0, 0, 0); G.cartBand = box(0.37, 0.08, 0.15, 0, 0.15, 0); G.cartFace = new THREE.PlaneGeometry(0.3, 0.3).translate(0, -0.03, 0.071);
   }
 
-  // ---------------- one bay per body part
-  buildBay(bay) {
-    const R = this.root, pk = bay.pk, P = PARTS[pk], s = bay.side, pos = layoutBay(bay), rec = { bay, pk, nodes: [], edges: [] }; this.bays.set(pk, rec);
-    let jx, jy, bx0, bx1, by0, by1;
-    if (s) { const rowY = ROWS[bay.row]; jx = s * JX; jy = rowY; bx0 = Math.min(s * 1.95, s * BAY_X1); bx1 = Math.max(s * 1.95, s * BAY_X1); by0 = rowY - 0.87; by1 = rowY + 0.87; rec.label = V3(s * LAB_X, rowY, Z_MOD); }
-    else { jx = 0; jy = -1.72; bx0 = -1.3; bx1 = 1.3; by0 = -3.58; by1 = -1.5; rec.label = V3(0, -3.68, Z_MOD); }
-    rec.box = { x0: bx0, x1: bx1, y0: by0, y1: by1 }; rec.j = V3(jx, jy, Z_CON);
-    // painted bay plate on the board
-    const plate = mesh(planarUV(box(bx1 - bx0, by1 - by0, 0.03, (bx0 + bx1) / 2, (by0 + by1) / 2, Z_BOARD + 0.015), 1), bay.ch2 ? M.bayLock : M.bay, { cast: false, recv: true }); R.add(plate); rec.plate = plate;
-    this.piece(plate, 0.2 + (bay.row || 0) * 0.03, 0.18, 'grow');
-    // junction box: a deep steel box with the part's icon plate and a bay lamp
-    const jg = new THREE.Group(); jg.position.set(jx, jy, 0); R.add(jg); rec.jg = jg;
-    const jw = s ? 0.36 : 0.56, jh = s ? 0.56 : 0.34, jd = 0.7;
-    jg.add(mesh(merged([[box(jw, jh, jd, 0, 0, Z_BOARD + jd / 2), '#596066'], [box(jw + 0.04, 0.05, jd + 0.02, 0, jh / 2 - 0.02, Z_BOARD + jd / 2), '#7d8488'], [box(jw - 0.08, jh - 0.12, 0.02, 0, -0.02, Z_BOARD + jd + 0.005), '#d4ccb6']]), M.vc));
-    const it = iconTex(P.icon); if (it) { const im = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24).translate(0, -0.04, Z_BOARD + jd + 0.018), toon('#ffffff', { map: it, transparent: true, alphaTest: 0.5 })); im.castShadow = false; jg.add(im); }
-    rec.jlamp = mesh(box(0.08, 0.04, 0.03, 0, jh / 2 - 0.1, Z_BOARD + jd + 0.02), M.lampOff, { cast: false }); jg.add(rec.jlamp);
-    const jp = mesh(box(jw + 0.1, jh + 0.1, 0.4, 0, 0, Z_BOARD + jd - 0.1), basic(0, { visible: false }), { cast: false }); jp.userData.hit = { kind: 'bay', pk }; jg.add(jp); this.proxies.push(jp);
-    this.piece(jg, 0.3 + (bay.row || 0) * 0.03, 0.16, 'push');
+  // ---------------- one branch: hub + modules + edges
+  buildBranch(x) {
+    const { b } = x, pk = b.pk, R = this.root, M = this.M, G = this.G, h = x.hub;
+    const rec = { bay: b, pk, nodes: [], edges: [], hub: h, x }; this.bays.set(pk, rec);
+    // hub
+    const hg = new THREE.Group(); hg.position.set(h.x, h.y, Z_BOARD); R.add(hg); rec.hg = hg;
+    hg.add(mesh(G.hubBody, M.hub, true), mesh(G.hubLip, M.housingD), mesh(G.hubFace, M.hubFace));
+    const im = this.iconMat(partIconName(pk)); if (im) { const q = mesh(G.icon, im); q.position.set(0, -0.03, DEPTH + 0.012); hg.add(q); }
+    rec.hubLamp = mesh(G.hubLamp, M.lampOff); hg.add(rec.hubLamp);
+    const sh = mesh(G.shadow, M.shadow); sh.scale.setScalar(0.92); sh.position.set(0.05, -0.065, 0.004); hg.add(sh);
+    const hp = mesh(box(0.8, 0.8, 0.7, 0, 0, DEPTH / 2), basic(0, { visible: false })); hp.userData.hit = { kind: 'hub', pk }; hg.add(hp); this.proxies.push(hp);
+    this.piece(hg, 0.18 + h.frac * 0.0, 0.16, 'push');
     // modules
-    for (const n of P.nodes || []) {
-      const p = pos[n.id]; if (!p) continue; const nd = this.buildModule(bay, n, p); rec.nodes.push(nd); this.nodes.set(n.id, nd);
-    }
-    // conduits: port → junction (trunk), junction → roots, parent → child
-    const jFace = s ? V3(jx + s * (jw / 2), jy, Z_CON) : V3(jx, jy - jh / 2, Z_CON), jBack = s ? V3(jx - s * (jw / 2), jy, Z_CON) : V3(jx, jy + jh / 2, Z_CON);
-    const pt = this.ports[pk]; let trunk;
-    if (!s) trunk = [pt.clone().setZ(Z_CON), jBack];
-    else if (Math.abs(jy) < 1.5) trunk = routeH({ x: pt.x, y: pt.y }, { x: jBack.x, y: jBack.y }).map((q) => V3(q.x, q.y, Z_CON));
-    else { const d = Math.abs(pt.x) + 0.42; trunk = [V3(pt.x, pt.y, Z_CON), V3(s * d, Math.sign(jy) * d, Z_CON), V3(s * d, jy, Z_CON), jBack]; }
-    trunk.unshift(V3(pt.x, pt.y, -0.05)); // dives back from the ring port to the board
-    rec.trunk = trunk; rec.edges.push({ pts: trunk, to: null, kind: 'trunk' });
-    const side = (nd, dir) => (s ? V3(nd.p.x + dir * s * 0.23, nd.p.y, Z_CON) : V3(nd.p.x, nd.p.y + dir * -0.31, Z_CON));
+    for (const n of x.nodes) { const p = this.lay.pos[n.id]; if (!p) continue; const nd = this.buildModule(b, n, p, x.tier[n.id]); rec.nodes.push(nd); this.nodes.set(n.id, nd); }
+    // edges: hub → roots, parent → child (in-branch prerequisites only; cross-branch ones are listed in the readout)
+    const port = (nd, dir) => ({ x: nd.p.x + nd.p.nx * dir * (APO + 0.02), y: nd.p.y + nd.p.ny * dir * (APO + 0.02) });
+    const horiz = (nx, ny) => Math.abs(nx) >= Math.abs(ny) - 1e-3;
+    const route = (a, bb, nx, ny) => (horiz(nx, ny) ? routeH(a, bb) : routeV(a, bb)).map((q) => V3(q.x, q.y, Z_PIPE));
+    const hubOut = { x: h.x + h.nx * 0.34, y: h.y + h.ny * 0.34 };
     for (const nd of rec.nodes) {
-      const reqs = (nd.n.req || []).map((r) => this.nodes.get(r)).filter((x) => x && x.pk === pk);
-      if (!reqs.length) { const a = jFace, b = side(nd, -1), r = s ? routeH(a, b) : routeV(a, b); rec.edges.push({ pts: r.map((q) => V3(q.x, q.y, Z_CON)), from: null, to: nd, kind: 'root' }); }
-      for (const rq of reqs) { const a = side(rq, 1), b = side(nd, -1), r = s ? routeH(a, b) : routeV(a, b); rec.edges.push({ pts: r.map((q) => V3(q.x, q.y, Z_CON)), from: rq, to: nd, kind: 'req' }); }
+      const reqs = (nd.n.req || []).map((r) => this.nodes.get(r)).filter((q) => q && q.pk === pk);
+      if (!reqs.length) rec.edges.push({ pts: route(hubOut, port(nd, -1), h.nx, h.ny), from: null, to: nd, kind: 'root' });
+      for (const rq of reqs) rec.edges.push({ pts: route(port(rq, 1), port(nd, -1), rq.p.nx, rq.p.ny), from: rq, to: nd, kind: 'req' });
     }
-    // signal path to each node: trunk → root edge → … → node
-    const pathTo = (nd, seen = new Set()) => { if (seen.has(nd.id)) return []; seen.add(nd.id); const e = rec.edges.find((x) => x.to === nd); if (!e) return []; const pre = e.from ? pathTo(e.from, seen) : trunk.map((v) => v.clone()); return [...pre, ...e.pts.map((v) => v.clone()), nd.g.position.clone().setZ(Z_MOD + 0.2)]; };
+    const pathTo = (nd, seen = new Set()) => { if (seen.has(nd.id)) return []; seen.add(nd.id); const e = rec.edges.find((q) => q.to === nd); if (!e) return []; const pre = e.from ? pathTo(e.from, seen) : [V3(h.x, h.y, Z_PIPE)]; return [...pre, ...e.pts.map((v) => v.clone()), V3(nd.p.x, nd.p.y, Z_PIPE + 0.1)]; };
     for (const nd of rec.nodes) nd.path = pathTo(nd);
   }
-  buildModule(bay, n, p) {
-    const g = new THREE.Group(); g.position.set(p.x, p.y, Z_MOD); this.root.add(g);
-    const nd = { id: n.id, pk: bay.pk, n, bay, p, g, t: p.t, fill: 0, state: null, kick: 0, hov: 0, fx: null, lock: 0, z: 0 };
-    nd.plate = mesh(G.plate, M.enamel); nd.body = mesh(G.body, M.vc); nd.fluid = mesh(G.vial, M.fluid[bay.pk]); nd.glass = mesh(G.vial, M.glass);
-    nd.cap = mesh(G.cap, M.cap); nd.cap.position.y = CAP_Y; nd.lamp = mesh(G.lamp, M.lampOff, { cast: false }); nd.tape = mesh(G.tape, M.hazard, { cast: false }); nd.tape.position.set(0, -0.075, 0.31);
-    g.add(nd.plate, nd.body, nd.fluid, nd.glass, nd.cap, nd.lamp, nd.tape);
-    const px = mesh(G.proxy, basic(0, { visible: false }), { cast: false }); px.userData.hit = { kind: 'node', id: n.id, pk: bay.pk }; g.add(px); this.proxies.push(px);
+  buildModule(b, n, p, t) {
+    const G = this.G, M = this.M, g = new THREE.Group(); g.position.set(p.x, p.y, Z_BOARD); this.root.add(g);
+    const nd = { id: n.id, pk: b.pk, n, bay: b, p, t, g, fill: 0, state: null, kick: 0, hov: 0, fx: null, z: 0, flash: 0, pop: 0 };
+    nd.shadow = mesh(G.shadow, M.shadow); nd.shadow.position.set(0.055, -0.07, 0.004); g.add(nd.shadow);
+    nd.body = new THREE.Group(); g.add(nd.body);
+    nd.housing = mesh(G.housing, M.housing, true); nd.bezel = mesh(G.bezel, M.bz.poor); nd.face = mesh(G.face, M.face);
+    nd.fluid = mesh(G.fluid, M.fluid[b.pk]); nd.fluid.position.set(0, -0.3, DEPTH + 0.0065);
+    const iname = nodeIconName(b.pk, n); nd.iconOn = this.iconMat(iname); nd.iconSil = this.iconMat(iname, 'sil') || nd.iconOn;
+    nd.icon = nd.iconOn ? mesh(G.icon, nd.iconOn) : new THREE.Object3D(); nd.icon.position.set(0, 0, DEPTH + 0.012);
+    nd.lamp = mesh(G.lamp, M.lampOff);
+    nd.shutter = new THREE.Group(); nd.shutter.add(mesh(G.shutter, M.hazard), ...G.bolts.map((q) => mesh(q, M.bolt))); nd.shutter.visible = false;
+    nd.body.add(nd.housing, nd.bezel, nd.face, nd.fluid, nd.icon, nd.lamp, nd.shutter);
+    const px = mesh(G.proxy, basic(0, { visible: false })); px.userData.hit = { kind: 'node', id: n.id, pk: b.pk }; g.add(px); this.proxies.push(px);
     this.setFill(nd, 0);
-    nd.piece = this.piece(g, 0.42 + Math.hypot(p.x, p.y) * 0.035, 0.16, 'module');
+    nd.piece = this.piece(g, 0.3 + t * 0.07 + Math.random() * 0.05, 0.16, 'module');
     return nd;
   }
-  setFill(nd, k) { // the vial is two stacked hex prisms: fluid (bottom k) + empty glass (top 1-k)
-    const H = VIAL_H, y0 = -0.18; nd.fill = k;
-    nd.fluid.visible = k > 0.001; nd.fluid.scale.set(1, Math.max(1e-3, H * k), 1); nd.fluid.position.y = y0 + (H * k) / 2;
-    nd.glass.visible = k < 0.999; nd.glass.scale.set(1, Math.max(1e-3, H * (1 - k)), 1); nd.glass.position.y = y0 + H * k + (H * (1 - k)) / 2;
+  setFill(nd, k) { nd.fill = k; nd.fluid.visible = k > 0.001; nd.fluid.scale.set(1, Math.max(1e-3, k), 1); }
+  piece(o, d, l, mode, extra = {}) { const p = { o, d, l, mode, p0: o.position.clone(), s0: o.scale.clone(), ...extra }; this.pieces.push(p); return p; }
+
+  // ---------------- framing boxes
+  computeBoxes() {
+    const pad = APO + 0.12, grow = (B, x, y, r = pad) => { B.x0 = Math.min(B.x0, x - r); B.x1 = Math.max(B.x1, x + r); B.y0 = Math.min(B.y0, y - r); B.y1 = Math.max(B.y1, y + r); };
+    const T = { x0: -1.3, x1: 1.3, y0: -1.3, y1: 1.3 };
+    for (const rec of this.bays.values()) {
+      const B = { x0: rec.hub.x - 0.45, x1: rec.hub.x + 0.45, y0: rec.hub.y - 0.45, y1: rec.hub.y + 0.45 };
+      for (const nd of rec.nodes) grow(B, nd.p.x, nd.p.y);
+      rec.box = B; grow(T, B.x0, B.y0, 0); grow(T, B.x1, B.y1, 0);
+    }
+    // the nucleus also carries the socket bank, one ring further out
+    const nu = this.bays.get('nucleus');
+    if (nu) {
+      const deep = Math.max(0, ...nu.nodes.map((q) => q.t)) + 1, R = this.lay.rings[deep] || ringFor(this.lay.L, deep);
+      const sc = nu.x.mfrac * R.P, c = R.at(sc); this.bank = { x: snap(c.x), y: snap(c.y), nx: c.nx, ny: c.ny, s: sc, R };
+      const tx = Math.abs(c.ny), ty = Math.abs(c.nx), hw = SOCK_DX * 3 + 0.2; // the bank lies along the ring tangent
+      const B = nu.box; grow(B, c.x - hw * tx - 0.5 * ty, c.y - hw * ty - 0.5 * tx, 0.1); grow(B, c.x + hw * tx + 0.5 * ty, c.y + hw * ty + 0.5 * tx, 0.1); grow(T, B.x0, B.y0, 0); grow(T, B.x1, B.y1, 0);
+    }
+    this.tree = T;
   }
 
-  // ---------------- conduits (instanced): steel body + a front "power strip" that lights in the bay's fluid colour
-  buildConduits() {
-    const T = 0.085; this.segs = []; const elbows = [];
-    for (const rec of this.bays.values()) {
-      for (const e of rec.edges) {
-        let acc = e.kind === 'trunk' ? 0 : e.kind === 'root' ? 2.6 : 2.6 + (e.from?.t ?? 0) * 1.2 + 1.2; e.segs = [];
-        for (let i = 0; i < e.pts.length - 1; i++) { const a = e.pts[i], b = e.pts[i + 1], len = a.distanceTo(b); if (len < 1e-3) continue; const sg = { a, b, len, dir: b.clone().sub(a).normalize(), e, rec, d0: acc }; acc += len; e.segs.push(sg); this.segs.push(sg); if (i > 0) elbows.push({ p: a, rec, e, d0: sg.d0 }); }
-      }
+  // ---------------- the painted wall panel
+  buildBoard() {
+    const T = this.tree, m = 6; this.boardBox = { x0: Math.floor(T.x0 - m), x1: Math.ceil(T.x1 + m), y0: Math.floor(T.y0 - m * 0.75), y1: Math.ceil(T.y1 + m * 0.75) };
+    const B = this.boardBox, w = (B.x1 - B.x0) * TEX, h = (B.y1 - B.y0) * TEX;
+    this.boardC = cvs(w, h); this.boardT = tex(this.boardC);
+    const geo = new THREE.PlaneGeometry(B.x1 - B.x0, B.y1 - B.y0).translate((B.x0 + B.x1) / 2, (B.y0 + B.y1) / 2, Z_BOARD);
+    this.board = mesh(geo, basic('#ffffff', { map: this.boardT })); this.board.renderOrder = -1; this.root.add(this.board);
+    this.paintBoard();
+  }
+  paintBoard() {
+    const B = this.boardBox, c = this.boardC, W = c.width, H = c.height, g = c.getContext('2d', { willReadFrequently: true }), id = g.createImageData(W, H), d = id.data;
+    const X = (x) => Math.round((x - B.x0) * TEX), Y = (y) => Math.round((B.y1 - y) * TEX);
+    const put = (x, y, col) => { if (x < 0 || y < 0 || x >= W || y >= H) return; const i = (y * W + x) * 4; d[i] = col[0]; d[i + 1] = col[1]; d[i + 2] = col[2]; d[i + 3] = 255; };
+    const get = (x, y) => { const i = (y * W + x) * 4; return [d[i], d[i + 1], d[i + 2]]; };
+    // base enamel + faint mottling
+    let seed = 7; const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const r = rnd(); put(x, y, r < 0.06 ? PAL.board2 : PAL.board); }
+    // panel seams every 4 units + rivets at the crossings (the wall is bolted sheet)
+    for (let gx = Math.ceil(B.x0 / 4) * 4; gx <= B.x1; gx += 4) for (let y = 0; y < H; y++) put(X(gx), y, PAL.seam);
+    for (let gy = Math.ceil(B.y0 / 4) * 4; gy <= B.y1; gy += 4) for (let x = 0; x < W; x++) put(x, Y(gy), PAL.seam);
+    for (let gx = Math.ceil(B.x0 / 4) * 4; gx <= B.x1; gx += 4) for (let gy = Math.ceil(B.y0 / 4) * 4; gy <= B.y1; gy += 4) for (const [ox, oy] of [[-3, -3], [3, -3], [-3, 3], [3, 3]]) { const x = X(gx) + ox, y = Y(gy) + oy; put(x, y, PAL.rivet); put(x - 1, y - 1, PAL.rivetHi); put(x, y + 1, PAL.seam); put(x + 1, y, PAL.seam); }
+    // branch zones: a pale tint of the branch colour under its modules + conduits (painted lab floor-plan), 1-texel rim
+    const zone = new Uint8Array(W * H), stamp = (cx, cy, r, v, oct = true) => { const x0 = X(cx), y0 = Y(cy), R = Math.round(r * TEX), D = Math.round(R * Math.SQRT2); for (let y = -R; y <= R; y++) for (let x = -R; x <= R; x++) { if (oct && Math.abs(x) + Math.abs(y) > D) continue; const X2 = x0 + x, Y2 = y0 + y; if (X2 >= 0 && Y2 >= 0 && X2 < W && Y2 < H) zone[Y2 * W + X2] = v; } };
+    const shut = this.sealedNow();
+    this.lay.br.forEach((x, i) => {
+      const rec = this.bays.get(x.b.pk); if (!rec) return; const v = i + 1;
+      for (const e of rec.edges) for (let k = 0; k < e.pts.length - 1; k++) { const a = e.pts[k], b2 = e.pts[k + 1], n = Math.ceil(a.distanceTo(b2) * TEX / 3) + 1; for (let j = 0; j <= n; j++) stamp(lerp(a.x, b2.x, j / n), lerp(a.y, b2.y, j / n), 0.22, v, false); }
+      for (const nd of rec.nodes) stamp(nd.p.x, nd.p.y, 0.6, v); stamp(rec.hub.x, rec.hub.y, 0.5, v);
+      if (x.b.pk === 'nucleus' && this.bank) { const bk = this.bank, tx = -bk.ny, ty = bk.nx; for (let j = -3; j <= 3; j++) stamp(bk.x + tx * j * SOCK_DX, bk.y + ty * j * SOCK_DX, 0.52, v); }
+    });
+    const tint = this.lay.br.map((x) => { const sealed = x.b.ch2 && shut; const c = rgbOf(sealed ? '#c9c6bb' : x.b.col), k = sealed ? 0.55 : 0.8; return { fill: PAL.board.map((v, j) => Math.round(v + (c[j] - v) * (1 - k))), rim: PAL.board.map((v, j) => Math.round(v + (c[j] - v) * (1 - k * 0.55))), sealed }; });
+    for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+      const v = zone[y * W + x]; if (!v) continue; const T = tint[v - 1], edge = zone[y * W + x - 1] !== v || zone[y * W + x + 1] !== v || zone[(y - 1) * W + x] !== v || zone[(y + 1) * W + x] !== v;
+      put(x, y, edge ? T.rim : T.sealed && ((x + y) >> 2) % 2 ? PAL.sealed : T.fill);
     }
-    const n = this.segs.length;
-    this.conduit = new THREE.InstancedMesh(G.unit, M.conduit, n); this.strip = new THREE.InstancedMesh(G.unit, M.strip, n); this.elbow = new THREE.InstancedMesh(G.unit, M.elbow, Math.max(1, elbows.length));
-    this.conduit.castShadow = true; this.elbow.castShadow = true; this.strip.castShadow = false; this.elbows = elbows; this.condT = T;
-    for (const m of [this.conduit, this.strip, this.elbow]) { m.frustumCulled = false; this.root.add(m); }
-    this.segs.forEach((sg, i) => this.strip.setColorAt(i, _c.set('#16181a')));
+    // tier rings: dotted contour lines (only where a branch has a module on that ring) — tier structure at a glance
+    const rings = this.lay.rings, maxT = this.lay.maxT;
+    for (let t = 0; t <= maxT; t++) {
+      const R = rings[t], spans = []; for (const x of this.lay.br) if (x.tiers[t]?.length) { const ss = x.tiers[t].map((n) => this.lay.pos[n.id].s); spans.push([Math.min(...ss) - 0.9, Math.max(...ss) + 0.9]); }
+      if (t <= 1) spans.splice(0, spans.length, [0, R.P]); // the inner two rings run all the way round
+      for (const [s0, s1] of spans) for (let s = s0; s <= s1; s += 1 / TEX) { const p = R.at(s), k = Math.round(s * TEX); if (k % 6 > 2) continue; const xx = X(p.x), yy = Y(p.y); if (xx < 1 || yy < 1 || xx >= W - 1 || yy >= H - 1 || zone[yy * W + xx]) continue; put(xx, yy, PAL.ring); put(xx + Math.round(-p.nx), yy + Math.round(p.ny), PAL.ringHi); }
+    }
+    // specimen well: mint octagon behind the cell, stepped rim (dark outer line, light inner bevel)
+    const inOct = (x, y, R) => Math.abs(x) <= R && Math.abs(y) <= R && Math.abs(x) + Math.abs(y) <= R * 1.36, WR = Math.round(1.12 * TEX), cx = X(0), cy = Y(0);
+    for (let y = -WR; y <= WR; y++) for (let x = -WR; x <= WR; x++) { if (!inOct(x, y, WR)) continue; put(cx + x, cy + y, !inOct(x, y, WR - 2) ? PAL.wellRim : !inOct(x, y, WR - 3) && y < 0 ? PAL.wellRim2 : PAL.well); }
+    g.putImageData(id, 0, 0); this.boardT.needsUpdate = true; this.boardSealed = shut;
+  }
+  sealedNow() { return this.hatchState !== 'open'; }
+
+  // ---------------- conduits (instanced): steel pipe + a front power strip that lights by state
+  buildConduits() {
+    const T = 0.09, elbows = []; this.segs = [];
+    for (const rec of this.bays.values()) for (const e of rec.edges) {
+      e.segs = []; let acc = 0;
+      for (let i = 0; i < e.pts.length - 1; i++) { const a = e.pts[i], b = e.pts[i + 1], len = a.distanceTo(b); if (len < 1e-3) continue; const sg = { a, b, len, dir: b.clone().sub(a).normalize(), e, rec, d0: acc }; acc += len; e.segs.push(sg); this.segs.push(sg); if (i > 0) elbows.push({ p: a, rec, e }); }
+    }
+    const n = Math.max(1, this.segs.length), M = this.M, G = this.G;
+    this.pipe = new THREE.InstancedMesh(G.unit, M.pipe, n); this.strip = new THREE.InstancedMesh(G.unit, M.strip, n); this.elbow = new THREE.InstancedMesh(G.unit, M.elbow, Math.max(1, elbows.length));
+    this.elbows = elbows; this.condT = T;
+    for (const m of [this.pipe, this.strip, this.elbow]) { m.frustumCulled = false; this.root.add(m); }
+    this.segs.forEach((sg, i) => this.strip.setColorAt(i, _c.set('#8a9497')));
     this.drawConduits(1);
   }
-  drawConduits(A) { // A: assembly 0..1 → each run extends from its source in order
-    const T = this.condT, grow = (d0) => clamp((A - 0.36 - d0 * 0.045) / 0.1);
+  drawConduits(A) { // A: assembly 0..1 → runs extend outward in order
+    const T = this.condT, grow = (t) => clamp((A - 0.3 - t * 0.06) / 0.14);
     this.segs.forEach((sg, i) => {
-      const k = grow(sg.d0 / 1) * 1; const L = sg.len * clamp(k * 1.0001); _q.setFromUnitVectors(_zAxis, sg.dir);
-      _p.copy(sg.a).addScaledVector(sg.dir, L / 2); _s.set(L > 1e-4 ? T : 0, L > 1e-4 ? T : 0, Math.max(L + (L > 1e-4 ? T * 0.6 : 0), 0)); _m.compose(_p, _q, _s); this.conduit.setMatrixAt(i, _m);
-      _p.z += T / 2 + 0.004; _s.set(L > 1e-4 ? 0.034 : 0, L > 1e-4 ? 0.034 : 0, L); _m.compose(_p, _q, _s); this.strip.setMatrixAt(i, _m);
+      const k = grow(sg.e.to?.t ?? 0), L = sg.len * k; _q.setFromUnitVectors(_zAxis, sg.dir);
+      _p.copy(sg.a).addScaledVector(sg.dir, L / 2); const on = L > 1e-4; _s.set(on ? T : 0, on ? T : 0, on ? L + T * 0.5 : 0); _m.compose(_p, _q, _s); this.pipe.setMatrixAt(i, _m);
+      _p.z += T / 2 + 0.004; _s.set(on ? 0.04 : 0, on ? 0.04 : 0, L); _m.compose(_p, _q, _s); this.strip.setMatrixAt(i, _m);
     });
-    this.elbows.forEach((el, i) => { const k = grow(el.d0) > 0 ? 1 : 0; _m.compose(el.p, _q.identity(), _s.setScalar(k * 0.125)); this.elbow.setMatrixAt(i, _m); });
-    this.conduit.instanceMatrix.needsUpdate = this.strip.instanceMatrix.needsUpdate = this.elbow.instanceMatrix.needsUpdate = true;
+    this.elbows.forEach((el, i) => { const k = grow(el.e.to?.t ?? 0) > 0.5 ? 1 : 0; _m.compose(el.p, _q.identity(), _s.setScalar(k * 0.13)); this.elbow.setMatrixAt(i, _m); });
+    this.pipe.instanceMatrix.needsUpdate = this.strip.instanceMatrix.needsUpdate = this.elbow.instanceMatrix.needsUpdate = true;
   }
 
-  // ---------------- mutation bay: six sockets + two cartridge racks
-  buildMutationBay() {
-    const R = this.root, y0 = -5.5, y1 = -3.86;
-    const plate = mesh(planarUV(box(9.8, y1 - y0, 0.03, 0, (y0 + y1) / 2, Z_BOARD + 0.015), 1), M.bay, { cast: false, recv: true }); R.add(plate); this.piece(plate, 0.5, 0.2, 'grow');
-    this.mutBox = { x0: -4.9, x1: 4.9, y0, y1 };
-    // the socket bank housing + a feed from the nucleus junction
-    const hous = mesh(merged([[box(3.62, 0.84, 0.3, 0, SOCK_Y, Z_BOARD + 0.15), '#3b4045'], [box(3.7, 0.06, 0.34, 0, SOCK_Y + 0.42, Z_BOARD + 0.17), '#6c7378'], [box(0.06, 0.84, 0.34, 0, SOCK_Y, Z_BOARD + 0.17), '#2a2e31']]), M.vc); R.add(hous); this.piece(hous, 0.55, 0.16, 'push');
+  // ---------------- gene socket bank at the end of the nucleus branch
+  buildSockets() {
+    const bk = this.bank; if (!bk) return; const R = this.root, M = this.M, G = this.G;
+    let ang = Math.atan2(bk.nx, -bk.ny); if (ang > Math.PI / 2 - 1e-3) ang -= Math.PI; if (ang < -Math.PI / 2 - 1e-3) ang += Math.PI; // ring tangent, reading left → right / top → bottom
+    const bg = new THREE.Group(); bg.position.set(bk.x, bk.y, Z_BOARD); bg.rotation.z = ang; R.add(bg); this.bankG = bg;
+    bg.add(mesh(box(SOCK_DX * 6 + 0.22, 0.86, DEPTH - 0.16, 0, 0, (DEPTH - 0.16) / 2 + 0.02), M.bank, true));
+    bg.add(mesh(box(0.06, 0.8, DEPTH - 0.1, 0, 0, (DEPTH - 0.1) / 2 + 0.02), M.housingD));
+    const sh = mesh(box(SOCK_DX * 6 + 0.22, 0.86, 0.001, 0.06, -0.07, 0.004), M.shadow); bg.add(sh);
     for (const kind of ['active', 'passive']) for (let i = 0; i < 3; i++) {
-      const g = new THREE.Group(); g.position.set(SOCK_X[kind][i], SOCK_Y, Z_BOARD + 0.92); R.add(g);
-      const k = { kind, i, g, lock: 1, open: 0 }; g.add(mesh(G.sock, M.vc));
-      k.lamp = mesh(G.sockLamp, M.lampOff, { cast: false }); g.add(k.lamp);
-      k.cover = new THREE.Group(); k.cover.add(mesh(G.cover, M.hazard), mesh(G.coverBolts, M.vc)); g.add(k.cover);
-      const px = mesh(box(0.5, 0.56, 0.5, 0, 0, -0.05), basic(0, { visible: false }), { cast: false }); px.userData.hit = { kind: 'socket', sk: kind, i }; g.add(px); this.proxies.push(px);
-      k.seat = V3(SOCK_X[kind][i], SOCK_Y - 0.02, Z_BOARD + 0.92 + 0.07); this.socks.push(k); this.piece(g, 0.6 + i * 0.03, 0.14, 'push');
+      const lx = kind === 'active' ? (i - 2.5) * SOCK_DX : (i + 0.5) * SOCK_DX, g = new THREE.Group(); g.position.set(lx, 0, 0); g.rotation.z = -ang; bg.add(g); // each socket stays upright
+      const k = { kind, i, g, lock: 1 }; g.add(mesh(G.sock, M.housing), mesh(G.sockIn, M.sockIn)); k.lamp = mesh(G.sockLamp, M.lampOff); g.add(k.lamp);
+      k.cover = new THREE.Group(); k.cover.add(mesh(G.cover, M.coverPlate), mesh(G.coverStrap, M.hazardS), ...G.coverBolts.map((q) => mesh(q, M.housingD))); g.add(k.cover);
+      const cart = new THREE.Group(); cart.position.set(0, -0.02, DEPTH + 0.08); cart.add(mesh(G.cart, M.cartBody), mesh(G.cartBand, M.cart[kind])); k.faceM = new THREE.Mesh(G.cartFace, basic('#ffffff', { transparent: true, alphaTest: 0.5 })); cart.add(k.faceM); cart.visible = false; g.add(cart); k.cart = cart;
+      const px = mesh(box(0.6, 0.7, 0.7, 0, 0, DEPTH / 2), basic(0, { visible: false })); px.userData.hit = { kind: 'socket', sk: kind, i }; g.add(px); this.proxies.push(px);
+      this.socks.push(k);
     }
-    // racks: a ledge per row, side rails
-    for (const kind of ['active', 'passive']) {
-      const x0 = RACK_X[kind] - 0.36, x1 = RACK_X[kind] + (RACK_COLS - 1) * RACK_DX + 0.36, parts = [];
-      for (const ry of RACK_Y) parts.push([box(x1 - x0, 0.05, 0.36, (x0 + x1) / 2, ry - 0.2, Z_BOARD + 0.2), '#6a7176'], [box(x1 - x0, 0.03, 0.03, (x0 + x1) / 2, ry - 0.18, Z_BOARD + 0.39), kind === 'active' ? '#c99a36' : '#5ea777']);
-      for (const x of [x0, x1]) parts.push([box(0.06, 1.05, 0.38, x, (RACK_Y[0] + RACK_Y[1]) / 2 - 0.02, Z_BOARD + 0.19), '#4a5055']);
-      for (let i = 0; i < RACK_COLS * 2; i++) { const x = RACK_X[kind] + (i % RACK_COLS) * RACK_DX, y = RACK_Y[(i / RACK_COLS) | 0]; parts.push([box(0.28, 0.02, 0.24, x, y - 0.17, Z_BOARD + 0.22), '#2c3034']); }
-      const m = mesh(merged(parts), M.vc); R.add(m); this.piece(m, 0.58, 0.16, 'push');
-      this.labels['rack_' + kind] = V3((x0 + x1) / 2, -5.36, Z_BOARD + 0.1);
-    }
-    for (const kind of ['active', 'passive']) MUT_ORDER[kind].forEach((id, i) => {
-      const d = MUTATIONS[id], g = new THREE.Group(); R.add(g); g.visible = false;
-      const body = mesh(G.cart, M.vc); g.add(body);
-      const band = mesh(box(0.272, 0.072, 0.212, 0, 0.12), M.cart[kind]); g.add(band);
-      const it = iconTex(d.icon); if (it) { const f = new THREE.Mesh(G.cartFace, toon('#ffffff', { map: it, transparent: true, alphaTest: 0.5 })); g.add(f); }
-      const pips = []; for (let k = 0; k < 3; k++) { const p = mesh(G.pip, M.lampOff, { cast: false }); p.position.set(-0.07 + k * 0.07, 0.185, 0.03); g.add(p); pips.push(p); }
-      const px = mesh(G.cartProxy, basic(0, { visible: false }), { cast: false }); px.userData.hit = { kind: 'cart', id }; g.add(px); this.proxies.push(px);
-      const slot = V3(RACK_X[kind] + (i % RACK_COLS) * RACK_DX, RACK_Y[(i / RACK_COLS) | 0], Z_BOARD + 0.35);
-      this.carts.set(id, { id, kind, g, pips, slot, cur: slot.clone(), tgt: slot.clone(), drag: null, owned: false, eq: -1, kick: 0, d: 0.66 + i * 0.02 });
-    });
+    this.piece(bg, 0.55, 0.16, 'push');
   }
-  // ---------------- chapter-II cabinet: a bolted hazard door over the right bank's lower three bays
-  buildHatch() {
-    const H = HATCH, w = H.x1 - H.x0, h = H.y1 - H.y0, cx = (H.x0 + H.x1) / 2, cy = (H.y0 + H.y1) / 2, zf = -0.5;
-    const g = (this.hatch = new THREE.Group()); g.position.set(cx, H.y0, 0); this.root.add(g); // pivot on the bottom edge (it falls forward when opened)
-    const cab = new THREE.Group(); this.root.add(cab); this.cabinet = cab;
-    cab.add(mesh(merged([[box(0.1, h, zf - Z_BOARD, H.x0 + 0.05, cy, (Z_BOARD + zf) / 2), '#33383c'], [box(0.1, h, zf - Z_BOARD, H.x1 - 0.05, cy, (Z_BOARD + zf) / 2), '#33383c'], [box(w, 0.1, zf - Z_BOARD, cx, H.y1 - 0.05, (Z_BOARD + zf) / 2), '#3d4247'], [box(w, 0.1, zf - Z_BOARD, cx, H.y0 + 0.05, (Z_BOARD + zf) / 2), '#2a2e31']]), M.vc));
-    const door = new THREE.Group(); door.position.set(0, h / 2, zf); g.add(door); this.door = door;
-    door.add(mesh(planarUV(box(w, h, 0.12), 1, cx, cy), M.door));
-    const bw = 0.16; for (const [x, y, ww, hh] of [[0, h / 2 - bw / 2, w, bw], [0, -h / 2 + bw / 2, w, bw], [-w / 2 + bw / 2, 0, bw, h - 2 * bw], [w / 2 - bw / 2, 0, bw, h - 2 * bw]]) door.add(mesh(planarUV(box(ww, hh, 0.02, x, y, 0.07), 2.2, cx, cy), M.hazard, { cast: false }));
-    door.add(mesh(merged([[box(0.5, 0.1, 0.1, 0, -0.9, 0.12), '#8a9094'], [box(0.08, 0.1, 0.16, -0.21, -0.9, 0.08), '#5a6166'], [box(0.08, 0.1, 0.16, 0.21, -0.9, 0.08), '#5a6166']]), M.vc));
-    this.hatchLamp = mesh(box(0.12, 0.08, 0.05, w / 2 - 0.42, h / 2 - 0.38, 0.09), M.lampR, { cast: false }); door.add(this.hatchLamp);
-    this.bolts = []; const bp = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, 0.5], [1, -0.5]];
-    for (const [ux, uy] of bp) { const b = mesh(hexZ(0.065, 0.06, 0, 0, 0), M.steelL); b.position.set(ux * (w / 2 - 0.3), uy * (h / 2 - 0.3), 0.1); door.add(b); this.bolts.push({ m: b, p0: b.position.clone(), d: rand(0, 0.25) }); }
-    // stencil plate
-    const st = (this.stencil = new THREE.Mesh(new THREE.PlaneGeometry(2.88, 1.4).translate(0, 0.3, 0.065), toon('#ffffff'))); door.add(st); this.drawStencil();
-    const hp = mesh(box(w, h, 0.3, 0, 0, 0), basic(0, { visible: false }), { cast: false }); hp.userData.hit = { kind: 'hatch' }; door.add(hp); this.proxies.push(hp); this.hatchProxy = hp;
-    this.hatchState = 'shut'; this.hatchT = 0; const cond = () => this.hatchState !== 'open'; this.piece(g, 0.4, 0.22, 'drop', { cond }); this.piece(cab, 0.38, 0.2, 'push', { cond });
-    this.labels.hatch = V3(cx, cy - 0.2, zf + 0.1);
-  }
-  drawStencil() {
-    const c = stencilCanvas([{ t: 'SEALED', k: 2, y: 4 }, { t: 'CH-II', k: 2, y: 21 }], { w: 80, h: 39, bg: '#d6cfba' });
-    const t = tex(c); const m = this.stencil.material; m.map?.dispose?.(); m.map = t; m.needsUpdate = true;
-  }
-  // ---------------- electrode leads (dynamic): ring port → the part's anchor on the cell
+  // ---------------- electrode leads (dynamic): hub → the cell's membrane, one per branch
   buildLeads() {
-    const N = 7; this.leadN = N; this.leads = new THREE.InstancedMesh(G.unit, M.lead, BAYS.length * N); this.clips = new THREE.InstancedMesh(G.unit, M.clip, BAYS.length);
-    for (const m of [this.leads, this.clips]) { m.frustumCulled = false; m.castShadow = true; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); }
-    BAYS.forEach((b, i) => { const c = new THREE.Color(b.fluid).multiplyScalar(0.62); for (let k = 0; k < N; k++) this.leads.setColorAt(i * N + k, c); });
+    const N = 6; this.leadN = N; this.leads = new THREE.InstancedMesh(this.G.unit, this.M.pipe, BAYS.length * N); this.clips = new THREE.InstancedMesh(this.G.unit, this.M.clip, BAYS.length);
+    for (const m of [this.leads, this.clips]) { m.frustumCulled = false; m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); this.root.add(m); }
+    BAYS.forEach((b, i) => { const c = new THREE.Color(mixHex(b.col, '#4a5456', 0.2)); for (let k = 0; k < N; k++) this.leads.setColorAt(i * N + k, c); });
   }
   buildHighlights() {
-    this.hov = new THREE.Mesh(G.frame, M.hover); this.sel = new THREE.Mesh(G.frame, M.select); this.bad = new THREE.Mesh(G.frame, M.bad);
-    for (const m of [this.hov, this.sel, this.bad]) { m.visible = false; m.renderOrder = 3; this.root.add(m); }
-    this.dropMark = new THREE.Mesh(mergeGeometries([box(0.56, 0.035, 0.02, 0, 0.3), box(0.56, 0.035, 0.02, 0, -0.3), box(0.035, 0.635, 0.02, -0.28, 0), box(0.035, 0.635, 0.02, 0.28, 0)].map((g) => g.toNonIndexed())), M.hover); this.dropMark.visible = false; this.root.add(this.dropMark);
+    const M = this.M; this.hovC = mesh(this.G.collar, M.collarHot); this.selC = mesh(this.G.collar, M.collar); this.badC = mesh(this.G.collar, M.collarBad);
+    for (const m of [this.hovC, this.selC, this.badC]) { m.visible = false; m.renderOrder = 1; this.root.add(m); }
+    // hub / socket selection: a square collar
+    const sq = new THREE.Shape(); sq.moveTo(-0.5, -0.5); sq.lineTo(0.5, -0.5); sq.lineTo(0.5, 0.5); sq.lineTo(-0.5, 0.5); const hole = new THREE.Path(); hole.moveTo(-0.44, -0.44); hole.lineTo(-0.44, 0.44); hole.lineTo(0.44, 0.44); hole.lineTo(0.44, -0.44); sq.holes.push(hole);
+    this.sqC = mesh(new THREE.ShapeGeometry(sq), M.collar); this.sqC.visible = false; this.root.add(this.sqC);
   }
 
   // ================================================================ attach / state
   attach(scene, P, model) { this.build(); this.P = P; this.m = model; scene.add(this.root); this.place(); this.sync(true); }
   detach() { this.root?.parent?.remove(this.root); this.P = null; this.m = null; }
   place() { const P = this.P; if (!P) return; const U = (P.R || 0.55) / 0.55; if (U !== this.U) { this.U = U; if (this.pfxH) this.pfxScale(this.pfxH, this.pfxFov); } this.root.position.set(P.x, P.y, 0); this.root.scale.setScalar(U); this.root.updateMatrixWorld(true); }
-  nodeState(nd) { if (S.nodes?.[nd.id]) return 'own'; if ((nd.n.req || []).some((r) => !S.nodes?.[r])) return 'lock'; return canAfford(nd.n.cost || {}) ? 'ready' : 'poor'; }
-  sync(force) { // S → visuals (states, fills, strips, sockets, cartridges, hatch)
-    if (!this.built) return; const shut = hatchShut() || !!this.pendingHatch;
+  nodeState(nd) { if (nd.sealed) return 'sealed'; if (S.nodes?.[nd.id]) return 'own'; if ((nd.n.req || []).some((r) => !S.nodes?.[r])) return 'lock'; return canAfford(nd.n.cost || {}) ? 'ready' : 'poor'; }
+  sync(force) { // S → visuals (states, fills, strips, sockets, shutters)
+    if (!this.built) return;
+    if (force && this.hatchState !== 'opening') this.hatchState = hatchShut() || this.pendingHatch ? 'shut' : 'open';
+    const sealedNow = this.sealedNow();
     for (const nd of this.nodes.values()) {
-      const st = this.nodeState(nd), sealed = !!nd.bay.ch2 && shut && this.hatchState !== 'open'; nd.sealed = sealed;
-      if (st === nd.state && !force) continue; const was = nd.state; nd.state = st;
+      nd.sealed = !!nd.bay.ch2 && sealedNow && !nd.unsealing?.done;
+      const st = this.nodeState(nd); if (st === nd.state && !force) continue; const was = nd.state; nd.state = st;
       if (!nd.fx) this.setFill(nd, st === 'own' ? 1 : 0);
-      nd.cap.material = st === 'lock' ? M.capLock : st === 'own' ? M.capOwn : M.cap; nd.tape.visible = st === 'lock';
-      nd.glass.material = st === 'lock' ? M.glassLock : M.glass;
-      if (was && was !== st && st === 'ready') { nd.kick = 0.6; this.cue('ready', nd); }
+      if (!nd.unsealing) nd.shutter.visible = st === 'sealed';
+      if (was === 'lock' && (st === 'ready' || st === 'poor')) { nd.pop = 1; this.cue('unlock', nd); }
     }
     for (const rec of this.bays.values()) {
-      const own = rec.nodes.filter((x) => S.nodes?.[x.id]).length; rec.own = own; rec.n = rec.nodes.length; rec.ready = rec.nodes.filter((x) => x.state === 'ready').length;
-      rec.jlamp.material = own >= rec.n && rec.n ? M.lampG : own ? M.lampA : M.lampOff;
-      for (const e of rec.edges) { e.lit = e.kind === 'trunk' ? own > 0 : !!(e.to && S.nodes?.[e.to.id] && !e.to.fx); e.avail = e.to ? e.to.state === 'ready' || e.to.state === 'poor' : false; }
+      const own = rec.nodes.filter((q) => S.nodes?.[q.id]).length; rec.own = own; rec.n = rec.nodes.length; rec.ready = rec.nodes.filter((q) => q.state === 'ready').length; rec.sealed = rec.bay.ch2 && sealedNow;
+      for (const e of rec.edges) { e.lit = !!(e.to && S.nodes?.[e.to.id] && !e.to.fx); e.avail = !!e.to && (e.to.state === 'ready' || e.to.state === 'poor'); e.rdy = !!e.to && e.to.state === 'ready'; }
     }
     this.paintStrips();
-    // sockets: unlocked by slots(); cartridges: owned → rack or socket
     const sl = slots();
-    for (const k of this.socks) { const open = k.i < (sl[k.kind] || 0); if (open && !k.wantOpen) k.anim = 0; k.wantOpen = open; if (force) { k.lock = open ? 0 : 1; k.cover.visible = !open; k.cover.position.set(0, 0, 0); k.cover.rotation.set(0, 0, 0); } }
-    for (const c of this.carts.values()) {
-      const lv = S.mutations?.[c.id]?.lv || 0; c.owned = lv > 0; c.lv = lv; c.g.visible = c.owned && this.assembled !== false;
-      c.pips.forEach((p, i) => (p.material = i < lv ? (c.kind === 'active' ? M.lampA : M.lampG) : M.lampOff));
-      const eq = S.equipped?.[c.kind]?.indexOf(c.id) ?? -1; c.eq = eq;
-      if (!c.drag) { const sk = eq >= 0 ? this.socks.find((k) => k.kind === c.kind && k.i === eq) : null; c.tgt.copy(sk ? sk.seat : c.slot); if (force) c.cur.copy(c.tgt); }
+    for (const k of this.socks) {
+      const open = k.i < (sl[k.kind] || 0); if (open && k.lock && !force && !k.anim) k.anim = 0.0001; if (force) { k.lock = open ? 0 : 1; k.anim = 0; k.cover.visible = !open; k.cover.position.set(0, 0, 0); k.cover.rotation.set(0, 0, 0); } k.wantOpen = open;
+      const id = S.equipped?.[k.kind]?.[k.i], d = MUTATIONS[id]; k.id = d ? id : null; k.cart.visible = !!d && open;
+      if (d) { const t = iconTex(d.icon); if (k.faceM.map !== t) { k.faceM.map = t; k.faceM.needsUpdate = true; } }
     }
-    if (force) { this.hatchState = shut ? 'shut' : 'open'; this.hatch.visible = this.cabinet.visible = shut; this.hatchT = 0; this.hatchCued = false; this.door.rotation.set(0, 0, 0); this.door.position.set(0, (HATCH.y1 - HATCH.y0) / 2, -0.5); this.cabinet.scale.set(1, 1, 1); for (const b of this.bolts) { b.out = false; b.m.position.copy(b.p0); b.m.rotation.set(0, 0, 0); } for (const nd of this.nodes.values()) nd.sealed = !!nd.bay.ch2 && shut; }
-    for (const rec of this.bays.values()) if (rec.bay.ch2) rec.plate.material = shut && this.hatchState !== 'open' ? M.bayLock : M.bay;
-    const tot = [...this.nodes.values()].length, own = [...this.nodes.values()].filter((x) => S.nodes?.[x.id]).length; this.needleT = -2.36 + (tot ? own / tot : 0) * 4.72;
+    if (force || this.boardSealed !== this.sealedNow()) this.paintBoard();
   }
   paintStrips() {
-    this.segs.forEach((sg, i) => { const e = sg.e; _c.set(e.lit ? sg.rec.bay.fluid : e.avail ? '#3a3326' : '#16181a'); this.strip.setColorAt(i, _c); });
+    this.segs.forEach((sg, i) => { const e = sg.e; _c.set(e.lit ? sg.rec.bay.col : e.rdy ? '#f2c24a' : e.avail ? '#e9e4d2' : '#7f898c'); this.strip.setColorAt(i, _c); });
     if (this.strip.instanceColor) this.strip.instanceColor.needsUpdate = true;
   }
-  // a gene was just bought: press, signal run, fill, lamp, sparks. cue(name) lets the screen play sound in sync.
+  // a gene was bought: press, a signal runs down the conduit, the face fills, lamp + sparks, children light up. cue() = sound/camera
   express(id) {
     const nd = this.nodes.get(id); if (!nd) return; nd.fx = { t: 0, stage: 0 }; this.setFill(nd, 0);
     for (const e of this.bays.get(nd.pk).edges) if (e.to === nd) e.lit = false; this.paintStrips();
-    this.sendPackets(nd.path, { col: nd.bay.fluid, n: 5, speed: 9, gap: 0.16, once: true, tag: 'buy' });
+    this.sendPackets(nd.path, { col: nd.bay.col, n: 6, speed: 11, gap: 0.12, once: true, tag: 'buy' });
   }
-  openHatch() { if (this.hatchState !== 'shut') return false; this.hatchState = 'opening'; this.hatchT = 0; return true; }
-  // signal packets running along a polyline (rig-local points)
-  sendPackets(path, { col = '#f2c552', n = 3, speed = 5, gap = 0.22, once = false, tag = 'hover', loop = 0.5 } = {}) {
+  openHatch() { // chapter II: the hazard shutters come off, branch by branch, module by module
+    if (this.hatchState !== 'shut') return false; this.hatchState = 'opening'; this.hatchT = 0;
+    const list = [...this.nodes.values()].filter((q) => q.bay.ch2).sort((a, b) => a.t - b.t || Math.hypot(a.p.x, a.p.y) - Math.hypot(b.p.x, b.p.y));
+    list.forEach((q, i) => { q.unsealing = { d: 0.25 + i * 0.07, done: false }; });
+    this.unsealList = list; return true;
+  }
+  sendPackets(path, { col = '#f2c24a', n = 3, speed = 6, gap = 0.2, once = false, tag = 'hover', loop = 0.5 } = {}) {
     if (!path || path.length < 2) return; this.packets = this.packets.filter((p) => p.tag !== tag);
     const segs = []; let L = 0; for (let i = 0; i < path.length - 1; i++) { const l = path[i].distanceTo(path[i + 1]); segs.push({ a: path[i], b: path[i + 1], l, s: L }); L += l; }
     this.packets.push({ segs, L, col: new THREE.Color(col), n, speed, gap, once, tag, t: 0, loop });
   }
   clearPackets(tag) { this.packets = this.packets.filter((p) => p.tag !== tag); }
+  childPaths(nd) { const rec = this.bays.get(nd.pk); return rec.edges.filter((e) => e.from === nd).map((e) => ({ to: e.to, pts: [V3(nd.p.x, nd.p.y, Z_PIPE + 0.1), ...e.pts.map((v) => v.clone()), V3(e.to.p.x, e.to.p.y, Z_PIPE + 0.1)] })); }
 
-  // ================================================================ picking (raycast against invisible proxies)
+  // ================================================================ picking + geometry queries
   pick(ndc, camera) {
     if (!this.built || !this.root.parent) return null; this.ray.setFromCamera(ndc, camera);
     const hits = this.ray.intersectObjects(this.proxies.filter((p) => this.visibleChain(p)), false);
-    for (const h of hits) { const u = h.object.userData.hit; if (!u) continue; if (u.kind === 'node' && this.nodes.get(u.id)?.sealed) return { kind: 'hatch' }; if (u.kind === 'bay' && BAY[u.pk]?.ch2 && hatchShut()) return { kind: 'hatch' }; return { ...u, point: h.point }; }
+    for (const h of hits) { const u = h.object.userData.hit; if (u) return { ...u, point: h.point }; }
     return null;
   }
   visibleChain(o) { for (let p = o; p; p = p.parent) if (!p.visible) return false; return true; }
@@ -499,113 +491,100 @@ export class GeneRig {
     if (Math.abs(d.z) < 1e-6) return null; const t = (zLocal - o.z) / d.z; return out.copy(o).addScaledVector(d, t);
   }
   toWorld(v, out = V3()) { return this.root.localToWorld(out.copy(v)); }
-  nodeTag(id, out) { const nd = this.nodes.get(id); return nd ? this.toWorld(_a.set(nd.p.x, nd.p.y - 0.44, Z_MOD + 0.1), out) : null; }
-  nodeCentre(id, out) { const nd = this.nodes.get(id); return nd ? this.toWorld(_a.set(nd.p.x, nd.p.y + 0.02, Z_MOD + 0.25), out) : null; }
-  socketTag(kind, i, out) { const k = this.socks.find((x) => x.kind === kind && x.i === i); return k ? this.toWorld(_a.set(k.g.position.x, k.g.position.y - 0.34, k.g.position.z), out) : null; }
-  socketCentre(kind, i, out) { const k = this.socks.find((x) => x.kind === kind && x.i === i); return k ? this.toWorld(_a.copy(k.g.position), out) : null; }
-  cartCentre(id, out) { const c = this.carts.get(id); return c ? this.toWorld(c.cur, out) : null; }
+  nodeTag(id, out) { const nd = this.nodes.get(id); return nd ? this.toWorld(_a.set(nd.p.x, nd.p.y - APO - 0.04, Z_FACE), out) : null; }
+  nodeCentre(id, out) { const nd = this.nodes.get(id); return nd ? this.toWorld(_a.set(nd.p.x, nd.p.y, Z_FACE), out) : null; }
+  hubCentre(pk, out) { const r = this.bays.get(pk); return r ? this.toWorld(_a.set(r.hub.x, r.hub.y, Z_FACE), out) : null; }
+  hubTag(pk, out) { const r = this.bays.get(pk); return r ? this.toWorld(_a.set(r.hub.x, r.hub.y - 0.38, Z_FACE), out) : null; }
+  socketLocal(kind, i, out) { const k = this.socks.find((q) => q.kind === kind && q.i === i); if (!k) return null; k.g.updateWorldMatrix(true, false); _b.set(0, 0, DEPTH).applyMatrix4(k.g.matrixWorld); return this.root.worldToLocal(out.copy(_b)); }
+  socketCentre(kind, i, out) { return this.socketLocal(kind, i, out) ? this.toWorld(out, out) : null; }
+  socketTag(kind, i, out) { const p = this.socketLocal(kind, i, _c2); if (!p) return null; const v = Math.abs(Math.sin(this.bankG?.rotation.z || 0)) > 0.7, o = this.bank.nx < 0 ? -1 : 1; return this.toWorld(v ? _a.set(p.x + o * 0.52, p.y + 0.12, Z_FACE) : _a.set(p.x, p.y - 0.42, Z_FACE), out); } // vertical bank: key label beside the socket, outboard
   bayBox(pk) { return this.bays.get(pk)?.box; }
-  socketAt(local, kind) { let best = null, bd = 0.42; for (const k of this.socks) { if (kind && k.kind !== kind) continue; const d = Math.hypot(local.x - k.g.position.x, local.y - k.g.position.y); if (d < bd) { bd = d; best = k; } } return best; }
 
-  // ================================================================ per frame
-  // ctx: { A: assembly 0..1, hover, sel, dragCart, dropSock, t }
+  // ================================================================ per frame — ctx: { A: assembly 0..1, hover, sel, t, k: zoom }
   update(dt, ctx) {
-    if (!this.built) return; const t = ctx.t, A = ctx.A ?? 1; this.assembled = A >= 1;
+    if (!this.built) return; const t = ctx.t, A = ctx.A ?? 1, M = this.M; this.assembled = A >= 1;
     if (this.P) this.place();
-    this.dimK = clamp(this.dimK + Math.sign((ctx.dim || 0) - this.dimK) * dt * 4); const dq = Math.round(this.dimK * 4) / 4; // stepped, like banks of lamps going out
-    this.dimmer.visible = dq > 0; this.dimmer.material.opacity = dq * 0.8 * A;
-    // assembly: every piece eases in from its delay; stepped motion so it reads as machinery, not tweening
-    if (A < 1 || this.lastA !== A) {
-      for (const p of this.pieces) {
-        const k = clamp((A - p.d) / p.l), e = stepE(k, 6), o = p.o; o.visible = k > 0 && (!p.cond || p.cond());
-        if (p.mode === 'slide') o.position.copy(p.p0).addScaledVector(p.off, 1 - ease.out(e));
-        else if (p.mode === 'ring') { o.scale.copy(p.s0).multiplyScalar(lerp(0.2, 1, ease.outBack(e))); o.rotation.z = (1 - e) * 0.8; }
-        else if (p.mode === 'grow') o.scale.set(p.s0.x, Math.max(1e-3, p.s0.y * e), p.s0.z);
-        else if (p.mode === 'push') { o.position.copy(p.p0); o.position.z -= (1 - e) * 0.9; }
-        else if (p.mode === 'drop') { o.position.copy(p.p0); o.position.y += (1 - ease.out(e)) * 2.2; }
-        else if (p.mode === 'module') { /* handled with the module transform below */ }
-      }
-      this.drawConduits(A); this.lastA = A;
+    if (A < 1 || this.lastA !== A) { // assembly: modules slide out of the wall, stepped like machinery
+      for (const p of this.pieces) { const k = clamp((A - p.d) / p.l), e = stepE(k, 6), o = p.o; o.visible = k > 0; if (p.mode === 'push') { o.position.copy(p.p0); o.position.z -= (1 - e) * 0.6; } else if (p.mode === 'module') { o.position.copy(p.p0); o.position.z -= (1 - e) * 0.7; o.scale.setScalar(0.4 + 0.6 * e); } }
+      this.drawConduits(A); this.lastA = A; this.board.visible = A > 0;
     }
-    // modules: assembly slide-out + hover pop + buy animation
     const hov = ctx.hover?.kind === 'node' ? ctx.hover.id : null, sel = ctx.sel?.kind === 'node' ? ctx.sel.id : null;
     for (const nd of this.nodes.values()) {
-      const k = clamp((A - nd.piece.d) / nd.piece.l), e = stepE(k, 5); nd.g.visible = k > 0;
-      nd.hov = lerp(nd.hov, hov === nd.id ? 1 : 0, 1 - Math.exp(-18 * dt)); nd.kick = Math.max(0, nd.kick - dt * 2.5);
-      let z = Z_MOD - (1 - e) * 0.7 + nd.hov * 0.1, sc = (0.3 + 0.7 * e) * (1 + Math.sin(nd.kick * Math.PI) * 0.12), capR = 0, capY = 0;
-      if (nd.fx) { // the buy sequence (seconds)
+      nd.hov = lerp(nd.hov, hov === nd.id ? 1 : 0, 1 - Math.exp(-20 * dt)); nd.kick = Math.max(0, nd.kick - dt * 2.4); nd.pop = Math.max(0, nd.pop - dt * 2);
+      const st = nd.fx && nd.fx.stage < 3 ? 'ready' : nd.state, sunk = st === 'lock' || st === 'sealed';
+      nd.z = lerp(nd.z, sunk ? -0.16 : 0, 1 - Math.exp(-10 * dt));
+      let z = nd.z + nd.hov * 0.12 + (st === 'ready' && Math.floor(t * 1.6 + nd.p.x * 0.3) % 2 === 0 ? 0.025 : 0), sc = 1 + Math.sin(nd.kick * Math.PI) * 0.14 + Math.sin(nd.pop * Math.PI) * 0.1 + nd.hov * 0.05;
+      if (nd.fx) { // the buy sequence (seconds): press → signal → fill → lamp
         const f = nd.fx; f.t += dt; const T = f.t;
-        if (T < 0.16) { z -= Math.sin((T / 0.16) * Math.PI) * 0.09; capR = (T / 0.16) * 1.05; capY = -0.025; }
-        else capR = 1.05;
-        if (f.stage === 0 && T >= 0.05) { f.stage = 1; this.cue('clamp', nd); }
-        if (f.stage === 1 && T >= 0.36) { f.stage = 2; this.cue('fill', nd); }
-        if (T >= 0.36) this.setFill(nd, stepE((T - 0.36) / 0.42, 7));
-        if (f.stage === 2 && T >= 0.8) { f.stage = 3; this.setFill(nd, 1); nd.kick = 1; this.cue('lit', nd); this.burstAt(nd, true); for (const ed of this.bays.get(nd.pk).edges) if (ed.to === nd) ed.lit = true; this.paintStrips(); }
-        if (T >= 1.1) { nd.fx = null; capR = 0; }
+        if (T < 0.14) z -= Math.sin((T / 0.14) * Math.PI) * 0.12;
+        if (f.stage === 0 && T >= 0.04) { f.stage = 1; this.cue('clamp', nd); }
+        if (f.stage === 1 && T >= 0.34) { f.stage = 2; this.cue('fill', nd); }
+        if (T >= 0.34) this.setFill(nd, stepE((T - 0.34) / 0.4, 8));
+        if (f.stage === 2 && T >= 0.76) {
+          f.stage = 3; this.setFill(nd, 1); nd.kick = 1; nd.flash = 0.12; this.burstAt(nd); for (const ed of this.bays.get(nd.pk).edges) if (ed.to === nd) ed.lit = true; this.paintStrips(); this.cue('lit', nd);
+          for (const c of this.childPaths(nd)) this.sendPackets(c.pts, { col: '#f2c24a', n: 3, speed: 8, gap: 0.14, once: true, tag: 'kid:' + c.to.id });
+        }
+        if (T >= 1.05) nd.fx = null;
       }
-      nd.g.position.set(nd.p.x, nd.p.y, z); nd.g.scale.set(sc, sc, sc); nd.cap.rotation.y = capR; nd.cap.position.y = CAP_Y + capY;
-      // lamp: green = expressed, amber blink = ready, red slow blink = can't pay, dark = locked / sealed
-      const st = nd.fx && nd.fx.stage < 3 ? 'ready' : nd.state, blink = Math.floor(t * 2.6 + nd.p.x * 0.7) % 2 === 0, slow = Math.floor(t * 1.2 + nd.p.y) % 2 === 0;
-      nd.lamp.material = nd.sealed ? M.lampOff : st === 'own' ? M.lampG : st === 'ready' ? (blink ? M.lampA : M.lampAd) : st === 'poor' ? (slow ? M.lampR : M.lampRd) : M.lampOff;
-      nd.plate.material = hov === nd.id ? M.enamelHot : sel === nd.id ? M.enamelSel : nd.state === 'lock' || nd.sealed ? M.enamelLock : nd.state === 'poor' ? M.enamelPoor : M.enamel;
+      if (nd.unsealing) { // chapter-II shutters: bolts back out, the plate drops away
+        const u = nd.unsealing, T = (this.hatchT || 0) - u.d;
+        if (T > 0 && !u.cued) { u.cued = true; this.cue('bolt', nd); }
+        nd.shutter.children.forEach((c, i) => { if (i) c.position.z = clamp(T / 0.12) * 0.12; });
+        if (T > 0.14) { const v = clamp((T - 0.14) / 0.3); nd.shutter.position.set(0, -ease.in(v) * 1.2, v * 0.3); nd.shutter.rotation.x = -v * 1.1; }
+        if (T > 0.46 && !u.done) { u.done = true; nd.shutter.visible = false; nd.shutter.position.set(0, 0, 0); nd.shutter.rotation.set(0, 0, 0); nd.shutter.children.forEach((c, i) => { if (i) c.position.z = 0; }); nd.kick = 0.6; nd.sealed = false; nd.state = this.nodeState(nd); this.setFill(nd, nd.state === 'own' ? 1 : 0); }
+      }
+      nd.body.position.z = z; nd.body.scale.setScalar(sc); nd.flash = Math.max(0, nd.flash - dt);
+      // lamp: green = owned, amber blink = ready, slow red = short on materials / sealed, dark = locked
+      const blink = Math.floor(t * 2.6 + nd.p.x * 0.4) % 2 === 0, slow = Math.floor(t * 1.1 + nd.p.y * 0.3) % 2 === 0;
+      nd.lamp.material = st === 'own' ? M.lampG : st === 'ready' ? (blink ? M.lampA : M.lampAd) : st === 'poor' ? M.lampRd : st === 'sealed' ? (slow ? M.lampRd : M.lampOff) : M.lampOff;
+      nd.bezel.material = st === 'own' || (nd.fx && nd.fx.stage >= 3) ? M.bzOwn[nd.pk] : M.bz[st] || M.bz.poor;
+      nd.face.material = nd.flash > 0 ? M.faceFlash : st === 'own' ? M.faceOwn[nd.pk] : sunk ? M.faceLock : M.face;
+      if (nd.icon.isMesh) { nd.icon.material = sunk ? nd.iconSil : nd.iconOn; nd.icon.visible = !(nd.flash > 0.06); }
     }
-    // highlight frames (hover yellow, keyboard selection pale, refusal red)
-    const frameOn = (m, id) => { const nd = id && this.nodes.get(id); m.visible = !!nd && nd.g.visible; if (nd) m.position.set(nd.p.x, nd.p.y, Z_MOD - 0.03 + nd.hov * 0.1); };
-    frameOn(this.hov, hov); frameOn(this.sel, sel !== hov ? sel : null);
-    if (this.badT > 0) { this.badT -= dt; frameOn(this.bad, Math.floor(this.badT * 12) % 2 ? this.badId : null); } else this.bad.visible = false;
+    // highlight collars (hover: ink, keyboard selection: ink, refusal: red flashing)
+    const collar = (m, id) => { const nd = id && this.nodes.get(id); m.visible = !!nd && nd.g.visible; if (nd) m.position.set(nd.p.x, nd.p.y, Z_BOARD + 0.008); };
+    collar(this.hovC, hov); collar(this.selC, sel !== hov ? sel : null);
+    if (this.badT > 0) { this.badT -= dt; collar(this.badC, Math.floor(this.badT * 12) % 2 ? this.badId : null); } else this.badC.visible = false;
+    const sq = ctx.hover?.kind === 'hub' || ctx.hover?.kind === 'socket' ? ctx.hover : ctx.sel?.kind === 'socket' ? ctx.sel : null; this.sqC.visible = false;
+    if (sq?.kind === 'hub') { const r = this.bays.get(sq.pk); if (r) { this.sqC.visible = true; this.sqC.position.set(r.hub.x, r.hub.y, Z_BOARD + 0.008); this.sqC.scale.setScalar(0.92); this.sqC.rotation.z = 0; } }
+    if (sq?.kind === 'socket') { const p = this.socketLocal(sq.sk, sq.i, _c2); if (p) { this.sqC.visible = true; this.sqC.position.set(p.x, p.y - 0.02, Z_BOARD + DEPTH - 0.135); this.sqC.scale.set(0.68, 0.76, 1); this.sqC.rotation.z = 0; } // on the bank's deck }
+    // hubs: lamp = branch status
+    for (const rec of this.bays.values()) {
+      rec.hubLamp.material = rec.sealed ? (Math.floor(t * 1.1) % 2 ? M.lampR : M.lampRd) : rec.n && rec.own >= rec.n ? M.lampG : rec.ready ? (Math.floor(t * 2.6) % 2 ? M.lampA : M.lampAd) : rec.own ? M.lampGd : M.lampOff;
+      const hv = ctx.hover?.kind === 'hub' && ctx.hover.pk === rec.pk; rec.hg.scale.setScalar(lerp(rec.hg.scale.x, hv ? 1.08 : 1, 1 - Math.exp(-18 * dt)));
+    }
     // sockets: covers pop off when a slot unlocks; lamps
     for (const k of this.socks) {
-      if (k.wantOpen && k.lock > 0) { k.anim = (k.anim || 0) + dt; const u = clamp(k.anim / 0.6); k.cover.position.set(u * 0.3, -u * u * 1.6, 0.1 + u * 0.5); k.cover.rotation.set(-u * 1.2, 0, u * 0.6); if (u >= 1) { k.lock = 0; k.cover.visible = false; this.cue('unlock', k); } }
+      if (k.wantOpen && k.lock > 0 && k.anim) { k.anim += dt; const u = clamp(k.anim / 0.6); k.cover.position.set(u * 0.3, -u * u * 1.6, 0.1 + u * 0.5); k.cover.rotation.set(-u * 1.2, 0, u * 0.6); if (u >= 1) { k.lock = 0; k.anim = 0; k.cover.visible = false; this.cue('unlock', k); } }
       if (!k.wantOpen && k.lock === 0) { k.lock = 1; k.cover.visible = true; k.cover.position.set(0, 0, 0); k.cover.rotation.set(0, 0, 0); }
-      const full = S.equipped?.[k.kind]?.[k.i], drop = ctx.dropSock === k, okDrop = ctx.dragCart && MUTATIONS[ctx.dragCart]?.type === k.kind && !k.lock;
-      k.lamp.material = k.lock ? M.lampOff : drop ? (okDrop ? M.lampG : M.lampR) : ctx.dragCart ? (okDrop ? (Math.floor(t * 4) % 2 ? M.lampA : M.lampAd) : M.lampOff) : full ? M.lampG : M.lampAd;
+      k.lamp.material = k.lock ? M.lampOff : k.id ? M.lampG : Math.floor(t * 1.4) % 2 ? M.lampA : M.lampAd;
+      k.cart.position.z = DEPTH + 0.08 + ((ctx.hover?.kind === 'socket' && ctx.hover.sk === k.kind && ctx.hover.i === k.i) ? 0.06 : 0);
     }
-    const ds = ctx.dropSock; this.dropMark.visible = !!ds; if (ds) { this.dropMark.position.set(ds.g.position.x, ds.g.position.y, ds.g.position.z + 0.02); this.dropMark.material = ctx.dragCart && MUTATIONS[ctx.dragCart]?.type === ds.kind && !ds.lock ? M.hover : M.bad; }
-    // cartridges glide to their seat / rack slot (or follow the cursor while dragged)
-    for (const c of this.carts.values()) {
-      const k = clamp((A - c.d) / 0.12); c.g.visible = c.owned && k > 0;
-      if (c.drag) c.cur.lerp(c.drag, 1 - Math.exp(-30 * dt)); else { const was = c.cur.distanceTo(c.tgt); c.cur.lerp(c.tgt, 1 - Math.exp(-14 * dt)); if (was > 0.05 && c.cur.distanceTo(c.tgt) <= 0.05) { c.kick = 1; this.cue('seat', c); } }
-      c.kick = Math.max(0, c.kick - dt * 3); const hv = ctx.hover?.kind === 'cart' && ctx.hover.id === c.id;
-      c.g.position.copy(c.cur); c.g.position.z += (1 - stepE(k, 4)) * -0.5 + (hv ? 0.06 : 0); c.g.rotation.set(c.drag ? -0.25 : 0, c.drag ? 0.3 : 0, Math.sin(c.kick * Math.PI) * 0.08);
-      const s = (c.drag ? 1.25 : hv ? 1.1 : 1) * (1 + Math.sin(c.kick * Math.PI) * 0.1); c.g.scale.setScalar(s);
-    }
-    // hatch: bolts back out one by one, the door tips forward and drops away
-    if (this.hatchState === 'shut') { this.hatchLamp.material = Math.floor(t * 1.5) % 2 ? M.lampR : M.lampRd; if (this.hatchKick > 0) { this.hatchKick = Math.max(0, this.hatchKick - dt * 3); this.door.rotation.x = Math.sin(t * 70) * 0.02 * this.hatchKick; } }
     if (this.hatchState === 'opening') {
-      this.hatchT += dt; const T = this.hatchT; this.hatchLamp.material = Math.floor(T * 8) % 2 ? M.lampA : M.lampAd;
-      for (const b of this.bolts) { const u = clamp((T - b.d) / 0.45); b.m.rotation.z = u * 9; b.m.position.z = b.p0.z + stepE(u, 6) * 0.22; if (u >= 1 && !b.out) { b.out = true; this.cue('bolt', b); } if (T > 0.95) { b.m.position.y = b.p0.y - (T - 0.95) * (T - 0.95) * 14; } }
-      const v = clamp((T - 0.95) / 0.7); this.door.rotation.x = ease.in(v) * 1.35; this.door.position.y = (HATCH.y1 - HATCH.y0) / 2 - ease.in(v) * 3.2; this.door.position.z = -0.5 + ease.in(v) * 0.4;
-      if (v > 0 && !this.hatchCued) { this.hatchCued = true; this.cue('hatch', null); }
-      if (T > 1.7) { this.hatchState = 'open'; this.hatch.visible = false; this.cabinet.visible = false; this.cue('hatchDone', null); this.sync(true); }
-      const u2 = clamp((T - 1.0) / 0.6); this.cabinet.scale.set(1, 1, Math.max(1e-3, 1 - u2)); this.cabinet.visible = u2 < 1;
+      this.hatchT = (this.hatchT || 0) + dt; if (!this.hatchCued) { this.hatchCued = true; this.cue('hatch', null); }
+      const done = (this.unsealList || []).every((q) => q.unsealing?.done);
+      if (done) { this.hatchState = 'open'; for (const q of this.unsealList || []) q.unsealing = null; this.unsealList = null; this.pendingHatch = false; this.cue('hatchDone', null); this.sync(true); }
     }
-    // gauge needle (sprung)
-    this.needleV = (this.needleV || 0) + ((this.needleT ?? -2.36) - this.needleA) * 60 * dt; this.needleV *= Math.exp(-9 * dt); this.needleA += this.needleV * dt; this.needle.rotation.z = -this.needleA + Math.sin(t * 9) * 0.006;
     this.tickLeads(A); this.tickPackets(dt); this.fx.update(dt);
   }
   tickLeads(A) {
-    const m = this.m, N = this.leadN; if (!m) return; const k = clamp((A - 0.5) / 0.2);
+    const m = this.m, N = this.leadN; if (!m) return; const k = clamp((A - 0.45) / 0.2);
     BAYS.forEach((b, i) => {
-      const port = this.ports[b.pk], anc = this.rimLocal(port, _b); let ok = !!anc && k > 0;
+      const rec = this.bays.get(b.pk), h = rec?.hub, port = h && _a.set(h.x - h.nx * 0.3, h.y - h.ny * 0.3, Z_BOARD + 0.2), anc = port && this.rimLocal(port, _b); const ok = !!anc && k > 0;
       for (let j = 0; j < N; j++) {
         if (!ok) { this.leads.setMatrixAt(i * N + j, _m.makeScale(0, 0, 0)); continue; }
-        const u0 = j / N, u1 = (j + 1) / N, P0 = this.bez(port, anc, u0 * k, _p), P1 = this.bez(port, anc, u1 * k, V3()), L = P0.distanceTo(P1);
-        _q.setFromUnitVectors(_zAxis, P1.clone().sub(P0).normalize()); _m.compose(P0.clone().add(P1).multiplyScalar(0.5), _q, _s.set(0.032, 0.032, L + 0.02)); this.leads.setMatrixAt(i * N + j, _m);
+        const P0 = this.bez(port, anc, (j / N) * k, _p), P1 = this.bez(port, anc, ((j + 1) / N) * k, V3()), L = P0.distanceTo(P1);
+        _q.setFromUnitVectors(_zAxis, P1.clone().sub(P0).normalize()); _m.compose(P0.clone().add(P1).multiplyScalar(0.5), _q, _s.set(0.045, 0.045, L + 0.02)); this.leads.setMatrixAt(i * N + j, _m);
       }
-      if (ok && k >= 1) { _m.compose(anc, _q.identity(), _s.set(0.075, 0.06, 0.06)); this.clips.setMatrixAt(i, _m); } else this.clips.setMatrixAt(i, _m.makeScale(0, 0, 0));
+      if (ok && k >= 1) { _m.compose(anc, _q.identity(), _s.set(0.09, 0.07, 0.07)); this.clips.setMatrixAt(i, _m); } else this.clips.setMatrixAt(i, _m.makeScale(0, 0, 0));
     });
-    this.leads.instanceMatrix.needsUpdate = this.clips.instanceMatrix.needsUpdate = true; if (this.leads.instanceColor) this.leads.instanceColor.needsUpdate = false;
+    this.leads.instanceMatrix.needsUpdate = this.clips.instanceMatrix.needsUpdate = true; if (this.leads.instanceColor) this.leads.instanceColor.needsUpdate = true;
   }
-  bez(a, b, u, out) { const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 0.1, mz = Math.max(a.z, b.z) + 0.1, v = 1 - u; return out.set(v * v * a.x + 2 * v * u * mx + u * u * b.x, v * v * a.y + 2 * v * u * my + u * u * b.y, v * v * a.z + 2 * v * u * mz + u * u * b.z); }
-  rimLocal(port, out) { // where a radial electrode from this ring port meets the membrane
+  bez(a, b, u, out) { const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 0.12, mz = Math.max(a.z, b.z) + 0.15, v = 1 - u; return out.set(v * v * a.x + 2 * v * u * mx + u * u * b.x, v * v * a.y + 2 * v * u * my + u * u * b.y, v * v * a.z + 2 * v * u * mz + u * u * b.z); }
+  rimLocal(port, out) { // where a radial electrode from this hub meets the membrane
     const m = this.m; if (!m || !port) return null; const c = this.root.worldToLocal(_c2.copy(m.root?.getWorldPosition?.(_c2) || _c2.set(this.P.x, this.P.y, 0)));
     const dx = port.x - c.x, dy = port.y - c.y, l = Math.hypot(dx, dy) || 1, r = (this.P?.R || 0.55) / (this.U || 1);
-    return out.set(c.x + (dx / l) * r * 0.94, c.y + (dy / l) * r * 0.94, c.z + r * 0.3);
-  }
-  anchorLocal(pk, out) {
-    const m = this.m; if (!m) return null; const A = m.partAnchors?.[pk];
-    let o = A?.isObject3D ? A : pk === 'nucleus' ? m.nucleus : pk === 'arms' ? m.arms?.[0]?.handPivot : null; if (!o?.isObject3D) return null;
-    o.getWorldPosition(out); return this.root.worldToLocal(out);
+    return out.set(c.x + (dx / l) * r * 0.92, c.y + (dy / l) * r * 0.92, c.z + r * 0.25);
   }
   tickPackets(dt) {
     const PM = this.packetMesh; let i = 0;
@@ -613,23 +592,25 @@ export class GeneRig {
       pk.t += dt; const span = pk.L / pk.speed, cyc = span + pk.gap * pk.n + pk.loop;
       if (pk.once && pk.t > span + pk.gap * pk.n) { pk.dead = true; continue; }
       const tt = pk.once ? pk.t : pk.t % cyc;
-      for (let k = 0; k < pk.n && i < 40; k++) {
+      for (let k = 0; k < pk.n && i < 48; k++) {
         const d = (tt - k * pk.gap) * pk.speed; if (d < 0 || d > pk.L) continue;
-        const sg = pk.segs.find((x) => d >= x.s && d <= x.s + x.l) || pk.segs[pk.segs.length - 1]; const u = sg.l ? (d - sg.s) / sg.l : 1;
-        _p.copy(sg.a).lerp(sg.b, u); _p.z += 0.07; _m.compose(_p, _q.identity(), _s.setScalar(k ? 0.07 : 0.1)); PM.setMatrixAt(i, _m); PM.setColorAt(i, _c.copy(pk.col).multiplyScalar(k ? 0.8 : 1.25)); i++;
+        const sg = pk.segs.find((x) => d >= x.s && d <= x.s + x.l) || pk.segs[pk.segs.length - 1], u = sg.l ? (d - sg.s) / sg.l : 1;
+        _p.copy(sg.a).lerp(sg.b, u); _p.z += 0.09; _m.compose(_p, _q.identity(), _s.setScalar(k ? 0.08 : 0.12)); PM.setMatrixAt(i, _m); PM.setColorAt(i, _c.copy(pk.col).multiplyScalar(k ? 0.85 : 1.15)); i++;
       }
     }
     this.packets = this.packets.filter((p) => !p.dead);
-    for (let j = i; j < (this.lastPk || 40); j++) PM.setMatrixAt(j, _m.makeScale(0, 0, 0)); this.lastPk = i;
+    for (let j = i; j < (this.lastPk || 48); j++) PM.setMatrixAt(j, _m.makeScale(0, 0, 0)); this.lastPk = i;
     PM.instanceMatrix.needsUpdate = true; if (PM.instanceColor) PM.instanceColor.needsUpdate = true;
   }
-  burstAt(nd, big) {
-    const p = V3(nd.p.x, nd.p.y + 0.2, Z_MOD + 0.3);
-    this.fx.burst(p, big ? 26 : 10, ['#fff4d6', nd.bay.fluid, '#f2c552'], { speed: 3.2, life: 0.55, size: 0.06, grav: -5, up: 1.2 });
-    this.fx.burst(V3(nd.p.x, nd.p.y + 0.27, Z_MOD + 0.18), 8, ['#c9ccc8', '#9ea3a0'], { speed: 0.6, life: 0.9, size: 0.09, grav: 0.9, up: 0.7, dir: Math.PI / 2, spread: 1.2, drag: 2 });
+  burstAt(nd) {
+    const p = V3(nd.p.x, nd.p.y, Z_FACE + 0.1);
+    this.fx.burst(p, 28, ['#ffffff', nd.bay.col, '#f2c24a'], { speed: 3.4, life: 0.5, size: 0.07, grav: -5, up: 1.2 });
+    this.fx.burst(V3(nd.p.x, nd.p.y + APO, Z_FACE), 8, ['#ffffff', '#dfe5e3'], { speed: 0.7, life: 0.8, size: 0.09, grav: 1, up: 0.8, dir: Math.PI / 2, spread: 1.2, drag: 2 });
   }
   refuse(id) { this.badId = id; this.badT = 0.5; const nd = this.nodes.get(id); if (nd) nd.kick = 0.35; }
   pfxScale(h, fov) { this.pfxH = h; this.pfxFov = fov; if (this.fx) this.fx.mat.uniforms.uScale.value = (h / (2 * Math.tan((fov * Math.PI) / 360))) * (this.U || 1); }
 }
-export { Z_MOD, Z_BOARD, LAB_X };
+// conduit routes: straight runs with 45-degree chamfers (pipe-fitter style)
+function routeH(a, b) { if (Math.abs(a.y - b.y) < 1e-3) return [a, b]; const dx = b.x - a.x, s = Math.sign(dx) || 1, dy = Math.abs(b.y - a.y), h = Math.max(0.02, Math.min(dy / 2, Math.abs(dx) / 2 - 0.04)), mx = (a.x + b.x) / 2; return [a, { x: mx - s * h, y: a.y }, { x: mx + s * h, y: b.y }, b]; }
+function routeV(a, b) { if (Math.abs(a.x - b.x) < 1e-3) return [a, b]; const dy = b.y - a.y, s = Math.sign(dy) || 1, dx = Math.abs(b.x - a.x), h = Math.max(0.02, Math.min(dx / 2, Math.abs(dy) / 2 - 0.04)), my = (a.y + b.y) / 2; return [a, { x: a.x, y: my - s * h }, { x: b.x, y: my + s * h }, b]; }
 if (typeof window !== 'undefined') window.__GeneRig = GeneRig;

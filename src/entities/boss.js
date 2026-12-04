@@ -28,9 +28,9 @@ const warnMat = () => new THREE.ShaderMaterial({
       float a=(border*0.9+stripes+fill)*edge*(0.65+0.35*sin(uT*18.0));
       gl_FragColor=vec4(uCol*a*1.6,a); }`,
 });
-function warnRect(scene, x0, y0, ang, len, w) { const g = new THREE.PlaneGeometry(1, 1); g.translate(0.5, 0, 0); const m = new THREE.Mesh(g, warnMat()); m.scale.set(len, w, 1); m.position.set(x0, y0, 0.2); m.rotation.z = ang; m.renderOrder = 5; scene.add(m); return m; }
-function warnArc(scene, x, y, r0, r1, a0, a1) { const g = new THREE.RingGeometry(r0, r1, 48, 1, a0, a1 - a0); const uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) { const px = p.getX(i), py = p.getY(i); const a = Math.atan2(py, px); let u = (a - a0) / (a1 - a0); u = ((u % 1) + 1) % 1; uv.setXY(i, u, (Math.hypot(px, py) - r0) / (r1 - r0)); } const m = new THREE.Mesh(g, warnMat()); m.position.set(x, y, 0.2); m.renderOrder = 5; scene.add(m); return m; }
-function warnCircle(scene, x, y, r) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 10), warnMat()); const uv = m.geometry.attributes.uv; m.position.set(x, y, 0.2); m.renderOrder = 5; scene.add(m); return m; }
+export function warnRect(scene, x0, y0, ang, len, w) { const g = new THREE.PlaneGeometry(1, 1); g.translate(0.5, 0, 0); const m = new THREE.Mesh(g, warnMat()); m.scale.set(len, w, 1); m.position.set(x0, y0, 0.2); m.rotation.z = ang; m.renderOrder = 5; scene.add(m); return m; }
+export function warnArc(scene, x, y, r0, r1, a0, a1) { const g = new THREE.RingGeometry(r0, r1, 48, 1, a0, a1 - a0); const uv = g.attributes.uv, p = g.attributes.position; for (let i = 0; i < uv.count; i++) { const px = p.getX(i), py = p.getY(i); const a = Math.atan2(py, px); let u = (a - a0) / (a1 - a0); u = ((u % 1) + 1) % 1; uv.setXY(i, u, (Math.hypot(px, py) - r0) / (r1 - r0)); } const m = new THREE.Mesh(g, warnMat()); m.position.set(x, y, 0.2); m.renderOrder = 5; scene.add(m); return m; }
+export function warnCircle(scene, x, y, r) { const m = new THREE.Mesh(new THREE.CircleGeometry(r, 10), warnMat()); const uv = m.geometry.attributes.uv; m.position.set(x, y, 0.2); m.renderOrder = 5; scene.add(m); return m; }
 
 export class Boss extends Entity {
   constructor(game, x, y, type = 'boss_plaque') {

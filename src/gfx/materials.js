@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { GLSL_NOISE } from '../core/math.js';
-import { tissueTextures, membraneTextures } from './textures.js';
+import { tissueTextures, membraneTextures, biomeTextures } from './textures.js';
 
 export const shared = { time: { value: 0 }, beat: { value: 0 } }; // global time + heartbeat pulse 0..1
 // pixel-art texel look: nearest magnification, nearest mips (no shimmer)
@@ -8,7 +8,7 @@ export function crisp(t) { if (t && !t.userData?.crisp) { t.magFilter = THREE.Ne
 
 // Triplanar wet tissue for level geometry. Vertex color = AO * tint.
 export function tissueMaterial(theme) {
-  const T = tissueTextures();
+  const T = theme.tex ? biomeTextures(theme.tex) : tissueTextures(); // chapter III biomes swap in their own histology
   Object.values(T).forEach(crisp);
   const m = new THREE.MeshPhysicalMaterial({
     flatShading: true, vertexColors: true, roughness: 0.7, metalness: 0, clearcoat: 0.12, clearcoatRoughness: 0.6,

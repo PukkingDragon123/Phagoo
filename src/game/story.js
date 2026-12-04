@@ -282,7 +282,7 @@ export async function gym(g, first) {
   // 6: eat
   await say(M, 'Final lesson. The most important one. What makes YOU special, rookie?', { expr: 'neutral' });
   await say(M, 'You\'re a PHAGOCYTE. You EAT germs. Tag \'em with antibodies, gulp \'em down, digest \'em, and steal their power!', { expr: 'joy' });
-  await say(M, 'Bullets never finish a germ off, they just make it DIZZY. That\'s dinner. And digesting it grows you fresh ammo. Efficient!', { expr: 'smug' });
+  await say(M, 'Bullets never finish a germ off, they just make it DIZZY. That\'s dinner. And digesting it fills your VESSEL. Efficient!', { expr: 'smug' });
   const dm = g.spawnEnemy('dummy', 30, 6, {}); g.say(dm, 'zzz... huh? oh no.', { voice: 'npc' });
   await trainStep(g, 'Shoot (LEFT CLICK) or punch the germ until it\'s dizzy, then press E and MASH E to engulf it!', () => g.waitUntil(() => !dm.alive && G.player.stomach.length > 0));
   await trainStep(g, 'Digesting... (it takes time — watch it dissolve inside you!)', () => g.waitUntil(() => G.player.stomach.length === 0));
@@ -309,14 +309,12 @@ async function firearms(g, M) {
   await say(M, 'Lesson... uh, two-and-a-half: FIREPOWER! The Bloodstream Brigade is at WAR, rookie. Time you got issued.', { expr: 'determined', big: true });
   g.sfx('gun_bolt'); g.sfx('mutation', { pitch: 1.2 }); engine.shake(0.25); P.model.face.set('shock', 1.2);
   particles.burst('sparkle', P.x, P.y, 24, { add: true, speed: [2, 6], life: 0.7, size: 0.4, color: 0x5ef2ff }); shockwave(g.scene, P.x, P.y, 0.4, 3, 0.45, 0x5ef2ff);
-  g.hud?.cutIn('AB-47 ISSUED', null, 'Antibody Rifle · + P9 Enzyme Sidearm');
+  g.hud?.cutIn('AB-47 ISSUED', null, 'Antibody Rifle');
   await say(phagoo(), 'A REAL... antibody rifle?! For ME?!', { expr: 'joy' });
   await say(M, 'Point the shiny end at germs. Never at friends. Never at Nurse Mari. ESPECIALLY never at Nurse Mari.', { expr: 'smug' });
   const bag = g.add(new TrainingProp(g, 'bag', 30, 7.2, { hp: 90 }));
   await trainStep(g, 'Shoot the bag!  LEFT CLICK (hold for full-auto) · R to reload', () => g.waitUntil(() => bag.hp <= 0 || !bag.alive));
-  await say(M, 'OUTSTANDING! Out of ammo? Switch to your sidearm. Faster than reloading. Never runs dry!', { expr: 'joy' });
-  const s0 = P.gun?.slot ?? 0;
-  await trainStep(g, 'Swap weapons!  Press X (or scroll the mouse wheel)', () => g.waitUntil(() => !P.gun || P.gun.slot !== s0));
+  await say(M, 'OUTSTANDING! Magazine dry? RELOAD where it\'s safe. Reloading in a germ\'s face gets you popped!', { expr: 'joy' });
   M.setPose('flex'); await say(M, 'Locked and loaded! Now THAT\'S a soldier cell!', { expr: 'joy', big: true }); M.setPose('idle');
 }
 // boss reward: a new gun drops into the arsenal (also restocks everything)
@@ -338,7 +336,7 @@ async function ringCourse(g, pts) {
 }
 
 // ================= RUNS & CLINIC =================
-export async function run1(g, first) { G = g; if (first) { await wait(0.8); g.hud?.hint('SHOOT germs till DIZZY, then E + MASH E to eat!', 6); setTimeout(() => g.hud?.hint('Eating heals + grants EXP, AMMO & MUTATIONS', 5), 7000); } }
+export async function run1(g, first) { G = g; if (first) { await wait(0.8); g.hud?.hint('SHOOT germs till DIZZY, then E + MASH E to eat!', 6); setTimeout(() => g.hud?.hint('Eating fills your VESSEL · hold C to FOCUS and heal', 5), 7000); } }
 export async function run2(g, first) {
   G = g; if (!first) return; await wait(1);
   g.hud?.radio('Captain Myo', 'Rookie! That\'s the Shadow Tumor\'s turf. It\'s INVINCIBLE. Hide in the tissue folds — if it can\'t see you, it gives up!', 7);
@@ -351,7 +349,7 @@ export async function clinic(g, first) {
   N.play('cheer'); await say(N, 'Oh my gosh, a PATIENT! Hiii! I\'m Nurse Mari, fresh from the bone marrow!', { expr: 'joy' });
   N.play('idle'); await say(N, 'Look at you, all scuffed up! Hold still~', { expr: 'happy' });
   N.play('heal'); g.sfx('heal'); P.hp = P.maxHp; particles.burst('heart', P.x, P.y + 0.6, 10, { speed: [1, 3], life: 1, size: 0.4 }); await wait(1.2);
-  await say(N, 'I can heal you, restock your AMMO and SAVE your progress any time. Just swim up and press E!', { expr: 'happy' });
+  await say(N, 'Rest with me to refill your MASKS and SAVE your progress. Just swim up and press E!', { expr: 'happy' });
   await say(N, 'And if you ever pop... I\'ll put you back together! For a small fee. Of glucose. Which I eat.', { expr: 'smug' });
   const c = await choose(phagoo(), [{ text: 'You EAT it?!' }, { text: 'Deal!' }]);
   if (c === 0) await say(N, 'Healing is hungry work, sweetie! Hehe~', { expr: 'laugh' }); else await say(N, 'Yay! A sensible patient!', { expr: 'joy' });
@@ -426,7 +424,7 @@ async function phase2(g) {
   g.sfx('bulk_up', { pitch: 0.8 }); const beam = engine.on((dt) => { for (let i = 0; i < 3; i++) particles.spawn('sparkle', { x: M.x + rand(-0.5, 0.5), y: M.y + rand(-0.5, 0.5), vx: (P.x - M.x) * 2.5 + rand(-1, 1), vy: (P.y - M.y) * 2.5 + rand(-1, 1), life: 0.4, size: 0.4, add: true, color: 0xffd080, drag: 0 }); });
   await wait(1.6); beam(); shockwave(g.scene, P.x, P.y, 0.4, 4, 0.5, 0xffd080);
   addMutation('bulk_up'); S.equipped.active[0] = 'bulk_up'; if (S.equipped.active[1] === 'bulk_up') S.equipped.active[1] = null; bus.emit('equip');
-  g.hud?.unlockCard('bulk_up', 'NEW ACTIVE MUTATION', 'BULK UP', 'Press Q (or 1) to become hilariously jacked for 5s. +50% health & damage. No spinning while swole!');
+  g.hud?.unlockCard('bulk_up', 'NEW ACTIVE MUTATION', 'BULK UP', 'Press Q (or 1) to become hilariously jacked for 5s. +50% damage, heavy hits crack 1 mask. No spinning while swole!');
   await wait(2.6);
   await say(M, 'Press Q, rookie... and show it... what a REAL white blood cell... can do...', { expr: 'happy' });
   cam.release(19); await cut(false); B.phase = 2; B.active = true; B.transitioning = false; g.music('boss2'); B.enrage();

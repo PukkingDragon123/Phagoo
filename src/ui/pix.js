@@ -1,4 +1,4 @@
-// LAB-INDUSTRIAL pixel-art kit. Everything is authored at 1 art pixel and shown at the UI art unit --px with
+// LIGHT LAB pixel-art kit (round 4: bone / soft steel / pale mint, ink outlines). Everything is authored at 1 art pixel and shown at the UI art unit --px with
 // image-rendering: pixelated, so every edge stays crisp. Exposes:
 //  - C (palette), cv / sprite / outline / frame / rng / hashStr helpers
 //  - paintPlate(w, h, kind, seed, o): hand-pixel material painter — brushed gunmetal, chipped cream enamel, paper, manila
@@ -14,17 +14,20 @@
 //  - artPx(): current UI art pixel in CSS px (2 / 3 / 4 by viewport height tier, see theme.css)
 
 export const C = {
-  void: '#0c0d0e', s0: '#16181a', s1: '#212427', s2: '#2e3236', s3: '#43484d', s4: '#646a6f', s5: '#8d9396', s6: '#b9bdbd', s7: '#dfe1dc',
-  en: '#d8d2c2', en2: '#b9b2a0', en3: '#8c8676', en4: '#5e5a4f', enHi: '#ece7da',
-  tape: '#e9e2c8', tape2: '#c9c1a3', tape3: '#a39b7e', ink: '#1d1c18',
-  hz: '#e3a823', hz2: '#b47f12', hz3: '#6e4c0c', warn: '#d4561e', alarm: '#c42b25', alarm2: '#7a1814', alarmHi: '#e86a5a', ok: '#6faa3c',
-  rust: '#7f4526', grime: '#3a3327', oil: '#1c1a16', brass: '#c9a24a', brassHi: '#ecd08a', brassLo: '#7d5f22',
-  crt: '#86f2a2', crt2: '#4fc07a', crtDim: '#2f7a47', crtBg: '#07140c', crtBg2: '#0c2216', crtBg3: '#123020',
-  amber: '#ffb648', amber2: '#d98a2b', amberDim: '#8a5a1c', amberBg: '#160d04',
-  fluid: '#9de06a', fluid2: '#6fb043', fluidDim: '#3f6a26', glass: '#a9c8c2', glassHi: '#e2f0ec', glassLo: '#5d7a76',
-  text: '#e6e1d3', text2: '#b4ae9e', text3: '#7c776b',
+  // ink + soft steel (light → dark: s7 … s0, s-indices keep their old roles: s0/s1 = darkest ink-steel)
+  void: '#1d2226', s0: '#2b3236', s1: '#3d4549', s2: '#5e686c', s3: '#8e989a', s4: '#b6bfc0', s5: '#d3d9d8', s6: '#e4e8e6', s7: '#f1f3f1',
+  en: '#ece8dd', en2: '#dad5c6', en3: '#b4ae9c', en4: '#7b7667', enHi: '#fbf9f2', bone: '#f4f1e8', paper: '#fbf9f2',
+  tape: '#fbf8ef', tape2: '#e6e1d1', tape3: '#c9c3b2', ink: '#1d2226',
+  hz: '#e8a42a', hz2: '#b7790f', hz3: '#7a5108', warn: '#e0683a', alarm: '#d8463a', alarm2: '#9c2a22', alarmHi: '#f0907e', ok: '#3f9a5c',
+  coral: '#e8604c', coralHi: '#f6a38f', coralLo: '#a8362b', saffron: '#e8a42a', saffronHi: '#f8d58a',
+  rust: '#a35a33', grime: '#c9c3b2', oil: '#3d4549', brass: '#c9a24a', brassHi: '#ecd08a', brassLo: '#7d5f22',
+  mint: '#dcefe4', mint2: '#bfe2cf', mint3: '#86c4a3', mint4: '#3f8a66', mint5: '#245a42',
+  crt: '#1f6b47', crt2: '#2f8a5c', crtDim: '#86b9a0', crtBg: '#e2f1e8', crtBg2: '#cde7d8', crtBg3: '#b8dcc8',
+  amber: '#c9780f', amber2: '#e8a42a', amberDim: '#e8c58a', amberBg: '#fbf1dc',
+  fluid: '#8fd8b4', fluid2: '#5fb894', fluidDim: '#3f8a66', glass: '#c4e4dd', glassHi: '#effaf6', glassLo: '#7fb0a6',
+  text: '#fbf8ef', text2: '#d3d9d8', text3: '#8e989a', dark: '#22282c',
   // legacy keys still read by some callers
-  atp: '#e3a823', blood: '#c42b25', cyto: '#86f2a2', acid: '#9de06a', dna: '#d4561e', ink3: '#7c776b',
+  atp: '#e8a42a', blood: '#d8463a', cyto: '#2f8a5c', acid: '#3f9a5c', dna: '#e0683a', ink3: '#737b7e',
 };
 
 export const cv = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w)); c.height = Math.max(1, Math.round(h)); return c; };
@@ -156,15 +159,19 @@ export const digitsW = (n, F = DIG6, gap = 1) => n * (F.w + gap) - gap;
 // ---------------------------------------------------------------- material painter
 // tone sets per material: base, lo / hi streak tones, rim highlight (top-left) / rim shadow (bottom-right), worn-edge, grime
 const MAT = {
-  steel: { base: '#2e3236', lo: '#282b2f', hi: '#363a3f', rimHi: '#5f656a', rimLo: '#1a1c1f', worn: '#868c90', grime: '#24272a', scratch: '#4b5056', speck: '#212427' },
-  dark: { base: '#1f2225', lo: '#1a1c1f', hi: '#26292d', rimHi: '#4b5056', rimLo: '#121315', worn: '#6a7075', grime: '#17191b', scratch: '#383c41', speck: '#16181a' },
-  light: { base: '#5d6368', lo: '#555a5f', hi: '#686e73', rimHi: '#9ba1a4', rimLo: '#2e3236', worn: '#c3c7c6', grime: '#4b5054', scratch: '#7d8387', speck: '#4b5054' },
-  enamel: { base: '#d8d2c2', lo: '#cfc8b6', hi: '#e0dacb', rimHi: '#f2eee3', rimLo: '#8c8676', worn: '#ffffff', grime: '#b3ac99', scratch: '#a8a18f', speck: '#c4bdab', chip: '#43484d', chipRim: '#8c8676' },
-  olive: { base: '#4f5534', lo: '#474c2f', hi: '#575e3a', rimHi: '#7d8456', rimLo: '#2a2d1b', worn: '#a3a87d', grime: '#3f432a', scratch: '#6a7048', speck: '#444a2d', chip: '#43484d', chipRim: '#2a2d1b' },
-  alarm: { base: '#a8261f', lo: '#9a221c', hi: '#b42b24', rimHi: '#d9584c', rimLo: '#5e130f', worn: '#e88a7c', grime: '#86201a', scratch: '#c4463a', speck: '#8e1f19', chip: '#43484d', chipRim: '#5e130f' },
-  paper: { base: '#e9e2c8', lo: '#e2dabd', hi: '#efe9d2', rimHi: '#f6f1df', rimLo: '#b9b195', worn: '#ffffff', grime: '#d4cbac', scratch: '#d9d0b2', speck: '#d4cbac' },
-  manila: { base: '#cdb986', lo: '#c4af7b', hi: '#d6c390', rimHi: '#e6d7a8', rimLo: '#8e7c4f', worn: '#efe3bd', grime: '#b39f6c', scratch: '#bba771', speck: '#b9a571' },
-  crt: { base: C.crtBg, lo: '#06110a', hi: '#0a1a10', rimHi: '#5f656a', rimLo: '#1a1c1f', worn: '#868c90', grime: '#050d08', scratch: '#0a1a10', speck: '#06110a' },
+  // soft steel: pale, cool, satin — the default housing
+  steel: { base: '#dfe4e2', lo: '#d7dddb', hi: '#e8ecea', rimHi: '#ffffff', rimLo: '#9aa4a6', worn: '#ffffff', grime: '#cfd6d4', scratch: '#cbd2d0', speck: '#d3d9d7' },
+  // mid steel: a touch darker, for recessed trays / footers
+  dark: { base: '#c3cccc', lo: '#bac4c4', hi: '#ccd4d4', rimHi: '#eef2f1', rimLo: '#7f8a8d', worn: '#f6f8f7', grime: '#b3bdbe', scratch: '#b0babb', speck: '#b8c2c2' },
+  light: { base: '#eef1ef', lo: '#e7ebe9', hi: '#f5f7f5', rimHi: '#ffffff', rimLo: '#a9b2b3', worn: '#ffffff', grime: '#dfe4e2', scratch: '#dde2e0', speck: '#e2e7e5' },
+  // bone enamel: warm white paint
+  enamel: { base: '#ece8dd', lo: '#e5e0d3', hi: '#f3f0e7', rimHi: '#ffffff', rimLo: '#a9a392', worn: '#ffffff', grime: '#ddd7c8', scratch: '#d6d0c0', speck: '#e0dbcd', chip: '#b6bfc0', chipRim: '#8e989a' },
+  mint: { base: '#dcefe4', lo: '#d3e9dc', hi: '#e6f5ec', rimHi: '#ffffff', rimLo: '#86b9a0', worn: '#ffffff', grime: '#cde6d8', scratch: '#cbe4d6', speck: '#d0e7da' },
+  olive: { base: '#8a9160', lo: '#828958', hi: '#939a68', rimHi: '#b9bf8e', rimLo: '#4f5534', worn: '#d4d8b4', grime: '#7c8352', scratch: '#a0a676', speck: '#80875a', chip: '#c3cccc', chipRim: '#4f5534' },
+  alarm: { base: '#d8463a', lo: '#cf4236', hi: '#df5246', rimHi: '#f6a38f', rimLo: '#8e2a22', worn: '#fbd0c4', grime: '#c43e33', scratch: '#e46a5c', speck: '#cc4034', chip: '#f4f1e8', chipRim: '#8e2a22' },
+  paper: { base: '#fbf9f2', lo: '#f5f2e8', hi: '#ffffff', rimHi: '#ffffff', rimLo: '#c9c3b2', worn: '#ffffff', grime: '#eeeadd', scratch: '#efebe0', speck: '#eeeadf' },
+  manila: { base: '#f2e8cc', lo: '#ece1c2', hi: '#f7efd8', rimHi: '#fffaea', rimLo: '#bcab7c', worn: '#fffaea', grime: '#e6d9b4', scratch: '#e8dcba', speck: '#e6dab6' },
+  crt: { base: '#e2f1e8', lo: '#d6ebdf', hi: '#eef8f2', rimHi: '#ffffff', rimLo: '#9aa4a6', worn: '#ffffff', grime: '#d3e8dc', scratch: '#d8ebe0', speck: '#d6ebdf' },
 };
 export const MATERIALS = MAT;
 
@@ -179,15 +186,15 @@ function rings(w, h, cham) {
 /** small hardware sprites */
 export function screw(g, x, y, R, size = 5) {
   if (size <= 3) { // rivet
-    g.fillStyle = C.void; g.fillRect(x, y + 1, 3, 1); g.fillRect(x + 1, y, 1, 3);
-    g.fillStyle = '#8d9396'; g.fillRect(x + 1, y + 1, 1, 1); g.fillStyle = '#b9bdbd'; g.fillRect(x + 1, y, 1, 1); g.fillStyle = '#43484d'; g.fillRect(x + 1, y + 2, 1, 1);
+    g.fillStyle = '#8e989a'; g.fillRect(x, y + 1, 3, 1); g.fillRect(x + 1, y, 1, 3);
+    g.fillStyle = '#d3d9d8'; g.fillRect(x + 1, y + 1, 1, 1); g.fillStyle = '#ffffff'; g.fillRect(x + 1, y, 1, 1); g.fillStyle = '#b6bfc0'; g.fillRect(x + 1, y + 2, 1, 1);
     return;
   }
-  const P = { o: C.void, a: '#8d9396', b: '#b9bdbd', c: '#646a6f', d: '#2e3236' };
+  const P = { o: '#5e686c', a: '#eef1ef', b: '#ffffff', c: '#d3d9d8', d: '#9aa4a6' };
   const rows = ['.ooo.', 'oabco', 'obccd', 'occdo', '.odo.'];
   rows.forEach((r, j) => [...r].forEach((ch, i) => { if (ch !== '.') { g.fillStyle = P[ch]; g.fillRect(x + i, y + j, 1, 1); } }));
   // slot, random orientation (hand-placed look)
-  const o = Math.floor(R() * 4); g.fillStyle = '#1b1d20';
+  const o = Math.floor(R() * 4); g.fillStyle = '#5e686c';
   if (o === 0) g.fillRect(x + 1, y + 2, 3, 1); else if (o === 1) g.fillRect(x + 2, y + 1, 1, 3); else if (o === 2) { g.fillRect(x + 1, y + 3, 1, 1); g.fillRect(x + 2, y + 2, 1, 1); g.fillRect(x + 3, y + 1, 1, 1); } else { g.fillRect(x + 1, y + 1, 1, 1); g.fillRect(x + 2, y + 2, 1, 1); g.fillRect(x + 3, y + 3, 1, 1); }
 }
 const B4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
@@ -204,7 +211,7 @@ export function paintPlate(w, h, kind = 'steel', seed = 1, o = {}) {
   const cham = o.cham ?? (Math.min(w, h) < 10 ? 1 : 2), paper = kind === 'paper' || kind === 'manila', crt = kind === 'crt';
   const ring = rings(w, h, cham), put = (x, y, col) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); };
   const at = (x, y) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : ring[y * w + x]);
-  const wear = o.wear ?? 1, grime = o.grime ?? 1;
+  const wear = o.wear ?? 0.3, grime = o.grime ?? 0.25; // clean lab equipment: light wear by default
   // body
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (ring[y * w + x] >= 0) put(x, y, M.base);
   const inner = (x, y, m = 2) => at(x, y) >= m;
@@ -240,8 +247,8 @@ export function paintPlate(w, h, kind = 'steel', seed = 1, o = {}) {
     put(bz + 1, bz + 2, M.hi); put(bz + 1, bz + 3, M.hi);
   }
   // paint chips (enamel / olive / alarm): bare steel showing through near the edges
-  if (M.chip && (o.chips ?? 1) > 0) {
-    const nChip = Math.round(((w + h) / 26) * (o.chips ?? 1));
+  if (M.chip && (o.chips ?? 0.35) > 0) {
+    const nChip = Math.round(((w + h) / 26) * (o.chips ?? 0.35));
     for (let i = 0; i < nChip; i++) {
       const side = Math.floor(R() * 4), t = R(); let x = side < 2 ? Math.floor(t * w) : side === 2 ? 1 + Math.floor(R() * 3) : w - 2 - Math.floor(R() * 3), y = side >= 2 ? Math.floor(t * h) : side === 0 ? 1 + Math.floor(R() * 3) : h - 2 - Math.floor(R() * 3);
       const cells = [], size = 2 + Math.floor(R() * 6);
@@ -263,7 +270,7 @@ export function paintPlate(w, h, kind = 'steel', seed = 1, o = {}) {
   }
   if (wear > 0 && !paper) for (let i = 0; i < (w + h) / 9 * wear; i++) { const onTop = R() < 0.6; let x = onTop ? 2 + Math.floor(R() * (w - 4)) : 1, y = onTop ? 1 : 2 + Math.floor(R() * (h - 4)); const len = 1 + Math.floor(R() * 4); for (let k = 0; k < len; k++) { if (at(x, y) === 1) put(x, y, M.worn); if (onTop) x++; else y++; } }
   if (crt) { // bezel → glass step
-    const bz = o.bezel ?? 3; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const r = at(x, y); if (r > 1 && r < bz - 1) put(x, y, MAT.steel.base); if (r === bz - 1) put(x, y, C.void); }
+    const bz = o.bezel ?? 3; for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { const r = at(x, y); if (r > 1 && r < bz - 1) put(x, y, MAT.steel.base); if (r === bz - 1) put(x, y, '#8e989a'); }
   }
   // hardware
   const sc = o.screws ?? (crt ? false : 'auto'), big = w >= 34 && h >= 22;
@@ -274,7 +281,7 @@ export function paintPlate(w, h, kind = 'steel', seed = 1, o = {}) {
   if (o.hole) { // reinforced tag hole: steel grommet ring, punched-through centre
     const hx = o.hole === 'right' ? w - 12 : 3, hy = Math.round(h / 2) - 4;
     const G = ['..oooo..', '.oaaaao.', 'oab..bdo', 'oa....do', 'oa....do', 'oab..ddo', '.oddddo.', '..oooo..'];
-    G.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '.' && (j < 2 || j > 5 || i < 2 || i > 5)) return; if (ch === '.') { g.clearRect(hx + i, hy + j, 1, 1); return; } put(hx + i, hy + j, { o: C.void, a: '#b9bdbd', b: '#8d9396', d: '#43484d' }[ch]); }));
+    G.forEach((r, j) => [...r].forEach((ch, i) => { if (ch === '.' && (j < 2 || j > 5 || i < 2 || i > 5)) return; if (ch === '.') { g.clearRect(hx + i, hy + j, 1, 1); return; } put(hx + i, hy + j, { o: '#5e686c', a: '#ffffff', b: '#d3d9d8', d: '#9aa4a6' }[ch]); }));
   }
   return c;
 }
@@ -310,45 +317,47 @@ const PAT = {
   steel: () => { const c = paintPlate(48, 48, 'steel', 3, { cham: 0, screws: false, outline: false, wear: 0, grime: 0 }); return c; },
   enamel: () => paintPlate(48, 48, 'enamel', 5, { cham: 0, screws: false, outline: false, wear: 0, grime: 0, chips: 0 }),
   paper: () => paintPlate(32, 32, 'paper', 9, { cham: 0, screws: false, outline: false, wear: 0, grime: 0 }),
-  dither: () => pattern(2, 2, (g, p) => { p(0, 0, 'rgba(12,13,14,0.55)'); p(1, 1, 'rgba(12,13,14,0.55)'); }),
-  hazard: () => hazardTile(C.hz, '#1b1c1d', '#7a6a3a', 11),
-  'hazard-red': () => hazardTile(C.alarm, '#1b1c1d', '#5e130f', 13),
-  scan: () => pattern(1, 3, (g, p) => p(0, 2, 'rgba(0,0,0,0.18)')),
-  grille: () => pattern(4, 4, (g, p) => { p(1, 1, C.void); p(2, 1, C.void); p(1, 2, C.void); p(2, 2, '#16181a'); p(3, 3, 'rgba(255,255,255,0.06)'); }),
-  tread: () => pattern(8, 8, (g, p) => { for (const [x, y] of [[1, 1], [2, 2], [5, 5], [6, 4]]) { p(x, y, '#5d6368'); p(x + 1, y + 1, '#2e3236'); } }),
-  // legacy names → neutral industrial overlays
-  granule: () => pattern(12, 12, (g, p) => { p(2, 2, 'rgba(255,255,255,0.05)'); p(8, 5, 'rgba(0,0,0,0.18)'); p(5, 9, 'rgba(0,0,0,0.14)'); }),
-  dots: () => pattern(4, 4, (g, p) => p(1, 1, 'rgba(255,255,255,0.06)')),
-  dna: () => hazardTile(C.hz, '#1b1c1d', '#7a6a3a', 17),
-  chromatin: () => pattern(32, 32, (g, p) => { const R = rng(7); for (let i = 0; i < 22; i++) { const y = Math.floor(R() * 32), x = Math.floor(R() * 32), l = 2 + Math.floor(R() * 8); for (let k = 0; k < l; k++) p((x + k) % 32, y, R() < 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.12)'); } }),
-  chev: () => hazardTile(C.hz, '#1b1c1d', '#7a6a3a', 19),
+  // frosted backdrop behind panels: bone checker over the game (crisp, no blur)
+  dither: () => pattern(2, 2, (g, p) => { p(0, 0, 'rgba(244,241,232,0.86)'); p(1, 1, 'rgba(244,241,232,0.86)'); p(1, 0, 'rgba(244,241,232,0.32)'); p(0, 1, 'rgba(244,241,232,0.32)'); }),
+  'dither-ink': () => pattern(2, 2, (g, p) => { p(0, 0, 'rgba(29,34,38,0.5)'); p(1, 1, 'rgba(29,34,38,0.5)'); }),
+  hazard: () => hazardTile(C.hz, '#2b3236', '#b7790f', 11),
+  'hazard-red': () => hazardTile(C.alarm, '#f4f1e8', '#9c2a22', 13),
+  scan: () => pattern(1, 3, (g, p) => p(0, 2, 'rgba(29,34,38,0.05)')),
+  grille: () => pattern(4, 4, (g, p) => { p(1, 1, '#8e989a'); p(2, 1, '#8e989a'); p(1, 2, '#8e989a'); p(2, 2, '#b6bfc0'); p(3, 3, 'rgba(255,255,255,0.6)'); }),
+  tread: () => pattern(8, 8, (g, p) => { for (const [x, y] of [[1, 1], [2, 2], [5, 5], [6, 4]]) { p(x, y, '#ffffff'); p(x + 1, y + 1, '#b6bfc0'); } }),
+  // legacy names → quiet light overlays
+  granule: () => pattern(12, 12, (g, p) => { p(2, 2, 'rgba(255,255,255,0.5)'); p(8, 5, 'rgba(29,34,38,0.06)'); p(5, 9, 'rgba(29,34,38,0.05)'); }),
+  dots: () => pattern(4, 4, (g, p) => p(1, 1, 'rgba(29,34,38,0.06)')),
+  dna: () => hazardTile(C.hz, '#2b3236', '#b7790f', 17),
+  chromatin: () => pattern(32, 32, (g, p) => { const R = rng(7); for (let i = 0; i < 22; i++) { const y = Math.floor(R() * 32), x = Math.floor(R() * 32), l = 2 + Math.floor(R() * 8); for (let k = 0; k < l; k++) p((x + k) % 32, y, R() < 0.5 ? 'rgba(255,255,255,0.4)' : 'rgba(29,34,38,0.04)'); } }),
+  chev: () => hazardTile(C.hz, '#2b3236', '#b7790f', 19),
 };
 
 // ---------------------------------------------------------------- 9-slice frames
 const K = C.void;
 const FR = {
-  // equipment housing: outline, bevel, inner seam, rivet in each corner
-  panel: () => { const c = frame(7, 2, [K, ['#5f656a', '#1a1c1f'], ['#3a3f44', '#24272a'], null]), g = c.getContext('2d'), R = rng(5); for (const [x, y] of [[3, 3], [9, 3], [3, 9], [9, 9]]) screw(g, x, y, R, 3); return c; },
-  hud: () => frame(4, 1, [K, ['#5f656a', '#1a1c1f'], ['#353a3e', '#26292c'], null]),
-  card: () => frame(4, 1, [K, ['#5f656a', '#1a1c1f'], ['#2a2d31', '#2a2d31'], null]),
-  'card-atp': () => frame(4, 1, [K, ['#5f656a', '#1a1c1f'], [C.hz2, C.hz3], null]),
-  'card-acid': () => frame(4, 1, [K, ['#5f656a', '#1a1c1f'], [C.fluid2, C.fluidDim], null]),
-  'card-dna': () => frame(4, 1, [K, ['#5f656a', '#1a1c1f'], [C.warn, '#6a2a10'], null]),
-  'card-cyto': () => frame(4, 1, [K, ['#5f656a', '#1a1c1f'], [C.crt2, C.crtDim], null]),
-  'card-blood': () => frame(4, 1, [K, ['#5f656a', '#1a1c1f'], [C.alarm, C.alarm2], null]),
-  // worn keycap: lit top face, darker front skirt (3px), grime in the corners
-  key: () => sprite(['.KKKKK.', 'KhhhhhK', 'KtfffgK', 'KtfffgK', 'KsssssK', 'KdddddK', '.KKKKK.'], { K, h: '#f2eee3', t: '#e0dacb', f: '#d8d2c2', g: '#c4bdab', s: '#a39c89', d: '#6f6a5c' }),
-  'key-hot': () => sprite(['.......', '.KKKKK.', 'KhhhhhK', 'KtfffgK', 'KtfffgK', 'KdddddK', '.KKKKK.'], { K, h: '#ffd890', t: '#ffc560', f: '#ffb648', g: '#e09a32', s: '#b97a22', d: '#7a4e14' }),
+  // light housing: ink outline, white bevel top-left, steel shade bottom-right, pale fill
+  panel: () => { const c = frame(7, 2, [K, ['#ffffff', '#8e989a'], ['#eef1ef', '#c3cccc'], null]), g = c.getContext('2d'), R = rng(5); for (const [x, y] of [[3, 3], [9, 3], [3, 9], [9, 9]]) screw(g, x, y, R, 3); return c; },
+  hud: () => frame(4, 1, [K, ['#ffffff', '#9aa4a6'], ['#eef1ef', '#d3d9d8'], null]),
+  card: () => frame(4, 1, [K, ['#ffffff', '#9aa4a6'], ['#f4f1e8', '#f4f1e8'], null]),
+  'card-atp': () => frame(4, 1, [K, ['#ffffff', '#9aa4a6'], [C.hz, C.hz2], null]),
+  'card-acid': () => frame(4, 1, [K, ['#ffffff', '#9aa4a6'], ['#6fc69a', '#3f8a66'], null]),
+  'card-dna': () => frame(4, 1, [K, ['#ffffff', '#9aa4a6'], [C.warn, '#a8452a'], null]),
+  'card-cyto': () => frame(4, 1, [K, ['#ffffff', '#9aa4a6'], ['#86c4a3', '#3f8a66'], null]),
+  'card-blood': () => frame(4, 1, [K, ['#ffffff', '#9aa4a6'], [C.alarm, C.alarm2], null]),
+  // keycap: white top face, bone front skirt, ink outline
+  key: () => sprite(['.KKKKK.', 'KhhhhhK', 'KtfffgK', 'KtfffgK', 'KsssssK', 'KdddddK', '.KKKKK.'], { K, h: '#ffffff', t: '#f8f6ef', f: '#f1eee5', g: '#e0dbcd', s: '#c9c3b2', d: '#9e9886' }),
+  'key-hot': () => sprite(['.......', '.KKKKK.', 'KhhhhhK', 'KtfffgK', 'KtfffgK', 'KdddddK', '.KKKKK.'], { K, h: '#fde6ad', t: '#f8d58a', f: '#f2bd55', g: '#e8a42a', s: '#c98a1f', d: '#94600e' }),
   tag: () => frame(3, 0, [K, [C.tape, C.tape2], null]),
-  tape: () => sprite(['.KKKKK.', 'KhhhhhK', 'KtttttK', 'KtttttK', 'KtttttK', 'KsssssK', '.KKKKK.'], { K, h: '#f6f1df', t: '#e9e2c8', s: '#c9c1a3' }),
-  plate: () => frame(4, 1, [K, ['#9ba1a4', '#2e3236'], ['#6a7075', '#4b5054'], null]),
-  // physical push button: steel bezel, dark gap, cap (background)
-  btn: () => frame(4, 1, [K, ['#6a7075', '#1a1c1f'], ['#2e3236', '#2e3236'], ['#16181a', '#0c0d0e'], null]),
-  'btn-hot': () => frame(4, 1, [K, ['#6a7075', '#1a1c1f'], ['#2e3236', '#2e3236'], ['#8a5a1c', '#5a3a10'], null]),
-  bubble: () => frame(4, 1, [K, ['#5f656a', '#1a1c1f'], ['#2e3236', '#2e3236'], [K, K], null]),
-  crt: () => frame(4, 1, [K, ['#5f656a', '#1a1c1f'], ['#2e3236', '#2e3236'], [K, K], null]),
-  slot: () => frame(3, 1, [K, ['#121315', '#4b5056'], ['#16181a', '#2a2d31'], null]),
-  boss: () => frame(5, 1, [K, ['#d9584c', '#5e130f'], ['#a8261f', '#86201a'], [K, K], null]),
+  tape: () => sprite(['.KKKKK.', 'KhhhhhK', 'KtttttK', 'KtttttK', 'KtttttK', 'KsssssK', '.KKKKK.'], { K, h: '#ffffff', t: '#fbf8ef', s: '#e2ddcc' }),
+  plate: () => frame(4, 1, [K, ['#ffffff', '#8e989a'], ['#e4e8e6', '#c3cccc'], null]),
+  // raised pale push button (cap = background colour)
+  btn: () => frame(4, 1, [K, ['#ffffff', '#8e989a'], ['#e4e8e6', '#e4e8e6'], ['#b6bfc0', '#f6f8f7'], null]),
+  'btn-hot': () => frame(4, 1, [K, ['#ffffff', '#8e989a'], ['#e4e8e6', '#e4e8e6'], ['#b7790f', '#fde6ad'], null]),
+  bubble: () => frame(4, 1, [K, ['#ffffff', '#9aa4a6'], ['#dfe4e2', '#dfe4e2'], ['#8e989a', '#ffffff'], null]),
+  crt: () => frame(4, 1, [K, ['#ffffff', '#9aa4a6'], ['#dfe4e2', '#dfe4e2'], ['#86b9a0', '#ffffff'], null]),
+  slot: () => frame(3, 1, [K, ['#9aa4a6', '#ffffff'], ['#d3d9d8', '#eef1ef'], null]),
+  boss: () => frame(5, 1, [K, ['#f6a38f', '#8e2a22'], ['#d8463a', '#c43e33'], [K, K], null]),
 };
 
 // ---------------------------------------------------------------- sprites
@@ -371,23 +380,26 @@ const ARROW = [
   '.....KKKK..',
 ];
 const SPR = {
-  arrow: () => sprite(ARROW, { K, w: '#e6e1d3', s: '#9b9483' }),
-  'arrow-hot': () => sprite(ARROW, { K, w: '#ffb648', s: '#b97a22' }),
-  inf: () => outline(sprite(['.ww...ww.', 'w..w.w..w', 'w...w...w', 'w..w.w..w', '.ww...ww.'], { w: '#e6e1d3' }), K),
-  tail: () => sprite(['KbbbbbbbbK', '.KbbbbbbK.', '..KbbbbK..', '...KbbK...', '....KK....'], { K, b: '#2e3236' }),
-  skull: () => outline(sprite(['.wwwww.', 'wwwwwww', 'wKKwKKw', 'wKKwKKw', 'wwwKwww', '.wwwww.', '.wKwKw.'], { w: '#e6e1d3', K: '#3a1210' }), K),
-  chev: () => outline(sprite(['w...', 'ww..', '.ww.', '..ww', '.ww.', 'ww..', 'w...'], { w: '#e3a823' }), K),
+  arrow: () => sprite(ARROW, { K, w: '#fbf8ef', s: '#b6bfc0' }),
+  'arrow-hot': () => sprite(ARROW, { K, w: '#f8d58a', s: '#e8a42a' }),
+  inf: () => outline(sprite(['.ww...ww.', 'w..w.w..w', 'w...w...w', 'w..w.w..w', '.ww...ww.'], { w: '#fbf8ef' }), K),
+  tail: () => sprite(['KbbbbbbbbK', '.KbbbbbbK.', '..KbbbbK..', '...KbbK...', '....KK....'], { K, b: '#fbf8ef' }),
+  skull: () => outline(sprite(['.wwwww.', 'wwwwwww', 'wKKwKKw', 'wKKwKKw', 'wwwKwww', '.wwwww.', '.wKwKw.'], { w: '#fbf8ef', K: '#9c2a22' }), K),
+  chev: () => outline(sprite(['w...', 'ww..', '.ww.', '..ww', '.ww.', 'ww..', 'w...'], { w: '#e8a42a' }), K),
+  // menu / choice pointer: a small coral granule-arrow (9×7), and the dialogue "more" pip (7×4)
+  ptr: () => sprite(['KKK......', 'KhcKK....', 'KccccKK..', 'KcccccdK.', 'KccccKK..', 'KcdKK....', 'KKK......'], { K, h: '#f6a38f', c: '#e8604c', d: '#a8362b' }),
+  pip: () => sprite(['KKKKKKK', 'KwwwwwK', '.KwwwK.', '..KKK..'], { K, w: '#fbf8ef' }),
   screw: () => { const c = cv(5, 5); screw(c.getContext('2d'), 0, 0, rng(3), 5); return c; },
-  lamp: () => sprite(['KKKKKK', 'KbbbbK', 'KbddbK', 'KbddbK', 'KbbbbK', 'KKKKKK'], { K, b: '#43484d', d: '#3a2a12' }),
-  'lamp-amber': () => sprite(['KKKKKK', 'KbbbbK', 'KbhabK', 'KbaabK', 'KbbbbK', 'KKKKKK'], { K, b: '#43484d', h: '#ffe0a0', a: '#ffb648' }),
-  'lamp-red': () => sprite(['KKKKKK', 'KbbbbK', 'KbhabK', 'KbaabK', 'KbbbbK', 'KKKKKK'], { K, b: '#43484d', h: '#ff9a88', a: '#c42b25' }),
-  'lamp-green': () => sprite(['KKKKKK', 'KbbbbK', 'KbhabK', 'KbaabK', 'KbbbbK', 'KKKKKK'], { K, b: '#43484d', h: '#d2f7dc', a: '#6faa3c' }),
+  lamp: () => sprite(['.KKKK.', 'KbbbbK', 'KbddbK', 'KbddbK', 'KbbbbK', '.KKKK.'], { K, b: '#e4e8e6', d: '#b6bfc0' }),
+  'lamp-amber': () => sprite(['.KKKK.', 'KhaaaK', 'KaaaaK', 'KaaaaK', 'KaaabK', '.KKKK.'], { K, b: '#b7790f', h: '#fde6ad', a: '#e8a42a' }),
+  'lamp-red': () => sprite(['.KKKK.', 'KhaaaK', 'KaaaaK', 'KaaaaK', 'KaaabK', '.KKKK.'], { K, b: '#9c2a22', h: '#f6a38f', a: '#d8463a' }),
+  'lamp-green': () => sprite(['.KKKK.', 'KhaaaK', 'KaaaaK', 'KaaaaK', 'KaaabK', '.KKKK.'], { K, b: '#245a42', h: '#bfe2cf', a: '#3f9a5c' }),
   // mixing-desk fader cap: grip ribs, white index line
-  fader: () => sprite(['.KKKKKKK.', 'KhhhhhhhK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KwwwwwwwK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KdddddddK', '.KKKKKKK.'], { K, h: '#b9bdbd', m: '#8d9396', d: '#43484d', w: '#f2eee3' }),
-  'fader-hot': () => sprite(['.KKKKKKK.', 'KhhhhhhhK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KwwwwwwwK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KdddddddK', '.KKKKKKK.'], { K, h: '#dfe1dc', m: '#b9bdbd', d: '#646a6f', w: '#ffb648' }),
+  fader: () => sprite(['.KKKKKKK.', 'KhhhhhhhK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KwwwwwwwK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KdddddddK', '.KKKKKKK.'], { K, h: '#ffffff', m: '#dfe4e2', d: '#9aa4a6', w: '#1d2226' }),
+  'fader-hot': () => sprite(['.KKKKKKK.', 'KhhhhhhhK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KwwwwwwwK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KdddddddK', '.KKKKKKK.'], { K, h: '#ffffff', m: '#f8d58a', d: '#b7790f', w: '#1d2226' }),
   // bat-handle toggle switch through a hex nut (lever up / lever down), 11×19
-  'toggle-up': () => sprite(['...KKKKK...', '...KhwdK...', '...KhmdK...', '....KmK....', '....KmK....', '....KmK....', '..KKKKKKK..', '.KhhhhhddK.', 'KhhmmmmmddK', 'KhmmKmKmddK', 'KhmmKmKmddK', '.KmmmmmmdK.', '..KKKKKKK..', '...........', '...........', '...........', '...........', '...........', '...........'], { K, h: '#b9bdbd', m: '#8d9396', d: '#43484d', w: '#f2eee3' }),
-  'toggle-down': () => sprite(['...........', '...........', '...........', '...........', '...........', '...........', '..KKKKKKK..', '.KhhhhhddK.', 'KhhmmmmmddK', 'KhmmKmKmddK', 'KhmmKmKmddK', '.KmmKmKmdK.', '..KKKmKKK..', '....KmK....', '....KmK....', '...KhmdK...', '...KhmdK...', '...KhwdK...', '...KKKKK...'], { K, h: '#b9bdbd', m: '#8d9396', d: '#43484d', w: '#f2eee3' }),
+  'toggle-up': () => sprite(['...KKKKK...', '...KhwdK...', '...KhmdK...', '....KmK....', '....KmK....', '....KmK....', '..KKKKKKK..', '.KhhhhhddK.', 'KhhmmmmmddK', 'KhmmKmKmddK', 'KhmmKmKmddK', '.KmmmmmmdK.', '..KKKKKKK..', '...........', '...........', '...........', '...........', '...........', '...........'], { K, h: '#ffffff', m: '#dfe4e2', d: '#9aa4a6', w: '#1d2226' }),
+  'toggle-down': () => sprite(['...........', '...........', '...........', '...........', '...........', '...........', '..KKKKKKK..', '.KhhhhhddK.', 'KhhmmmmmddK', 'KhmmKmKmddK', 'KhmmKmKmddK', '.KmmKmKmdK.', '..KKKmKKK..', '....KmK....', '....KmK....', '...KhmdK...', '...KhmdK...', '...KhwdK...', '...KKKKK...'], { K, h: '#ffffff', m: '#dfe4e2', d: '#9aa4a6', w: '#1d2226' }),
 };
 
 // ---------------------------------------------------------------- install CSS vars once

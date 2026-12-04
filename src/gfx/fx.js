@@ -43,3 +43,12 @@ export function flashLight(x, y, z, color, intensity = 12, range = 6, fade = 28)
   if (L.v > intensity) return; L.v = intensity; L.k = fade; L.l.color.set(color); L.l.distance = range; L.l.position.set(x, y, z);
 }
 export function updateFxLights(dt) { for (const L of lights) { if (L.v <= 0.01) { L.v = 0; L.l.intensity = 0; continue; } L.v *= Math.exp(-L.k * dt); L.l.intensity = L.v; } }
+// Full-screen flash (mask break, death, skill unlock): one pooled, click-through DOM layer above the canvas, below the HUD (#ui z 2).
+let flashEl = null;
+export function screenFlash(color = '#ffffff', alpha = 0.35, dur = 0.16) {
+  if (typeof document === 'undefined') return;
+  if (!flashEl) { flashEl = document.createElement('div'); flashEl.setAttribute('aria-hidden', 'true'); Object.assign(flashEl.style, { position: 'fixed', inset: '0', pointerEvents: 'none', zIndex: '1', opacity: '0', background: color }); document.body.appendChild(flashEl); }
+  else if (!flashEl.isConnected) document.body.appendChild(flashEl);
+  flashEl.style.transition = 'none'; flashEl.style.background = color; flashEl.style.opacity = String(alpha);
+  void flashEl.offsetWidth; flashEl.style.transition = `opacity ${Math.round(dur * 1000)}ms steps(4, end)`; flashEl.style.opacity = '0';
+}

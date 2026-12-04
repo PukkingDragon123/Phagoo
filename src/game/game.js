@@ -1,4 +1,4 @@
-// Game manager: rooms, entities, combat resolution, abilities, transitions, death & checkpoints.
+// Game manager: rooms, entities, combat resolution, abilities, transitions, death (shade husk) & benches (nurse checkpoints).
 import * as THREE from 'three';
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
@@ -6,7 +6,7 @@ import { Room, THEMES } from '../world/level.js';
 import { ROOMS } from '../world/rooms.js';
 import { BloodFlow } from '../gfx/bloodflow.js';
 import { particles } from '../gfx/particles.js';
-import { updateFx, clearFx, shockwave, glowBall } from '../gfx/fx.js';
+import { updateFx, clearFx, shockwave, glowBall, screenFlash } from '../gfx/fx.js';
 import { shared } from '../gfx/materials.js';
 import { Player } from '../entities/player.js';
 import { Enemy, Projectile } from '../entities/enemies.js';
@@ -14,10 +14,11 @@ import { GlucoseBlock, Pickup, Blocker, MemoryBubble, AirBubble } from '../entit
 import { Nurse } from '../entities/npc.js';
 import { Dialogue } from './dialogue.js';
 import { S, stats, bus, save, trophy, settings } from './state.js';
+import { SKILL_INFO } from './data.js';
+import { Husk } from '../entities/shade.js';
 import { clamp, rand, TAU, damp, lerp, ease } from '../core/math.js';
 import audio from '../audio/audio.js';
-import { initGunFx, updateGunFx, clearGunFx, AmmoCrate } from './gun.js';
-import { refillAmmo } from './arsenal.js';
+import { initGunFx, updateGunFx, clearGunFx } from './gun.js';
 
 const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), mv = new THREE.Vector2(), hitP = new THREE.Vector3();
 function segDist(px, py, x0, y0, x1, y1) { const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy || 1e-6; const t = clamp(((px - x0) * dx + (py - y0) * dy) / l2); const qx = x0 + dx * t, qy = y0 + dy * t; return [Math.hypot(px - qx, py - qy), qx, qy]; }
@@ -29,6 +30,7 @@ export class Game {
     this.dialogue = new Dialogue(ui.root, this); this.hud = null; this.transitioning = false; this.beatT = 0; this.abilities = {}; this.gone = {};
     particles.init(this.scene); initGunFx(this.scene);
     this.offUpdate = engine.on((dt, raw) => this.update(dt, raw));
+    this.offSkill = bus.on('skill', (id) => this.onSkill(id));
     try { Object.defineProperty(window, '__S', { get: () => S, configurable: true }); } catch {} // debug/test hook
   }
   // ---- audio wrappers ----
@@ -88,7 +90,7 @@ export class Game {
     bus.emit('room', id);
   }
   populate(room) {
-    const id = room.id, G = (this.gone[id] ||= S.flags['gone_' + id] || {});
+    const id = room.id, G = (this.gone[id] ||= { ...(S.flags['gone_' + id] || {}) }); // copy: enemy kills must not leak into the saved glucose flags (benches respawn germs)
     const enemyCh = { s: 'staph', c: 'strep', e: 'ecoli', t: 'toxin', z: 'spiro', x: 'crab', b: 'biofilm', K: 'shadow', d: 'dummy', p: 'spore', v: 'virus', h: 'pylori' };
     room.spawns.forEach((sp, i) => {
       const key = sp.ch + i; if (G[key]) return;
@@ -102,17 +104,14 @@ export class Game {
       if (e) e.spawnKey = key;
     });
     for (const x of room.def.spawns || []) { if (x.flag && S.flags[x.flag]) continue; this.spawnEnemy(x.t, x.x, x.y, x); }
+    // your shade husk waits where you fell (glucose inside)
+    const sh = S.shade; if (sh && sh.room === id && sh.glucose > 0) this.husk = this.add(new Husk(this, sh.x, sh.y, sh.glucose));
   }
   markGone(e) { if (!e.spawnKey || !this.room) return; const id = this.room.id; (this.gone[id] ||= {})[e.spawnKey] = 1; if (e instanceof GlucoseBlock) (S.flags['gone_' + id] ||= {})[e.spawnKey] = 1; }
   spawnEnemy(type, x, y, o = {}) { const e = new Enemy(this, type, x, y, o); this.entities.push(e); return e; }
   spawnProjectile(owner, x, y, vx, vy, o) { const p = new Projectile(this, owner, x, y, vx, vy, o); this.entities.push(p); return p; }
-  dropAmmo(x, y, amount = 0.25) { return this.add(new AmmoCrate(this, x, y, amount)); }
-  // killed germs sometimes cough up an ammo crate (always for big ones; more often when you're running dry)
-  onEnemyKilled(e) {
-    const P = this.player, g = P?.gun; if (!P || !g || !g.armed || e.cutsceneOnly) return;
-    const big = (e.def?.hp ?? 0) >= 90 || e.isBoss, low = g.def.reserveMax !== Infinity && g.reserve + g.mag < (g.def.mag + g.def.reserveMax) * 0.3;
-    if (big || Math.random() < (low ? 0.6 : 0.3)) this.dropAmmo(e.x, e.y, big ? 0.4 : 0.22);
-  }
+  dropAmmo() { return null; } // ammo crates retired: the AB-47's reserve is infinite (reload is the commitment)
+  onEnemyKilled(e) {} // hook kept for enemies.js
   onWeak(e) { e.weakTime = engine.time; }
   dropGlucose(x, y, n) { const k = Math.min(n, 8); for (let i = 0; i < k; i++) { const p = new Pickup(this, x, y, Math.max(1, Math.round(n / k))); this.entities.push(p); } }
   add(e) { this.entities.push(e); return e; }
@@ -187,6 +186,8 @@ export class Game {
         if (d >= rr || d < 1e-5) continue;
         if (a.grabbed || b.grabbed) continue;
         if ((a === this.player && (this.player.drillT > 0) && b.kind === 'membrane') || (b === this.player && this.player.drillT > 0 && a.kind === 'membrane')) continue;
+        // phase dash ('phase' skill): slip through germs and phase membranes (entities flagged .phase / kind 'phase')
+        if (this.player?.phasing && (a === this.player || b === this.player)) { const o = a === this.player ? b : a; if (o.team === 'enemy' || o.phase || o.kind === 'phase') continue; }
         const pen = rr - d, nx = dx / d, ny = dy / d, ma = a.blocks ? 1e9 : a.mass, mb = b.blocks ? 1e9 : b.mass, tot = ma + mb;
         const fa = mb / tot, fb = ma / tot;
         a.x -= nx * pen * fa; a.y -= ny * pen * fa; b.x += nx * pen * fb; b.y += ny * pen * fb;
@@ -236,34 +237,62 @@ export class Game {
       return;
     }
   }
-  // ---- death & checkpoint ----
+  // ---- death (HK shade) & benches ----
+  // where the husk floats: out of walls and above acid, inside the room
+  shadeSpot(P) {
+    let x = P.x, y = P.y; const R = this.room, F = R?.field, g = [0, 0];
+    if (F) for (let i = 0; i < 12; i++) { const sd = F.sample(x, y); if (sd < -0.8) break; F.grad(x, y, g); x -= g[0] * (sd + 0.9); y -= g[1] * (sd + 0.9); }
+    if (this.acidY != null) y = Math.max(y, this.acidY + 1.6);
+    return [clamp(x, 1.2, (R?.W ?? x + 2) - 1.2), clamp(y, 1.2, (R?.H ?? y + 2) - 1.2)];
+  }
   async onPlayerDeath() {
     const P = this.player; this.cutscene = true; S.deaths++;
+    // SHADE: every gram of glucose stays behind in a husk where you fell; an unrecovered older husk is lost for good
+    const lostOld = S.shade?.glucose > 0 ? S.shade.glucose : 0, carried = S.glucose, [sx, sy] = this.shadeSpot(P);
+    S.shade = carried > 0 ? { room: this.room.id, x: sx, y: sy, glucose: carried } : null; S.glucose = 0;
+    bus.emit('shade:drop', { room: this.room.id, x: sx, y: sy, glucose: carried, lost: lostOld }); bus.emit('glucose', 0); bus.emit('stats');
     engine.timeScale = 0.3; this.music(null, { fade: 1 }); await this.wait(1.2); engine.timeScale = 1;
     await this.hud.deathScreen();
+    this.gone = {}; // dying is a reset: the world's germs grow back (bosses stay beaten)
     const cp = S.checkpoint || { room: 'clinic', x: 0, y: 0 };
-    const lost = Math.floor(S.glucose * 0.1); S.glucose -= lost;
     await this.loadRoom(cp.room, null, { at: [cp.x + 1.8, cp.y], instant: false });
-    P.revive(cp.x + 1.8, cp.y); refillAmmo(1); this.sfx('revive');
+    P.revive(cp.x + 1.8, cp.y); P.gun?.refill?.(); this.sfx('revive'); save();
     this.cutscene = true; P.control = false;
     const N = this.nurse;
     if (N) {
       await this.wait(0.6); N.play('heal');
       await this.say(N, S.deaths === 1 ? 'Oh! You popped! Don\'t worry, sweetie, marrow magic fixes everything~' : pickLine(['Back again? Your membrane is my favorite patient!', 'Pop, revive, repeat! You\'re doing great!', 'Shh shh, all patched up. Now go get \'em!']), { expr: 'joy' });
-      if (lost > 0) {
-        await this.say(N, `I'll take ${lost} glucose as my fee... *nom*`, { expr: 'smug' });
-        N.play('eat'); this.sfx('engulf_mash'); await this.wait(1.6); this.sfx('burp'); particles.burst('note', N.x, N.y + 1.2, 4, { speed: [1, 2], life: 1, size: 0.4 }); await this.wait(1.2);
-        await this.say(N, pickLine(['Excuse me! Hehe. Thank you for the snack!', 'Ooh, that one had a kick. Thanks, cutie!', 'Delicious. Doctor\'s orders!']), { expr: 'joy' });
-      }
+      if (carried > 0) await this.say(N, S.deaths === 1 || !S.flags.shadeTold ? `Your glucose stayed behind in a hollow husk of you. ${carried} of it! Swim back and POP it before you pop again, or it's gone forever.` : pickLine([`Your husk is still out there with ${carried} glucose. Go pop it!`, 'Your shade is waiting where you fell. Bring that sugar home!', `${carried} glucose, floating in a sad little husk. Go get it, cutie!`]), { expr: 'shock' });
+      if (lostOld > 0) await this.say(N, `Oh no... your old husk dissolved. ${lostOld} glucose, gone. Doctor's orders: don't die twice!`, { expr: 'sad' });
+      S.flags.shadeTold = true;
     }
     P.control = true; this.cutscene = false; this.music(this.room.def.music);
   }
   teardown() {
     this.offUpdate?.(); for (const e of [...this.entities]) this.removeEntity(e); this.player?.dispose?.(); this.player?.model?.dispose?.(); this.player = null; this.entities = [];
     this.flow?.dispose(); this.flow = null; particles.clear(); clearFx(); this.dialogue.clear(); this.dialogue.el.remove(); this.room?.dispose(this.scene); this.room = null;
-    this.hud?.dispose(); this.hud = null; engine.rig.follow = null; engine.rig.override = null; engine.timeScale = 1;
+    this.hud?.dispose(); this.hud = null; engine.rig.follow = null; engine.rig.override = null; engine.timeScale = 1; this.offSkill?.(); this._skillOff?.();
   }
-  setCheckpoint(nurse) { S.checkpoint = { room: this.room.id, x: nurse.x, y: nurse.y }; S.hp = this.player.maxHp; refillAmmo(1); if (this.player?.gun?.armed) this.floatText(this.player.x, this.player.y + 1.4, 'AMMO RESTOCKED', '#ffd860'); save(); }
+  // BENCH (nurse checkpoint): rest = masks refilled, magazine topped up, every room's germs grow back (bosses stay beaten), saved
+  setCheckpoint(nurse) {
+    const P = this.player; S.checkpoint = { room: this.room.id, x: nurse.x, y: nurse.y };
+    if (P && !P.dead) { P.restoreMasks?.(); P.poison = 0; P.gun?.refill?.(); }
+    this.gone = {}; S.hp = P?.maxHp ?? S.hp; S.masks = P?.maxMasks ?? null;
+    if (P) { particles.burst('sparkle', P.x, P.y + 0.4, 10, { speed: [1, 3], life: 0.8, size: 0.36, add: true, color: 0xe8fff2 }); this.floatText(P.x, P.y + 1.4, 'RESTED', '#e8fff2'); }
+    bus.emit('bench', { room: this.room.id }); save();
+  }
+  // permanent skill unlocked (grantSkill -> bus 'skill'): the big moment — slow-mo, ring burst, chord; the HUD shows the card
+  onSkill(id) {
+    const P = this.player, info = SKILL_INFO[id]; if (!P) return;
+    this.sfx('skill_get'); engine.freeze(0.25); engine.shake(0.6); engine.rig.zoomPunch = 2.4; screenFlash('#ffffff', 0.5, 0.45); this.speedLines(1);
+    for (let i = 0; i < 3; i++) shockwave(this.scene, P.x, P.y, 0.3 + i * 0.4, 4 + i * 2.2, 0.6 + i * 0.2, i === 1 ? 0xfff2c8 : 0xe8fff6);
+    particles.burst('sparkle', P.x, P.y, 36, { speed: [3, 11], life: 1, size: 0.5, add: true, color: 0xfff6d8 });
+    particles.burst('star', P.x, P.y, 8, { speed: [4, 9], life: 0.5, size: 0.8, add: true });
+    P.model.face.set('joy', 2.5); P.model.flash = 1; this.blastRBC(P.x, P.y, 6, 80);
+    this._skillOff?.(); engine.timeScale = 0.25; let t = 0;
+    this._skillOff = engine.on((dt, raw) => { t += raw; if (t > 1.1) engine.timeScale = Math.min(1, 0.25 + (t - 1.1) * 1.5); if (t > 1.6) { engine.timeScale = 1; this._skillOff(); this._skillOff = null; } });
+    if (info) setTimeout(() => { if (this.player && !this.player.dead) this.hud?.hint(info.desc, 6); }, 4200);
+  }
   collectMemory(o) { S.collect[o.id] = true; this.hud?.memory(o); const c = this.hud?.center; if (o.mem && c) { const b = c.querySelector('b'), p = c.querySelector('p'); if (b) b.textContent = o.mem.title; if (p) p.textContent = o.mem.text; } save(); }
 }
 const SFX_ALIAS = { transition_whoosh: 'current_whoosh', area_title: 'sparkle', chapter: 'trophy', radio: 'ui_open', cutin: 'shockwave', boss_title: 'boss_slam', unlock: 'mutation', death_sting: 'death', memory: 'sparkle', boss_hurt: 'armor_break', ui_upgrade: 'ui_upgrade' };

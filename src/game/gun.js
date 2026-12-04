@@ -1,20 +1,22 @@
-// GUN RUNTIME (player.gun): fire modes, magazine/reserve, reload, swap, bloom, recoil — plus the pooled bullet system
-// (pixel tracers + low-poly round heads), 3D brass casings & dropped mags, peroxide grenades and glowing ammo crates.
+// GUN RUNTIME (player.gun): the ONE gun (AB-47 antibody blaster) — magazine + reload (reserve is infinite: the reload is
+// the commitment), bloom, recoil, PARTS.gun upgrades (dmg / mag / rate / reload / 3-way split / pierce / oxidizer splash),
+// plus the pooled bullet system (pixel tracers + low-poly round heads) and 3D brass casings & dropped mags.
 // Damage always goes through game.attack(type 'bullet'), so shooting WEAKENS germs (tagging them for E-engulf).
+// Bullet hits on germs trickle the digest vessel (punches fill it faster). With the 'acid' skill hits carry hit.acid.
 import * as THREE from 'three';
 import { engine } from '../core/engine.js';
 import { particles } from '../gfx/particles.js';
 import { shockwave, flashLight, initFxLights } from '../gfx/fx.js';
 import { Entity } from '../entities/entity.js';
 import { Projectile } from '../entities/enemies.js';
-import { S, bus } from './state.js';
-import { weaponDef, ammoOf, loadoutIds } from './arsenal.js';
+import { S, bus, stats, hasSkill } from './state.js';
+import { WEAPONS } from './arsenal.js';
 import { clamp, rand, TAU } from '../core/math.js';
 
 // kid-PHAGOO rooms (before Captain Myo issues the rifle) have no gun
 const KID_ROOMS = new Set(['home', 'panic', 'lonely', 'gym']);
 export const gunArmed = () => !!(S.flags.armed || S.flags.gymDone || !KID_ROOMS.has(S.room));
-const SWAP_T = 0.35, CRIT = 1.75;
+const CRIT = 1.75, VESSEL_GUN = 0.018, SPLIT = [-0.13, 0, 0.13], ACID_COL = 0xb4ff6a;
 const _v = new THREE.Vector3();
 
 // per-class game feel (sound, bloom growth/recovery, body push, shake, crit chance, knock/stun per hit, tracer [width, length], round head, casing)
@@ -99,9 +101,9 @@ function spawnBullet(game, P, o) {
   let b = B.find((x) => !x.on); if (!b) { b = B[0]; for (const x of B) if (x.age > b.age) b = x; } // steal the oldest
   const sp = o.speed, a = o.a;
   Object.assign(b, {
-    on: true, dying: 0, _mercy: null, x: o.x, y: o.y, ox: o.x, oy: o.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, sp, dist: 0, range: o.range, age: 0, def: o.def, feel: o.feel, cls: o.def.cls, pierce: !!o.def.pierce,
-    r: o.r ?? 0.07, len: o.len, w: o.w, head: o.head, bright: o.bright ?? 1, dmgMul: o.dmgMul, spin: rand(0, TAU), hits: 0, color: (b.color || new THREE.Color()).set(o.def.color),
-    hit: { id: 'g' + gid++, dmg: o.def.dmg, kx: Math.cos(a), ky: Math.sin(a), knock: o.feel.knock, stun: o.feel.stun, type: 'bullet', from: [P.x, P.y], weapon: o.def.id },
+    on: true, dying: 0, _mercy: null, x: o.x, y: o.y, ox: o.x, oy: o.y, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, sp, dist: 0, range: o.range, age: 0, def: o.def, feel: o.feel, cls: o.def.cls, pierce: !!(o.pierce ?? o.def.pierce),
+    r: o.r ?? 0.07, len: o.len, w: o.w, head: o.head, bright: o.bright ?? 1, dmgMul: o.dmgMul, spin: rand(0, TAU), hits: 0, color: (b.color || new THREE.Color()).set(o.color ?? o.def.color), blast: !!o.blast, blasted: false,
+    hit: { id: 'g' + gid++, dmg: o.def.dmg, kx: Math.cos(a), ky: Math.sin(a), knock: o.feel.knock, stun: o.feel.stun, type: 'bullet', from: [P.x, P.y], weapon: o.def.id, acid: !!o.acid },
   });
   return b;
 }
@@ -110,7 +112,7 @@ function bulletPre(b, e, h, game) {
   curTarget = e; e._preWeak = !!e.weakened;
   if (e instanceof Projectile) { if (e.team === 'enemy' && e.alive) popLater.push(e); return b.pierce ? 'skip' : 'block'; }
   if (e.invuln) { clank(game, e, b); return 'block'; }
-  if (e.solidBlock) { if (engine.time - (e._gunHintT ?? -9) > 1.6) { e._gunHintT = engine.time; return h; } return 'block'; } // fat/membrane/clot: one hint, then just sparks
+  if (e.solidBlock) { if (h.acid) return { ...h, dmg: h.dmg * b.dmgMul }; if (engine.time - (e._gunHintT ?? -9) > 1.6) { e._gunHintT = engine.time; return h; } return 'block'; } // fat/membrane/clot: one hint, then just sparks (acid rounds always land: they corrode fat)
   let dmg = h.dmg * b.dmgMul; const fr = b.dist / b.range; if (fr > 0.55) dmg *= 1 - (fr - 0.55) * 0.9;
   const crit = Math.random() < b.feel.crit; if (crit) dmg *= CRIT;
   if (e.isBoss) dmg *= 0.8;
@@ -135,8 +137,11 @@ function deflect(game, e, b) {
   if (engine.time - (e._guardT ?? -9) > 1.2) { e._guardT = engine.time; game.floatText(e.x, e.y + e.r + 0.3, 'DEFLECTED', '#ff9ad0'); game.sfx('shield_block', { pitch: 1.3, vol: 0.4 }); }
 }
 function onBulletHit(game, b, h) {
-  const e = h.e, kill = !e.alive, tagged = !e._preWeak && !!e.weakened, crit = !!h.crit, d = b.def, a = Math.atan2(b.vy, b.vx), col = d.color;
+  const e = h.e, kill = !e.alive, tagged = !e._preWeak && !!e.weakened, crit = !!h.crit, d = b.def, a = Math.atan2(b.vy, b.vx), col = b.color.getHex();
   b.hits++;
+  if (e.team === 'enemy' && !e.invuln) game.player?.gainVessel?.(VESSEL_GUN); // gun hits trickle the vessel (punches fill it faster)
+  if (b.hit.acid) particles.burst('poison', h.x, h.y, 2, { speed: [1, 3], life: 0.35, size: 0.26, color: ACID_COL });
+  if (b.blast && !b.blasted) { b.blasted = true; blastAt(game, b, h.x, h.y, e); }
   // impact: back-spray sparks in the weapon colour, membrane splats, a hard pixel star
   particles.spawn('star', { x: h.x, y: h.y, z: 1.1, life: 0.12, size: 0.45 * (crit ? 1.8 : 1), size1: 0.2, add: true, color: col, rot: rand(0, TAU) });
   particles.burst('line', h.x, h.y, crit ? 6 : 3, { dir: a + Math.PI, spread: 1.1, speed: [5, 11], life: 0.16, size: 0.32, add: true, drag: 7, color: col, spin: false, rot: 0 });
@@ -152,11 +157,35 @@ function onBulletHit(game, b, h) {
   else if (b.cls === 'MARKSMAN') hitStop(0.035);
   bus.emit('gun:hit', { x: h.x, y: h.y, kill, crit, weak: tagged, id: d.id });
 }
+// Oxidizer Core (gn7): every round bursts on impact — small splash at half damage (same non-lethal tagging rules)
+let blastSfxT = 0;
+function blastAt(game, b, x, y, skip) {
+  const R = 1.5, P = game.player, src = { team: 'player', owner: P }, popped = [], dmg0 = b.hit.dmg * b.dmgMul * 0.5;
+  const res = game.attack(src, { x, y, r: R }, { id: Symbol('ox'), dmg: dmg0, radial: true, knock: 5, stun: 0.2, type: 'bullet', blast: true, acid: b.hit.acid, from: [x, y], weapon: b.def.id }, false, {
+    pre: (e, h) => {
+      if (e === skip) return 'skip';
+      if (e instanceof Projectile) { if (e.team === 'enemy') popped.push(e); return 'skip'; }
+      if (e.invuln) return 'skip';
+      if (e.solidBlock) return h.acid ? h : 'skip';
+      e._preWeak = !!e.weakened; let dmg = h.dmg * (1 - clamp((Math.hypot(e.x - x, e.y - y) - e.r) / R) * 0.5); if (e.isBoss) dmg *= 0.8;
+      if (e.team === 'enemy' && !e.isBoss && e.def?.digest && !e.o?.noWeak) { if (e.weakened) return 'skip'; dmg = Math.min(dmg, Math.max(1, e.hp + e.maxHp * 0.2)); }
+      return { ...h, dmg: Math.max(0.5, dmg) };
+    },
+  });
+  for (const e of popped) if (e.alive) e.pop?.();
+  for (const h of res) { const tagged = !h.e._preWeak && h.e.weakened; if (tagged) game.floatText(h.e.x, h.e.y + h.e.r + 0.55, 'TAGGED!', '#8ff0ff'); bus.emit('gun:hit', { x: h.x, y: h.y, kill: !h.e.alive, crit: false, weak: tagged, id: b.def.id, blast: true }); }
+  const col = b.hit.acid ? ACID_COL : 0xd8ffb0;
+  particles.spawn('boom', { x, y, z: 1.1, life: 0.26, size: R * 0.7, size1: R * 1.25, add: true, color: col });
+  particles.burst('line', x, y, 6, { speed: [6, 11], life: 0.16, size: 0.34, add: true, drag: 6, color: col });
+  particles.burst('bubble', x, y, 5, { speed: [2, 5], life: 0.5, size: 0.24, drag: 3.5, color: 0xf2fff0 });
+  if (engine.time - blastSfxT > 0.08) { blastSfxT = engine.time; game.sfx('gun_boom', { pitch: rand(1.5, 1.8), vol: 0.32 }); }
+  flashLight(x, y, 1.2, col, 10, R * 3, 24);
+}
 function wallImpact(game, b, x, y) {
   const a = Math.atan2(b.vy, b.vx), F = game.room?.field; let nx = -Math.cos(a), ny = -Math.sin(a);
   if (F) { const g = [0, 0]; F.grad(x, y, g); nx = -g[0]; ny = -g[1]; }
   const ra = Math.atan2(ny, nx), col = b.def.color;
-  particles.burst('line', x, y, b.cls === 'SHOTGUN' ? 2 : 4, { dir: ra, spread: 1.0, speed: [4, 9], life: 0.15, size: 0.3, add: true, drag: 7, color: col });
+  particles.burst('line', x, y, b.cls === 'SHOTGUN' ? 2 : 4, { dir: ra, spread: 1.0, speed: [4, 9], life: 0.15, size: 0.3, add: true, drag: 7, color: b.color.getHex() });
   particles.spawn('puff', { x: x + nx * 0.1, y: y + ny * 0.1, z: 0.4, vx: nx * 1.2, vy: ny * 1.2 + 0.3, life: 0.45, size: 0.3, size1: 0.75, color: 0xffd8d8, alpha: 0.7, drag: 3 });
   particles.spawn('hole', { x, y, z: 0.15, life: 1.4, size: 0.32, color: 0x3a0610, alpha: 0.85, drag: 0 });
   particles.burst('chip', x, y, 2, { dir: ra, spread: 0.8, speed: [2, 5], life: 0.5, size: 0.22, grav: -7, drag: 2, color: 0xd86070 });
@@ -176,10 +205,10 @@ function updateBullets(game, dt) {
     const res = game.attack(src, { x0: b.x, y0: b.y, x1: ex, y1: ey, r: b.r }, b.hit, true, { first: b.pierce ? 12 : 1, pre: (e, h) => bulletPre(b, e, h, game) });
     curTarget = null;
     for (const h of res) { onBulletHit(game, b, h); if (b.pierce) b.hit = { ...b.hit, dmg: b.hit.dmg * 0.85 }; }
-    if (res.blocked) { endBullet(b, res.blocked.x, res.blocked.y); continue; }
+    if (res.blocked) { if (b.blast && !b.blasted) { b.blasted = true; blastAt(game, b, res.blocked.x, res.blocked.y, null); } endBullet(b, res.blocked.x, res.blocked.y); continue; }
     if (res.length && !b.pierce) { endBullet(b, res[0].x, res[0].y); continue; }
     b.dist += Math.hypot(ex - b.x, ey - b.y); b.x = ex; b.y = ey;
-    if (end === 'wall') { wallImpact(game, b, ex, ey); endBullet(b, ex, ey); }
+    if (end === 'wall') { wallImpact(game, b, ex, ey); if (b.blast && !b.blasted) { b.blasted = true; blastAt(game, b, ex, ey, null); } endBullet(b, ex, ey); }
     else if (end === 'range') { particles.spawn('pop', { x: ex, y: ey, z: 0.4, life: 0.16, size: 0.35, add: true, color: b.def.color, alpha: 0.7 }); endBullet(b, ex, ey); }
   }
   game.numSink = null;
@@ -297,104 +326,69 @@ export function updateGunFx(game, dt) {
 }
 
 // ======================================================================================
-// Ammo crate pickup (dropped by killed germs): glowing pixel crate that magnets to PHAGOO
+// Ammo crates are retired (reserve is infinite). The class stays exported so stale importers keep loading; it just fizzles.
 // ======================================================================================
 export class AmmoCrate extends Entity {
-  constructor(game, x, y, amount = 0.3) {
-    super(game, x, y, 0.26); this.team = 'pickup'; this.amount = amount; this.drag = 2.4; this.flowK = 0.2; this.solid = false; this.pushable = false; this.t = 0; this.bob = rand(0, TAU);
-    const a = rand(0.6, 2.5), s = rand(3, 5.5); this.vx = Math.cos(a) * s; this.vy = Math.sin(a) * s;
-    if (!fx) initGunFx(game.scene); this.m = new THREE.Mesh(fx.crateGeo, fx.crateMat); this.m.castShadow = true; this.obj.add(this.m); game.scene.add(this.obj); this.sync();
-  }
-  update(dt) {
-    this.t += dt; const P = this.game.player; this.m.rotation.y = Math.sin(this.t * 1.7 + this.bob) * 0.6; this.m.rotation.x = 0.25; this.m.position.y = Math.sin(this.t * 3 + this.bob) * 0.06;
-    const pulse = 1 + Math.sin(this.t * 6) * 0.05; this.m.scale.setScalar(pulse * Math.min(1, this.t * 5));
-    if (Math.random() < dt * 4) particles.spawn('sparkle', { x: this.x + rand(-0.3, 0.3), y: this.y + rand(-0.2, 0.3), z: 0.6, life: 0.4, size: 0.26, add: true, color: 0xffd860 });
-    if (P && !P.dead && this.t > 0.4) { const dx = P.x - this.x, dy = P.y - this.y, d = Math.hypot(dx, dy) || 1, range = 5; if (d < range) { const k = (1 - d / range) * 55 + 8; this.vx += (dx / d) * k * dt; this.vy += (dy / d) * k * dt; } if (d < P.r + 0.32) return this.collect(P); }
-    if (this.t > 28) { this.obj.visible = Math.floor(this.t * 10) % 2 === 0; if (this.t > 32) return this.game.removeEntity(this); }
-    this.physics(dt); this.sync();
-  }
-  collect(P) {
-    const got = refillReserve(this.amount), g = this.game;
-    g.floatText(this.x, this.y + 0.7, got ? `+${got} AMMO` : 'AMMO FULL', got ? '#ffd860' : '#d8d0b0');
-    g.sfx('ammo_pickup', { pitch: rand(0.95, 1.08) }); particles.burst('ammo', this.x, this.y, 5, { speed: [2, 4], life: 0.5, size: 0.4, drag: 3, spin: true, color: 0xffffff });
-    particles.burst('sparkle', this.x, this.y, 6, { add: true, speed: [1, 3], life: 0.4, size: 0.3, color: 0xffd860 });
-    bus.emit('ammo', { source: 'pickup', got }); g.removeEntity(this);
-  }
+  constructor(game, x, y) { super(game, x, y, 0.2); this.team = 'pickup'; this.solid = false; game.scene.add(this.obj); }
+  update() { this.game.removeEntity(this); }
 }
-// add frac × reserveMax to both loadout guns' reserves; returns rounds added (for the float text)
-export function refillReserve(frac) {
-  let got = 0;
-  for (const id of new Set(loadoutIds())) { const w = weaponDef(id), a = ammoOf(id); if (w.reserveMax === Infinity) continue; const add = Math.min(w.reserveMax - a.reserve, Math.ceil(w.reserveMax * frac)); if (add > 0) { a.reserve += add; got += add; } }
-  return got;
-}
+export function refillReserve() { return 0; }
 
 // ======================================================================================
-// The gun itself
+// The gun itself — player.gun: { id, def, mag, magMax, reserve: Infinity, reloading, reloadP, bloom }
 // ======================================================================================
 export class Gun {
   constructor(player) {
     this.p = player; this.game = player.game; initGunFx(this.game.scene);
-    this.ids = loadoutIds(); this.slot = S.loadout?.slot === 1 && this.ids[1] ? 1 : 0; this.id = null; this.def = null; this.feel = FEEL.RIFLE; this.shown = undefined;
-    this.reloading = false; this.reloadP = 0; this.reloadT = 0; this.reloadDur = 0; this.bloom = 0; this.lastShot = -9; this.switchP = 1;
-    this.cd = 0; this.buffer = 0; this.trig = false; this.dryLatch = false; this.pumpT = 0; this.boltT = 0; this.emptyT = 0; this.wheelQuiet = 9; this.autoSwapT = 0; this.shots = 0; this.lowWarnT = 0;
-    this.equip(this.ids[this.slot] || this.ids[0], true);
-    this.unsub = [bus.on('loadout', () => this.syncLoadout()), bus.on('loadout:close', () => { this.trig = false; this.blockTrig = true; })];
+    this.id = 'ab_rifle'; this.ids = ['ab_rifle']; this.slot = 0; this.feel = FEEL.RIFLE; this.shown = undefined; this.def = null;
+    this.reloading = false; this.reloadP = 0; this.reloadT = 0; this.reloadDur = 0; this.lastShot = -9; this.switchP = 1;
+    this.cd = 0; this.trig = false; this.dryLatch = false; this.emptyT = 0; this.shots = 0; this.lowWarnT = 0;
+    this.refreshDef(true); this.bloom = this.def.spread;
+    this.unsub = [bus.on('node', () => this.refreshDef()), bus.on('stats', () => this.refreshDef()), bus.on('loadout:close', () => { this.trig = false; this.blockTrig = true; })];
+    this.applyModel();
   }
-  // live ammo lives in S.ammo (persists in saves; arsenal.refillAmmo works on it directly)
-  get mag() { return this.id ? ammoOf(this.id).mag : 0; }
-  set mag(v) { if (this.id) ammoOf(this.id).mag = Math.max(0, v); }
-  get reserve() { return !this.def ? 0 : this.def.reserveMax === Infinity ? Infinity : ammoOf(this.id).reserve; }
-  set reserve(v) { if (this.def && this.def.reserveMax !== Infinity) ammoOf(this.id).reserve = Math.max(0, v); }
+  // live magazine persists in S.ammo.ab_rifle (saved with the game)
+  get ammoState() { S.ammo ||= {}; return (S.ammo.ab_rifle ||= { mag: this.def?.mag ?? WEAPONS.ab_rifle.mag, reserve: 0 }); }
+  get mag() { return this.ammoState.mag; }
+  set mag(v) { this.ammoState.mag = clamp(Math.round(v), 0, this.magMax); }
+  get magMax() { return this.def?.mag ?? WEAPONS.ab_rifle.mag; }
+  get reserve() { return Infinity; }
+  set reserve(v) {}
+  get ammo() { return { ab_rifle: { mag: this.mag, reserve: Infinity } }; } // legacy HUD readers: P.gun.ammo[id]
   get armed() { return !!this.shown; }
   get baseBloom() { const P = this.p, sp = Math.hypot(P.vx, P.vy); return this.def.spread * (1 + clamp(sp / 10) * 0.6) * (P.bulkT > 0 ? 1.25 : 1); }
-  equip(id, instant) {
-    this.cancelReload(); this.id = id; this.def = weaponDef(id); this.feel = FEEL[this.def.cls] || FEEL.RIFLE;
-    this.bloom = this.def.spread; this.switchP = instant ? 1 : 0; this.cd = Math.max(this.cd, 0); this.pumpT = this.boltT = this.emptyT = 0; this.buffer = 0; this.dryLatch = false;
-    this.shown = undefined; this.applyModel();
+  // effective stats = AB-47 base + PARTS.gun node fx (state.stats(): gunDmg / gunMag / gunRate / gunReload / gunSplit / gunPierce / gunBlast)
+  refreshDef(init) {
+    const st = stats(), b = WEAPONS.ab_rifle, prev = this.def?.mag;
+    this.def = { ...b, dmg: b.dmg * (1 + st.gunDmg), mag: Math.round(b.mag + st.gunMag), rpm: b.rpm * (1 + st.gunRate), reload: b.reload * (1 - st.gunReload), pierce: st.gunPierce, split: st.gunSplit, blast: st.gunBlast, reserveMax: Infinity };
+    const a = this.ammoState;
+    if (!init && prev && this.def.mag > prev) a.mag += this.def.mag - prev; // a bigger magazine arrives loaded
+    a.mag = clamp(Math.round(a.mag ?? this.def.mag), 0, this.def.mag);
   }
+  refill() { this.cancelReload(); this.mag = this.magMax; bus.emit('ammo', { source: 'refill' }); }
   applyModel() { const want = gunArmed() ? this.id : null; if (want !== this.shown) { this.shown = want; this.p.model.setGun?.(want); } }
-  syncLoadout() {
-    const ids = loadoutIds(); this.ids = ids; const s = S.loadout.slot === 1 && ids[1] ? 1 : 0, id = ids[s] || ids[0];
-    if (id !== this.id || s !== this.slot) { this.slot = s; this.equip(id, false); bus.emit('gun:switch', { id, slot: s }); }
-  }
-  swap(to) {
-    const other = to ?? 1 - this.slot, id = this.ids[other]; if (!id || other === this.slot || this.switchP < 0.6) return false;
-    this.slot = other; S.loadout.slot = other; this.equip(id, false); this.game.sfx('gun_swap', { pitch: rand(0.95, 1.05) });
-    bus.emit('gun:switch', { id, slot: other }); return true;
-  }
+  syncLoadout() { this.refreshDef(); } // legacy no-op (one gun)
+  swap() { return false; } // no swapping any more
   cancelReload() { if (!this.reloading) return; this.reloading = false; this.reloadP = 0; this.p?.model?.gunReload?.(-1); }
   startReload(manual) {
     const d = this.def, P = this.p, g = this.game; if (!d || this.reloading || !this.armed) return false;
-    if (this.mag >= d.mag) { if (manual && engine.time - this.lowWarnT > 0.8) { this.lowWarnT = engine.time; g.floatText(P.x, P.y + P.R + 0.9, 'MAG FULL', '#c8d0d8'); } return false; }
-    if (this.reserve <= 0) { if (manual) { g.sfx('gun_dry'); g.floatText(P.x, P.y + P.R + 0.9, 'NO RESERVE', '#ff8a6a'); } return false; }
-    this.reloading = true; this.reloadT = 0; this.cue = 0; this.wasEmpty = this.mag === 0; this.switchP = 1;
-    if (d.fire === 'pump') { this.shellsNeed = Math.min(d.mag - this.mag, this.reserve); this.shellsDone = 0; this.shellT = -0.18; this.rackT = -1; this.reloadDur = 0.18 + d.reload * this.shellsNeed + (this.wasEmpty ? 0.3 : 0.05); }
-    else { this.reloadDur = d.reload * (this.wasEmpty ? 1.12 : 1); }
+    if (this.mag >= this.magMax) { if (manual && engine.time - this.lowWarnT > 0.8) { this.lowWarnT = engine.time; g.floatText(P.x, P.y + P.R + 0.9, 'MAG FULL', '#c8d0d8'); } return false; }
+    this.reloading = true; this.reloadT = 0; this.cue = 0; this.wasEmpty = this.mag === 0;
+    this.reloadDur = d.reload * (this.wasEmpty ? 1.12 : 1);
     bus.emit('gun:reload', { id: this.id, dur: this.reloadDur });
     return true;
   }
   finishReload() {
-    const d = this.def; if (d.fire !== 'pump') { const take = Math.min(d.mag - this.mag, this.reserve); this.mag = this.mag + take; this.reserve = this.reserve - take; }
-    this.reloading = false; this.reloadP = 1; this.p.model.gunReload?.(-1); this.p.model.gunKick?.(0.15);
+    this.mag = this.magMax; this.reloading = false; this.reloadP = 1; this.p.model.gunReload?.(-1); this.p.model.gunKick?.(0.15);
     bus.emit('gun:reloaded', { id: this.id }); bus.emit('ammo', { source: 'reload' });
   }
   updateReload(dt) {
-    const d = this.def, g = this.game, P = this.p; this.reloadT += dt;
-    if (d.fire === 'pump') {
-      if (this.shellsDone < this.shellsNeed) {
-        this.shellT += dt;
-        while (this.shellT >= d.reload && this.shellsDone < this.shellsNeed && this.reserve > 0) { this.shellT -= d.reload; this.mag = this.mag + 1; this.reserve = this.reserve - 1; this.shellsDone++; g.sfx('gun_shell_in', { pitch: rand(0.95, 1.08) }); P.model.gunKick?.(0.08); bus.emit('ammo', { source: 'shell' }); }
-        if (this.reserve <= 0 && this.shellsDone < this.shellsNeed) this.shellsNeed = this.shellsDone;
-        if (this.shellsDone >= this.shellsNeed) this.rackT = this.wasEmpty ? 0.28 : 0.04;
-      } else if (this.rackT >= 0) { this.rackT -= dt; if (this.rackT <= 0) { if (this.wasEmpty) { g.sfx('gun_pump'); P.model.gunKick?.(0.3); } this.rackT = -1; this.finishReload(); return; } }
-      this.reloadP = clamp((this.shellsDone + clamp(Math.max(0, this.shellT) / d.reload)) / Math.max(1, this.shellsNeed));
-    } else {
-      const u = clamp(this.reloadT / this.reloadDur); this.reloadP = u;
-      if (this.cue === 0 && u > 0.08) { this.cue = 1; g.sfx('gun_magout', { pitch: rand(0.95, 1.05) }); const mz = this.muzzle(_v); spawnCasing('mag', P.x + (mz.x - P.x) * 0.35, P.y + (mz.y - P.y) * 0.35 - 0.1, P.aim[0], P.aim[1], { drop: true }); }
-      if (this.cue === 1 && u > 0.6) { this.cue = 2; g.sfx('gun_magin', { pitch: rand(0.95, 1.05) }); P.model.gunKick?.(0.12); }
-      if (this.cue === 2 && this.wasEmpty && u > 0.84) { this.cue = 3; g.sfx('gun_bolt'); P.model.gunKick?.(0.2); }
-      if (u >= 1) { this.finishReload(); return; }
-    }
+    const g = this.game, P = this.p; this.reloadT += dt;
+    const u = clamp(this.reloadT / this.reloadDur); this.reloadP = u;
+    if (this.cue === 0 && u > 0.08) { this.cue = 1; g.sfx('gun_magout', { pitch: rand(0.95, 1.05) }); const mz = this.muzzle(_v); spawnCasing('mag', P.x + (mz.x - P.x) * 0.35, P.y + (mz.y - P.y) * 0.35 - 0.1, P.aim[0], P.aim[1], { drop: true }); }
+    if (this.cue === 1 && u > 0.6) { this.cue = 2; g.sfx('gun_magin', { pitch: rand(0.95, 1.05) }); P.model.gunKick?.(0.12); }
+    if (this.cue === 2 && this.wasEmpty && u > 0.84) { this.cue = 3; g.sfx('gun_bolt'); P.model.gunKick?.(0.2); }
+    if (u >= 1) { this.finishReload(); return; }
     P.model.gunReload?.(this.reloadP);
   }
   // world muzzle position: model hook (soldier-look) if present, else body edge along aim
@@ -403,43 +397,22 @@ export class Gun {
     if (m.muzzleWorld) { const r = m.muzzleWorld(out); const v = r?.isVector3 ? r : out; if (Number.isFinite(v.x) && Number.isFinite(v.y) && Math.hypot(v.x - P.x, v.y - P.y) < P.R * 6 + 1) return v; }
     return out.set(P.x + P.aim[0] * P.R * 1.5, P.y + P.aim[1] * P.R * 1.5 - P.R * 0.08, 0.3);
   }
-  dry() {
-    const P = this.p, g = this.game; g.sfx('gun_dry'); bus.emit('gun:dry', { id: this.id }); P.model.gunKick?.(0.05);
-    if (this.reserve > 0) { this.startReload(false); return; }
-    g.floatText(P.x, P.y + P.R + 0.9, 'OUT OF AMMO!', '#ff6a5a');
-    const other = this.ids[1 - this.slot]; if (other) { const w = weaponDef(other), a = ammoOf(other); if (w.reserveMax === Infinity || a.mag > 0 || a.reserve > 0) this.autoSwapT = 0.3; }
-  }
-  // o: { ctrl, canFire, press, held, pauseReload }
+  dry() { const P = this.p; this.game.sfx('gun_dry'); bus.emit('gun:dry', { id: this.id }); P.model.gunKick?.(0.05); this.startReload(false); }
+  // o: { ctrl, canFire, press, held, reload, pauseReload }
   update(dt, o) {
     const d = this.def, P = this.p; if (!d) return;
     this.applyModel();
-    this.cd -= dt; this.buffer -= dt;
-    if (this.switchP < 1) this.switchP = Math.min(1, this.switchP + dt / SWAP_T);
+    this.cd -= dt;
     this.bloom += (this.baseBloom - this.bloom) * Math.min(1, dt * this.feel.bloomRec);
-    if (this.pumpT > 0 && (this.pumpT -= dt) <= 0) { this.game.sfx('gun_pump', { pitch: rand(0.96, 1.04) }); P.model.gunKick?.(0.35); const mz = this.muzzle(_v); spawnCasing('shell', P.x + (mz.x - P.x) * 0.5, P.y + (mz.y - P.y) * 0.5, P.aim[0], P.aim[1]); }
-    if (this.boltT > 0 && (this.boltT -= dt) <= 0) { this.game.sfx('gun_bolt', { pitch: 1.15, vol: 0.8 }); P.model.gunKick?.(0.25); const mz = this.muzzle(_v); spawnCasing('brass', P.x + (mz.x - P.x) * 0.5, P.y + (mz.y - P.y) * 0.5, P.aim[0], P.aim[1]); }
-    if (this.autoSwapT > 0 && (this.autoSwapT -= dt) <= 0 && o.ctrl) this.swap();
-    // input
-    this.wheelQuiet += dt;
-    if (o.ctrl && this.armed) {
-      // wheel: one swap per scroll gesture (trackpad inertia fires dozens of events), X: one per press
-      const wheelSwap = o.wheel && this.wheelQuiet > 0.22; if (o.wheel) this.wheelQuiet = 0;
-      if (o.swap || wheelSwap) this.swap();
-      if (o.reload) this.startReload(true);
-    }
+    if (o.ctrl && this.armed && o.reload) this.startReload(true);
     if (o.press && !this.blockTrig) this.trig = true; if (!o.held) { this.trig = false; this.blockTrig = false; this.dryLatch = false; }
-    const can = o.canFire && this.armed && this.switchP >= 1, want = this.trig && can, pressed = o.press && !this.blockTrig && can;
-    if (pressed && d.fire !== 'auto') this.buffer = 0.2;
-    if (this.reloading && d.fire === 'pump' && pressed && this.mag > 0) this.cancelReload(); // pump reloads are interruptible
+    const can = o.canFire && this.armed, want = this.trig && can;
     if (this.reloading) { if (!o.pauseReload) this.updateReload(dt); }
     else if (this.mag <= 0) {
-      if ((want && !this.dryLatch) || (pressed && d.fire !== 'auto')) { this.dryLatch = true; this.buffer = 0; this.dry(); }
-      else if (this.emptyT > 0 && (this.emptyT -= dt) <= 0 && this.reserve > 0 && o.ctrl) this.startReload(false); // quick auto-reload once the mag runs dry
-    } else if (can) {
-      if (d.fire === 'auto') { if (want) { let n = 0; while (this.cd <= 0 && this.mag > 0 && n++ < 3) { this.fire(); this.cd += 60 / d.rpm; } } }
-      else if (this.buffer > 0 && this.cd <= 0 && this.pumpT <= 0 && this.boltT <= 0) { this.buffer = 0; this.fire(); this.cd = 60 / d.rpm; }
-    }
-    if (!want || d.fire !== 'auto') this.cd = Math.max(this.cd, 0);
+      if (want && !this.dryLatch) { this.dryLatch = true; this.dry(); }
+      else if (this.emptyT > 0 && (this.emptyT -= dt) <= 0 && o.ctrl) this.startReload(false); // quick auto-reload once the mag runs dry
+    } else if (want) { let n = 0; while (this.cd <= 0 && this.mag > 0 && n++ < 3) { this.fire(); this.cd += 60 / d.rpm; } }
+    if (!want) this.cd = Math.max(this.cd, 0);
     if (!this.reloading) P.model.gunReload?.(-1);
   }
   fire() {
@@ -449,45 +422,33 @@ export class Gun {
     const blockT = g.room?.field.ray(P.x, P.y, mx, my, 0.03) ?? -1; if (blockT >= 0) { mx = P.x + (mx - P.x) * blockT * 0.9; my = P.y + (my - P.y) * blockT * 0.9; }
     // aim from the muzzle at the cursor (parallax-correct) unless the cursor is too close
     let a0 = Math.atan2(P.aim[1], P.aim[0]); const cx = P.aimW[0] - mx, cy = P.aimW[1] - my; if (Math.hypot(cx, cy) > 2 && cx * P.aim[0] + cy * P.aim[1] > 0) a0 = Math.atan2(cy, cx);
-    const ax = Math.cos(a0), ay = Math.sin(a0), dmgMul = (1 + (S.level - 1) * 0.04) * (P.bulkT > 0 ? 1.5 : 1);
-    if (d.cls === 'LAUNCHER') spawnGrenade(g, P, mx, my, a0 + (Math.random() * 2 - 1) * this.bloom, d, dmgMul);
-    else for (let i = 0; i < d.pellets; i++) {
-      const a = d.pellets > 1 ? a0 + ((i / (d.pellets - 1)) * 2 - 1) * d.spread * 0.85 + rand(-1, 1) * d.spread * 0.22 : a0 + (Math.random() + Math.random() - 1) * this.bloom;
-      const pel = d.pellets > 1, tr = F.tracer, bright = d.cls === 'RIFLE' && this.shots % 3 === 0 ? 1.6 : d.cls === 'SMG' && this.shots % 2 ? 0.7 : 1;
-      const b = spawnBullet(g, P, { x: mx, y: my, a, speed: d.speed * (pel ? rand(0.88, 1.1) : 1), range: d.range * (pel ? rand(0.8, 1.05) : 1), def: d, feel: F, len: tr[1] * (pel ? rand(0.7, 1.1) : 1), w: tr[0], head: F.head, bright, dmgMul, r: d.cls === 'MARKSMAN' ? 0.1 : pel ? 0.09 : 0.08 });
-      if (d.cls === 'MARKSMAN') this.beam(b, g);
+    const ax = Math.cos(a0), ay = Math.sin(a0), dmgMul = (1 + (S.level - 1) * 0.04) * (P.bulkT > 0 ? 1.5 : 1) * (d.split ? 0.6 : 1);
+    const acid = hasSkill('acid'), tr = F.tracer, bright = this.shots % 3 === 0 ? 1.6 : 1, offs = d.split ? SPLIT : [0];
+    for (const off of offs) {
+      const a = a0 + off + (Math.random() + Math.random() - 1) * this.bloom, side = off !== 0;
+      const b = spawnBullet(g, P, { x: mx, y: my, a, speed: d.speed * (side ? 0.95 : 1), range: d.range * (side ? 0.85 : 1), def: d, feel: F, len: tr[1] * (side ? 0.75 : 1), w: tr[0], head: F.head, bright: side ? 1 : bright, dmgMul, r: 0.08, pierce: d.pierce, blast: d.blast, acid, color: acid ? ACID_COL : undefined });
+      if (d.pierce) b.r = 0.09;
     }
-    if (d.pellets <= 1) this.bloom = Math.min(this.baseBloom + F.bloomMax, this.bloom + F.bloomAdd);
+    this.bloom = Math.min(this.baseBloom + F.bloomMax, this.bloom + F.bloomAdd);
     // recoil: shove the body, kick the gun & camera
-    const push = F.push * (P.bulkT > 0 ? 0.4 : 1); P.vx -= ax * push; P.vy -= ay * push;
-    m.gunKick?.(d.kick); if (d.kick >= 1) m.squash?.(-0.08 * d.kick, a0);
-    engine.shake(F.shake); const R = engine.rig; R.lookX -= ax * d.kick * 0.22; R.lookY -= ay * d.kick * 0.22; if (d.kick >= 1.2) R.zoomPunch = Math.max(R.zoomPunch, d.kick * 0.3);
+    const kick = d.kick * (d.split ? 1.35 : 1), push = F.push * (P.bulkT > 0 ? 0.4 : 1) * (d.split ? 1.3 : 1); P.vx -= ax * push; P.vy -= ay * push;
+    m.gunKick?.(kick); if (kick >= 1) m.squash?.(-0.08 * kick, a0);
+    engine.shake(F.shake * (d.split ? 1.3 : 1)); const R = engine.rig; R.lookX -= ax * kick * 0.22; R.lookY -= ay * kick * 0.22;
     // muzzle: pixel flash tongue + front star + light + smoke
-    const col = d.color, fs = F.flash * (0.85 + Math.random() * 0.3) * (d.cls === 'SMG' && this.shots % 2 ? 0.75 : 1);
+    const col = acid ? ACID_COL : d.color, fs = F.flash * (0.85 + Math.random() * 0.3) * (d.split ? 1.2 : 1);
     particles.spawn('muzzle', { x: mx + ax * 0.12, y: my + ay * 0.12, z: 0.5, life: 0.07, size: 0.95 * fs, size1: 0.7 * fs, add: true, color: 0xfff2c8, rot: a0 });
     particles.spawn('muzzle', { x: mx + ax * 0.1, y: my + ay * 0.1, z: 0.48, life: 0.09, size: 1.25 * fs, size1: 0.9 * fs, add: true, color: col, rot: a0, alpha: 0.8 });
     particles.spawn('star', { x: mx, y: my, z: 0.55, life: 0.06, size: 0.55 * fs, size1: 0.25, add: true, color: 0xffffff, rot: rand(0, TAU) });
     particles.spawn('puff', { x: mx + ax * 0.2, y: my + ay * 0.2, z: 0.45, vx: ax * 1.5 + P.vx * 0.3, vy: ay * 1.5 + 0.4, life: 0.5, size: 0.22 * fs, size1: 0.6 * fs, color: 0xf0e8e8, alpha: 0.45, drag: 3 });
-    if (d.pellets > 1 || d.kick >= 1.2) particles.burst('line', mx, my, 5, { dir: a0, spread: 0.5, speed: [8, 14], life: 0.1, size: 0.35, add: true, drag: 9, color: col });
-    flashLight(mx, my, 0.9, col, F.light * (0.8 + Math.random() * 0.4), 5 + d.kick * 2, 32);
-    // brass
-    if (F.casing === 'brass' && d.cls !== 'MARKSMAN') spawnCasing('brass', P.x + (mx - P.x) * 0.45, P.y + (my - P.y) * 0.45, ax, ay);
-    if (d.fire === 'pump') this.pumpT = Math.min(0.3, 60 / d.rpm * 0.4); if (d.cls === 'MARKSMAN') this.boltT = 0.3;
-    const low = d.mag > 3 && this.mag <= Math.ceil(d.mag * 0.2);
-    g.sfx(F.sfx, { pitch: rand(0.97, 1.03) * (low ? 1.06 : 1) });
-    if (low && this.mag > 0 && engine.time - this.lowWarnT > 2.5 && d.mag >= 10) { this.lowWarnT = engine.time; g.sfx('gun_dry', { pitch: 1.6, vol: 0.4, delay: 0.05 }); }
+    if (d.split) particles.burst('line', mx, my, 4, { dir: a0, spread: 0.45, speed: [8, 14], life: 0.1, size: 0.35, add: true, drag: 9, color: col });
+    flashLight(mx, my, 0.9, col, F.light * (0.8 + Math.random() * 0.4), 5 + kick * 2, 32);
+    spawnCasing('brass', P.x + (mx - P.x) * 0.45, P.y + (my - P.y) * 0.45, ax, ay);
+    const low = this.mag <= Math.ceil(this.magMax * 0.2);
+    g.sfx(F.sfx, { pitch: rand(0.97, 1.03) * (low ? 1.06 : 1) * (d.split ? 0.92 : 1) });
+    if (low && this.mag > 0 && engine.time - this.lowWarnT > 2.5) { this.lowWarnT = engine.time; g.sfx('gun_dry', { pitch: 1.6, vol: 0.4, delay: 0.05 }); }
     if (this.mag === 0) this.emptyT = 0.32;
-    bus.emit('gun:fire', { id: this.id, mag: this.mag, reserve: this.reserve });
+    bus.emit('gun:fire', { id: this.id, mag: this.mag, reserve: Infinity });
   }
-  beam(b, g) { // marksman: precompute the full path for a lingering beam trail
-    const F = g.room?.field; let ex = b.x + Math.cos(Math.atan2(b.vy, b.vx)) * b.range, ey = b.y + Math.sin(Math.atan2(b.vy, b.vx)) * b.range;
-    if (F) { const t = F.ray(b.x, b.y, ex, ey, 0.03); if (t >= 0) { ex = b.x + (ex - b.x) * t; ey = b.y + (ey - b.y) * t; } }
-    if (TR.length >= MAXT) TR.shift(); TR.push({ x1: ex, y1: ey, a: Math.atan2(ey - b.y, ex - b.x), len: Math.hypot(ex - b.x, ey - b.y), w: 0.05, t: 0, life: 0.45, color: new THREE.Color(b.def.color) });
-  }
-  // eating germs → antibodies: refill some reserve of the current loadout
-  digestRefill(variant, digest = 2) {
-    const frac = variant === 'glow' ? 1 : variant === 'rotten' ? 0.05 : clamp(0.08 + digest * 0.035, 0.12, 0.3);
-    const got = refillReserve(frac); if (got) bus.emit('ammo', { source: 'eat', got }); return got;
-  }
+  digestRefill() { return 0; } // legacy: eating no longer makes ammo (reserve is infinite)
   dispose() { this.unsub.forEach((f) => f()); }
 }

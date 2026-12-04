@@ -2,6 +2,7 @@
 import { MUTATIONS, PARTS, TROPHIES } from './data.js';
 
 const KEY = 'phagoo_save_v1', SKEY = 'phagoo_settings_v1';
+export const HP_PER_MASK = 20; // legacy hp scale: player.hp = masks * HP_PER_MASK - chip
 const listeners = {};
 export const bus = {
   on(e, f) { (listeners[e] ||= new Set()).add(f); return () => listeners[e].delete(f); },
@@ -13,9 +14,11 @@ export function freshState() {
     glucose: 0, mats: { protein: 0, lipid: 0, enzyme: 0 }, level: 1, exp: 0, size: 1,
     hp: 100, nodes: {}, mutations: {}, equipped: { active: [null, null, null], passive: [null, null, null] },
     flags: {}, visited: {}, eaten: {}, kills: 0, eatCount: 0, collect: {}, trophies: {}, deaths: 0, playTime: 0,
-    // soldier arsenal (see arsenal.js)
+    // HK-style vitals (player.js): masks (null = full), digest vessel 0..1, shade = dropped glucose husk {room,x,y,glucose}
+    masks: null, vessel: 0, shade: null,
     skills: {}, // permanent movement/utility skills (grantSkill): dash, breaker, acid, pressure, phase
-    arsenal: { ab_rifle: true, enz_pistol: true }, loadout: { primary: 'ab_rifle', secondary: 'enz_pistol', slot: 0 }, ammo: {},
+    // ONE gun (AB-47), upgraded via PARTS.gun — arsenal/loadout kept only so old readers don't break
+    arsenal: { ab_rifle: true }, loadout: { primary: 'ab_rifle', secondary: null, slot: 0 }, ammo: {},
     look: { helmet: 'helmet', camo: 'olive', vest: 'vest', gloves: 'tactical', paint: 'stripes', tint: 'white' },
   };
 }
@@ -26,7 +29,7 @@ function lsGet(k) { try { return localStorage.getItem(k); } catch { return null;
 export function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch {} }
 export function hasSave() { try { return !!localStorage.getItem(KEY); } catch { return false; } }
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); bus.emit('saved'); return true; } catch { return false; } }
-export function load() { const d = safeParse(lsGet(KEY)); if (!d || !d.room) return false; const f = freshState(); S = Object.assign(freshState(), d); for (const k of ['look', 'loadout', 'arsenal', 'skills']) S[k] = Object.assign(f[k], d[k]); bus.emit('loaded'); return true; }
+export function load() { const d = safeParse(lsGet(KEY)); if (!d || !d.room) return false; const f = freshState(); S = Object.assign(freshState(), d); for (const k of ['look', 'skills']) S[k] = Object.assign(f[k], d[k]); S.arsenal = f.arsenal; S.loadout = f.loadout; bus.emit('loaded'); return true; }
 export function resetSave() { try { localStorage.removeItem(KEY); } catch {} S = freshState(); bus.emit('reset'); }
 export function newGame() { S = freshState(); }
 
@@ -37,19 +40,24 @@ export function slots() { return { active: 1 + nodeFx('aslot') + (S.flags.bossSl
 export function stats() {
   const thick = equippedPassive('thick_membrane'), chain = equippedPassive('chain_combo'), flag = equippedPassive('flagella_boost'), crab = equippedPassive('crab_claw'), regen = equippedPassive('regen'), sticky = equippedPassive('sticky_membrane'), sense = equippedPassive('glucose_sense'), acid = equippedPassive('acid_blood');
   const lvl = S.level - 1;
-  const maxHp = Math.round((100 + lvl * 6 + nodeFx('hp')) * (1 + thick * 0.15));
+  // MASKS (HK): base 5; every 20 of membrane 'hp' fx = +1 mask (mem1, mem2); Thick Membrane +1 / +1 / +2; cap 9. maxHp mirrors masks (HP_PER_MASK each)
+  const maxMasks = Math.min(9, 5 + Math.floor(nodeFx('hp') / 20 + 1e-6) + nodeFx('mask') + [0, 1, 1, 2][thick]), maxHp = maxMasks * HP_PER_MASK;
+  const regenRate = nodeFx('regen') + [0, 0.006, 0.01, 0.015][regen];
   return {
-    maxHp, dmg: (1 + lvl * 0.04 + nodeFx('dmg') + [0, 0.2, 0.3, 0.4][crab]) , reach: 1 + nodeFx('reach'), fist: 1 + nodeFx('fist') + (crab ? 0.15 : 0),
-    punchRate: 1 + [0, 0.12, 0.24, 0.36][chain], chain, charge: 1 + nodeFx('charge'), armor: nodeFx('armor') + (thick >= 3 ? 0.1 : 0),
-    speed: 1 + nodeFx('speed') + [0, 0.15, 0.25, 0.35][flag], currentRes: flag >= 3 ? 0.6 : flag ? 0.2 : 0,
-    shieldMax: 100 * (1 + nodeFx('shield')), shieldRegen: 22 * (1 + nodeFx('shieldRegen')), parry: nodeFx('parry') > 0,
+    maxMasks, maxHp, dmg: (1 + lvl * 0.04 + nodeFx('dmg') + [0, 0.2, 0.3, 0.4][crab]) , reach: 1 + nodeFx('reach'), fist: 1 + nodeFx('fist') + (crab ? 0.15 : 0),
+    punchRate: 1 + [0, 0.12, 0.24, 0.36][chain], chain, charge: 1 + nodeFx('charge'), armor: nodeFx('armor') + (thick >= 2 ? 0.1 : 0),
+    speed: 1 + nodeFx('speed') + [0, 0.15, 0.25, 0.35][flag], currentRes: Math.max(flag >= 3 ? 0.6 : flag ? 0.2 : 0, hasSkill('pressure') ? 0.85 : 0),
+    shieldMax: 100 * (1 + nodeFx('shield')), shieldRegen: 9 * (1 + nodeFx('shieldRegen')), parry: nodeFx('parry') > 0,
     digest: 1 + nodeFx('digest'), stomach: 1 + nodeFx('stomach'), eatHeal: 1 + nodeFx('eatHeal'), exp: 1 + nodeFx('exp'),
-    regen: nodeFx('regen') + [0, 0.006, 0.01, 0.015][regen], engulf: 1 + [0, 0.3, 0.6, 1][sticky] + nodeFx('engulf'), glucoseMult: 1 + [0, 0.3, 0.5, 0.7][sense],
+    regen: regenRate, regenEvery: regenRate > 0 ? Math.min(30, Math.max(8, 0.12 / regenRate)) : 0, engulf: 1 + [0, 0.3, 0.6, 1][sticky] + nodeFx('engulf'), glucoseMult: 1 + [0, 0.3, 0.5, 0.7][sense],
     spin: 1 + nodeFx('spin'), dash: 1 + nodeFx('dash'), size: S.size, armorBreak: crab >= 3,
     // chapter II parts (granules / lysosome / mitochondria) + acid blood
     venom: nodeFx('venom'), shards: nodeFx('shards'), spinPoison: nodeFx('spinPoison'), bonusMat: nodeFx('bonusMat'), weakT: nodeFx('weakT'),
     acidRes: acid ? 1 : nodeFx('acidRes'), toxRes: nodeFx('acidRes'), poisonRes: acid >= 2 ? 0.4 : 0, thorns: acid >= 3, digestGlu: nodeFx('digestGlu'), lowRegen: nodeFx('lowRegen'),
     cdr: Math.min(0.5, nodeFx('cdr')), sprint: nodeFx('sprint'), secondWind: nodeFx('secondWind') > 0,
+    lowRegenEvery: nodeFx('lowRegen') > 0 ? 12 : 0,
+    // AB-47 upgrades (PARTS.gun) — read by gun.js
+    gunDmg: nodeFx('gunDmg'), gunMag: nodeFx('gunMag'), gunRate: nodeFx('gunRate'), gunReload: Math.min(0.6, nodeFx('gunReload')), gunSplit: nodeFx('gunSplit') > 0, gunPierce: nodeFx('gunPierce') > 0, gunBlast: nodeFx('gunBlast') > 0,
   };
 }
 export const expFor = (lv) => Math.round(40 * Math.pow(lv, 1.45));
@@ -83,6 +91,7 @@ export function buyNode(part, id) {
   pay(n.cost); S.nodes[id] = true; bus.emit('node', n); bus.emit('stats'); return true;
 }
 export const SKILLS = ['dash', 'breaker', 'acid', 'pressure', 'phase'];
+export { SKILL_INFO } from './data.js'; // name/icon/key/desc per skill (HUD reads ST.SKILL_INFO)
 export function hasSkill(id) { return !!S.skills?.[id]; }
 export function grantSkill(id) { if (!SKILLS.includes(id) || hasSkill(id)) return false; (S.skills ||= {})[id] = true; bus.emit('skill', id); return true; }
 export function trophy(id) { if (S.trophies[id] || !TROPHIES[id]) return; S.trophies[id] = Date.now(); bus.emit('trophy', id); try { const t = safeParse(lsGet('phagoo_trophies')); t[id] = 1; localStorage.setItem('phagoo_trophies', JSON.stringify(t)); } catch {} }

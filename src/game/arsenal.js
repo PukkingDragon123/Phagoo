@@ -1,18 +1,21 @@
-// ARSENAL: weapon + gear data and loadout state API (shared contract — gun runtime lives in gun.js).
-import { S, bus, canAfford, pay } from './state.js';
+// ARSENAL: weapon + cosmetic gear DATA. There is only ONE gun now (the AB-47 antibody blaster), upgraded through the
+// skill tree (PARTS.gun). The other WEAPONS entries stay as visual/legacy data only (gfx/guns.js, sprites, old saves);
+// the loadout/economy API below is kept so older importers don't break, but it is inert (no buying, no swapping).
+import { S, bus, nodeFx } from './state.js';
 
 // cls: RIFLE | SIDEARM | SMG | SHOTGUN | MARKSMAN | LAUNCHER   fire: auto | semi | pump
 // dmg per projectile, rpm = rounds/min, spread = radians (half-angle), speed = world u/s, range = world units,
 // reload = seconds (pump weapons: per shell), reserveMax = Infinity for sidearms
 export const WEAPONS = {
-  ab_rifle: { id: 'ab_rifle', name: 'AB-47 Antibody Rifle', short: 'AB-47', cls: 'RIFLE', fire: 'auto', mag: 30, reserveMax: 180, rpm: 560, dmg: 7, spread: 0.035, pellets: 1, speed: 38, range: 18, reload: 1.6, kick: 0.5, color: 0x5ef2ff, round: 'Y-ANTIBODY', desc: 'Standard-issue immune rifle. Fires Y-shaped antibodies that tag germs for eating.', cost: null },
+  // base stats: deliberately modest (punching fills the vessel faster and hits harder up close) — PARTS.gun upgrades it
+  ab_rifle: { id: 'ab_rifle', name: 'AB-47 Antibody Blaster', short: 'AB-47', cls: 'RIFLE', fire: 'auto', mag: 14, reserveMax: Infinity, rpm: 330, dmg: 6.5, spread: 0.03, pellets: 1, speed: 36, range: 16, reload: 1.45, kick: 0.5, color: 0x5ef2ff, round: 'Y-ANTIBODY', desc: 'Your one and only gun. Fires Y-shaped antibodies that tag germs for eating. Upgrade it in your GENES; it never runs dry, but reloading leaves you open.', cost: null },
   enz_pistol: { id: 'enz_pistol', name: 'P9 Enzyme Sidearm', short: 'P9', cls: 'SIDEARM', fire: 'semi', mag: 12, reserveMax: Infinity, rpm: 400, dmg: 10, spread: 0.02, pellets: 1, speed: 34, range: 15, reload: 1.0, kick: 0.35, color: 0xffd23f, round: 'ENZYME', desc: 'Never runs dry. Your cell makes these enzyme pellets on the fly.', cost: null },
   cyto_smg: { id: 'cyto_smg', name: 'CYTO-9 Cytokine SMG', short: 'CYTO-9', cls: 'SMG', fire: 'auto', mag: 40, reserveMax: 240, rpm: 900, dmg: 4.5, spread: 0.09, pellets: 1, speed: 32, range: 12, reload: 1.3, kick: 0.3, color: 0xff5ad1, round: 'CYTOKINE', desc: 'Sprays inflammatory signals. Huge rate of fire, wide spread.', cost: { glucose: 140, protein: 4 } },
   lyso_shotgun: { id: 'lyso_shotgun', name: 'LYS-12 Lysozyme Scattergun', short: 'LYS-12', cls: 'SHOTGUN', fire: 'pump', mag: 6, reserveMax: 36, rpm: 75, dmg: 6, spread: 0.28, pellets: 7, speed: 30, range: 8, reload: 0.42, kick: 1.2, color: 0xff8a3a, round: 'LYSOZYME', desc: 'Close-range cell-wall shredder. Seven acid pellets per pump.', cost: { glucose: 180, enzyme: 3 } },
   mac_marksman: { id: 'mac_marksman', name: 'MAC-50 Macrophage Marksman', short: 'MAC-50', cls: 'MARKSMAN', fire: 'semi', mag: 5, reserveMax: 30, rpm: 55, dmg: 46, spread: 0.004, pellets: 1, speed: 70, range: 30, reload: 2.0, kick: 1.4, color: 0xb48cff, round: 'PIERCER', desc: 'Long-range piercing round. Passes through every germ in its path.', pierce: true, cost: { glucose: 220, protein: 6, lipid: 2 } },
   perox_launcher: { id: 'perox_launcher', name: 'H2O2 Peroxide Launcher', short: 'H2O2', cls: 'LAUNCHER', fire: 'semi', mag: 3, reserveMax: 12, rpm: 60, dmg: 38, spread: 0.01, pellets: 1, speed: 16, range: 14, reload: 2.3, kick: 1.8, color: 0x9dff5a, round: 'OXIDIZER', desc: 'Lobs fizzing peroxide grenades. Big splash damage, melts fat and biofilm.', splash: 2.6, cost: { glucose: 300, enzyme: 5, lipid: 3 } },
 };
-export const WEAPON_ORDER = ['ab_rifle', 'enz_pistol', 'cyto_smg', 'lyso_shotgun', 'mac_marksman', 'perox_launcher'];
+export const WEAPON_ORDER = ['ab_rifle']; // the only issued weapon
 // normalized 0..1 stat bars for UI
 export function weaponBars(id) {
   const w = WEAPONS[id], dps = (w.dmg * w.pellets * w.rpm) / 60;
@@ -48,29 +51,18 @@ export const GEAR = {
 export const DEFAULT_LOOK = { helmet: 'helmet', camo: 'olive', vest: 'vest', gloves: 'tactical', paint: 'stripes', tint: 'white' };
 export const gearOpt = (key, id) => GEAR[key].find((o) => o.id === id) || GEAR[key][0];
 
-// ---- state (fields live on S: S.arsenal, S.loadout, S.ammo, S.look — see freshState) ----
-export const weaponDef = (id) => WEAPONS[id] || WEAPONS.enz_pistol;
-export const owned = (id) => !!S.arsenal?.[id];
-export const ownedWeapons = () => WEAPON_ORDER.filter(owned);
-export function ammoOf(id) {
-  const w = weaponDef(id);
-  const a = (S.ammo[id] ||= { mag: w.mag, reserve: w.reserveMax === Infinity ? 0 : w.reserveMax });
-  return a; // for Infinity-reserve weapons, reserve is ignored (treat as ∞)
+// ---- inert legacy API (fields on S: S.ammo, S.look; S.arsenal/S.loadout are fixed to the AB-47) ----
+export const weaponDef = (id) => WEAPONS[id] || WEAPONS.ab_rifle;
+export const owned = (id) => id === 'ab_rifle';
+export const ownedWeapons = () => ['ab_rifle'];
+export function ammoOf(id = 'ab_rifle') {
+  const w = weaponDef(id); S.ammo ||= {};
+  return (S.ammo[id] ||= { mag: w.mag + (id === 'ab_rifle' ? nodeFx('gunMag') : 0), reserve: 0 }); // reserve is infinite (ignored)
 }
-export function loadoutIds() { return [S.loadout.primary, S.loadout.secondary]; }
-export function setLoadout(slot, id) { // slot: 'primary' | 'secondary'
-  if (!owned(id)) return false;
-  const other = slot === 'primary' ? 'secondary' : 'primary';
-  if (S.loadout[other] === id) S.loadout[other] = S.loadout[slot];
-  S.loadout[slot] = id; bus.emit('loadout', { ...S.loadout }); return true;
-}
-export function buyWeapon(id) {
-  const w = WEAPONS[id]; if (!w || owned(id) || !w.cost || !canAfford(w.cost)) return false;
-  pay(w.cost); S.arsenal[id] = true; ammoOf(id); bus.emit('arsenal', id); return true;
-}
-export function grantWeapon(id) { if (!WEAPONS[id] || owned(id)) return false; S.arsenal[id] = true; ammoOf(id); bus.emit('arsenal', id); return true; }
+export function loadoutIds() { return ['ab_rifle', null]; }
+export function setLoadout() { return false; } // no swapping
+export function buyWeapon() { return false; } // no gun shop
+export function grantWeapon() { return false; } // bosses no longer drop guns
 export function setLook(key, id) { if (!GEAR[key]?.some((o) => o.id === id)) return false; S.look[key] = id; bus.emit('look', { ...S.look }); return true; }
-export function refillAmmo(frac = 1) { // nurse / checkpoint / eat
-  for (const id of ownedWeapons()) { const w = weaponDef(id), a = ammoOf(id); if (w.reserveMax !== Infinity) a.reserve = Math.min(w.reserveMax, a.reserve + Math.ceil(w.reserveMax * frac)); if (frac >= 1) a.mag = w.mag; }
-  bus.emit('ammo');
-}
+// bench / checkpoint: top the magazine back up (reserve is infinite)
+export function refillAmmo(frac = 1) { if (frac >= 1) { const a = ammoOf('ab_rifle'); a.mag = WEAPONS.ab_rifle.mag + nodeFx('gunMag'); } bus.emit('ammo'); }

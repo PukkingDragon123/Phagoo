@@ -11,6 +11,7 @@ import { clamp, damp, rand, TAU, angDiff, pick } from '../core/math.js';
 import { shockwave } from '../gfx/fx.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cachedGear, enemyHat, eyepatch, ammoBelt, medals, warFlag, animateGear } from '../gfx/gear.js';
+import { GERMS } from './germs.js';
 
 const TINT = { glow: 0xfff2a0, rotten: 0x3a2a30 };
 function prep(o, opts = {}) {
@@ -60,6 +61,7 @@ export class Enemy extends Entity {
   }
   build() {
     const T = this.type, R = this.r;
+    if (GERMS[T]) { GERMS[T].build(this, { prep, addFace }); return; } // chapter III-VII pathogens (germs.js)
     if (T === 'staph' || T === 'dummy') {
       const m = part('staph', 'staph', () => new THREE.Mesh(new THREE.IcosahedronGeometry(0.6, 1))); m.scale.setScalar(R / 0.62); this.us = prep(m, { color: T === 'dummy' ? 0xffe8c8 : undefined }); this.model.add(m); this.body = m;
       this.face = addFace(this.model, R, { eyeSize: 0.9, ink: '#2a1206' }, 1.02); this.face.set(T === 'dummy' ? 'sleepy' : 'angry');
@@ -112,6 +114,7 @@ export class Enemy extends Entity {
     const hat = (kind, o = {}) => cachedGear('hat:' + kind + ':' + (o.color ?? '') + ':' + (o.emblem ?? ''), (M) => enemyHat(kind, M, o));
     const belt = (o = {}) => cachedGear('belt:' + JSON.stringify(o), (M) => ammoBelt(M, o));
     this.gear = [];
+    if (GERMS[T]) { GERMS[T].dress?.(this); return; }
     if (T === 'dummy') this.gear.push(put(this.model, hat('paper'), R * 1.02));
     else if (T === 'staph') { this.gear.push(put(this.model, hat(roll < 0.5 ? 'spike' : 'helmet', { color: 0x5a5e3a }), R * 1.02)); if (roll > 0.3) this.gear.push(put(this.model, belt(), R)); }
     else if (T === 'strep' && this.segs) this.gear.push(put(this.segs[0].m, hat('helmet', { color: 0x4a5a32, emblem: 'redstar' }), 0.33, 0, 0.07));
@@ -159,6 +162,7 @@ export class Enemy extends Entity {
     const T = this.type, sp = this.def.speed * (this.variant === 'glow' ? 1.15 : 1), nx = dx / d, ny = dy / d;
     const steer = (tx, ty, s, k = 3) => { this.vx += (tx * s - this.vx) * Math.min(1, k * dt); this.vy += (ty * s - this.vy) * Math.min(1, k * dt); };
     const wander = () => { const a = this.t * 0.6 + this.id; steer(Math.cos(a) * 0.6 + (this.home[0] - this.x) * 0.08, Math.sin(a * 1.3) * 0.6 + (this.home[1] - this.y) * 0.08, sp * 0.4, 1.5); };
+    if (GERMS[T]) return GERMS[T].think(this, dt, { dx, dy, d, sees, nx, ny, sp, steer, wander });
     if (T === 'dummy') { wander(); return; }
     if (T === 'staph') { if (this.aggro) { steer(nx + Math.sin(this.t * 3) * 0.3, ny + Math.cos(this.t * 2.6) * 0.3, sp); this.face.set('angry'); } else wander(); return; }
     if (T === 'strep') {
@@ -258,6 +262,7 @@ export class Enemy extends Entity {
   animate(dt, dx, dy, d) {
     const T = this.type, t = this.t, sq = 1 + this.hitSq;
     this.model.scale.set(sq * (1 + Math.sin(t * 4) * 0.03), (2 - sq) * (1 - Math.sin(t * 4) * 0.03), 1);
+    if (GERMS[T]) { GERMS[T].animate?.(this, dt); if (this.weakened) this.model.rotation.z += Math.sin(t * 8) * 0.15; return; }
     if (this.body && (T === 'staph' || T === 'dummy')) { this.body.rotation.z += dt * 0.4; this.body.rotation.y = Math.sin(t) * 0.3; }
     if (T === 'ecoli' || T === 'toxin') {
       const sp = Math.hypot(this.vx, this.vy), ang = sp > 0.5 ? Math.atan2(this.vy, this.vx) : (this.ang ?? 0); this.ang = ang;
@@ -292,6 +297,7 @@ export class Enemy extends Entity {
   takeHit(h, src) {
     if (!this.alive || this.grabbed) return false;
     if (this.latch) this.unlatch(true);
+    const gh = GERMS[this.type]?.hit?.(this, h, src); if (gh === true || gh === false) return gh; if (gh) h = gh; // germ-specific defences
     if (this.invuln) { this.push((h.kx ?? 0) * 2, (h.ky ?? 0) * 2); if (h.type !== 'poison') { this.game.floatText(this.x, this.y + this.r + 0.3, pick(['*CLANK*', 'No effect!', 'It\'s too strong!']), '#ff7ab0'); this.game.sfx('shield_block', { pitch: 0.5 }); } return false; }
     // crab frontal guard
     if (this.guard && h.type === 'punch' && !h.guardBreak && h.from) {
@@ -353,6 +359,7 @@ export class Enemy extends Entity {
   }
   die() {
     if (!this.alive) return;
+    GERMS[this.type]?.die?.(this);
     this.game.sfx('enemy_die'); engine.shake(0.15);
     particles.burst('splat', this.x, this.y, 14, { speed: [3, 8], life: 0.6, size: 0.45, color: this.type === 'toxin' ? 0xa8ff80 : this.type === 'crab' ? 0xff60c0 : 0xffe8b0 });
     particles.burst('blood', this.x, this.y, 6, { speed: [2, 5], life: 0.7, size: 0.4, color: 0xffffff });
@@ -368,7 +375,7 @@ export class Enemy extends Entity {
 export class Projectile extends Entity {
   constructor(game, owner, x, y, vx, vy, o = {}) {
     super(game, x, y, o.r ?? 0.3); this.owner = owner; this.team = owner.team; this.vx = vx; this.vy = vy; this.o = o; this.life = o.life ?? 3; this.drag = o.drag ?? 0.4; this.flowK = 0.3; this.solid = false; this.pushable = false;
-    const col = { toxin: 0x8cff5a, slime: 0xa0ff90, poison: 0x8cff5a, boss: 0xd8c040, acid: 0xd0d050, tar: 0x4a4044, phage: 0xcdbbe8, shard: 0xfff0d0 }[o.kind] ?? 0xffffff;
+    const col = o.col ?? { toxin: 0x8cff5a, slime: 0xa0ff90, poison: 0x8cff5a, boss: 0xd8c040, acid: 0xd0d050, tar: 0x4a4044, phage: 0xcdbbe8, shard: 0xfff0d0, spike: 0xf4d8c0, virion: 0xf0e6c8, core: 0xc89838, merozoite: 0xf4c8b8, embolus: 0xd8b070, fibrin: 0xf6ecdc, rna: 0xe8f0a8, pus: 0xf0e090 }[o.kind] ?? 0xffffff;
     const m = new THREE.Mesh(new THREE.IcosahedronGeometry(this.r, 1), fleshMaterial({ color: col, emissive: col, wobble: 0.08 })); m.material.emissiveIntensity = 0.8; m.material.userData.u.uGlow.value = 0.6; m.material.userData.u.uGlowC.value.set(col);
     this.mesh = m; this.obj.add(m); game.scene.add(this.obj); this.col = col; this.sync();
   }

@@ -4,6 +4,8 @@
 // chapter II: p puffball spore  v capsid phage  h helico pylori  o oxygen bubble
 import * as story from '../game/story.js';
 import * as ch2 from '../game/chapter2.js';
+import { ROOMS3 } from './rooms3.js';
+import { REGIONS } from './biomes.js';
 
 export const ROOMS = {
   home: { id: 'home', name: 'The Warm Current', region: 'intro', theme: 'blood', open: true, music: 'family', amb: 'bloodstream', flow: [1.2, 0], camZ: 15, glowChance: 0, rotChance: 0,
@@ -475,7 +477,7 @@ export const ROOMS = {
 ########################.....###########################.....#################.....#################
 ####################################################################################################` },
   smog_throne: { id: 'smog_throne', name: 'Bronchial Throne', region: 'crossroads', regionName: 'CHAPTER II \u00b7 THE CROSSROADS', theme: 'tar', music: null, amb: 'wound', flow: [0, 0], camZ: 19, boss: 'boss2', glowChance: 0, rotChance: 0, rbc: { back: 20, mid: 0, front: 2 },
-    exits: { 1: ['vagus', '3'] }, enter: (g, f) => ch2.smogThrone(g, f), update: (g, dt) => ch2.smogUpdate(g, dt),
+    exits: { 1: ['vagus', '3'], 2: ['ln_afferent', '1', 'boss2', 'Smoggorath\'s tar seals the bronchus. Beat it first!'] }, enter: (g, f) => ch2.smogThrone(g, f), update: (g, dt) => ch2.smogUpdate(g, dt),
     map: `
 ################################################
 ########.....###################################
@@ -484,9 +486,9 @@ export const ROOMS = {
 #######...................................######
 #####.......................................####
 ###...........................................##
-1.............................................##
-1..P...........................................#
-1.............................................##
+1..............................................2
+1..P...........................................2
+1..............................................2
 ###...........................................##
 #####.......................................####
 #######...................................######
@@ -494,3 +496,6 @@ export const ROOMS = {
 ##############.............................#####
 ################################################` },
 };
+// chapters III-VII (rooms3.js): lymph node -> marrow -> liver -> heart -> brain, entered from the Bronchial Throne's right door
+Object.assign(ROOMS, ROOMS3);
+Object.defineProperty(ROOMS, '__regions', { value: REGIONS, enumerable: false }); // hud regionName() reads this

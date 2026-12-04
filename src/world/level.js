@@ -5,6 +5,8 @@ import { sampleGrid, surfaceNets, gridAt } from './mesher.js';
 import { tissueMaterial, shared } from '../gfx/materials.js';
 import { noise3, noise2, seeded, clamp } from '../core/math.js';
 import { softDot } from '../gfx/textures.js';
+import { THEMES3 } from './biomes.js';
+import { buildDecor } from './decor.js';
 
 export const THEMES = {
   blood: { haze: 0x3a0810, wall: [0.98, 0.5, 0.52], back: [0.5, 0.1, 0.14], top: [1.0, 0.66, 0.66], fog: 0x2a0508, fogD: 0.026, bg: 0x160204, vein: 0xff1a3a, veinGlow: 0.45, sheen: 0xff9090, hemiTop: 0xffc7c0, hemiBot: 0x3a0710, key: 0xfff1e6, rim: 0xff4a5a, mote: 0xffb0b0 },
@@ -18,6 +20,7 @@ export const THEMES = {
   acid: { haze: 0x3a280a, wall: [0.98, 0.62, 0.4], back: [0.46, 0.24, 0.1], top: [1.0, 0.84, 0.56], fog: 0x281806, fogD: 0.028, bg: 0x140a02, vein: 0xd8b030, veinGlow: 0.42, sheen: 0xffe0a0, hemiTop: 0xfff0c8, hemiBot: 0x3a2008, key: 0xfff0d8, rim: 0xe0b040, mote: 0xf0f0a8 },
   nerve: { haze: 0x241a34, wall: [0.8, 0.66, 0.84], back: [0.28, 0.16, 0.34], top: [0.96, 0.88, 0.98], fog: 0x140c1e, fogD: 0.03, bg: 0x0a0610, vein: 0xb8a0ff, veinGlow: 0.45, sheen: 0xf0e0ff, hemiTop: 0xf0e4ff, hemiBot: 0x24102c, key: 0xfff0ff, rim: 0xa890e0, mote: 0xe8e0ff },
   tar: { haze: 0x2a1a14, wall: [0.62, 0.48, 0.46], back: [0.22, 0.14, 0.12], top: [0.8, 0.66, 0.6], fog: 0x1a0e0a, fogD: 0.034, bg: 0x0c0604, vein: 0xff8040, veinGlow: 0.38, sheen: 0xc8a8a0, hemiTop: 0xe8d4c8, hemiBot: 0x2a1410, key: 0xffece0, rim: 0xff9050, mote: 0xc0a898 },
+  ...THEMES3, // chapters III-VII: lymphnode, marrowfoundry, liver, cardiac, brain
 };
 const smax = (a, b, k) => { const h = clamp(0.5 - 0.5 * (b - a) / k); return b * (1 - h) + a * h + k * h * (1 - h); };
 
@@ -94,6 +97,7 @@ export class Room {
     this.buildVilli(g, rnd);
     this.buildMotes(g, rnd);
     this.buildCurrents(g);
+    if (T.decor) buildDecor(this, g, seeded(this.id.length * 131 + this.H)); // biome set dressing (decor.js)
     scene.add(g);
     return g;
   }
