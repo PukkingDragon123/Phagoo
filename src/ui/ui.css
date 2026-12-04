@@ -171,7 +171,7 @@ body:has(.bossbar.on) .radio { bottom: calc(var(--px) * 62); }
 .centercard.chapter.on canvas { animation: plateSlam .45s steps(5); }
 @keyframes plateSlam { 0% { scale: 1.25; opacity: 0; } 60% { scale: 0.97; opacity: 1; } 100% { scale: 1; } }
 /* boss intro: quarantine placard, letters slam on */
-.centercard.boss { background: var(--pt-dither-ink) 0 0 / calc(var(--px) * 2) calc(var(--px) * 2); }
+.centercard.boss { background: rgba(16, 4, 8, .72); }
 .qplate { position: relative; display: flex; flex-direction: column; align-items: center; gap: calc(var(--px) * 4); padding: calc(var(--px) * 14) calc(var(--px) * 22) calc(var(--px) * 15); }
 .qplate .qbg { position: absolute; left: 0; top: 0; z-index: -1; }
 .qplate .bwarn { font: var(--t1) / 1.1 var(--f-ui); letter-spacing: calc(var(--px) * 2); color: var(--haz-t); text-shadow: var(--sh); }
@@ -198,7 +198,7 @@ body:has(.bossbar.on) .radio { bottom: calc(var(--px) * 62); }
 .memory .sheet b { display: block; font: var(--t2) / 1.25 var(--f-ui); font-weight: normal; color: var(--bone-t); margin-bottom: calc(var(--px) * 4); }
 .memory .sheet p { font: var(--t2) / 1.25 var(--f-ui); color: var(--cart-t); }
 /* skill acquired */
-.centercard.skill { background: var(--pt-dither) 0 0 / calc(var(--px) * 2) calc(var(--px) * 2); z-index: 9; }
+.centercard.skill { background: rgba(30, 6, 10, .62); z-index: 9; }
 .skw { display: flex; flex-direction: column; align-items: center; gap: calc(var(--px) * 3); }
 .skart { position: relative; display: grid; place-items: center; }
 .skart .skburst { position: absolute; }
@@ -241,6 +241,9 @@ body:has(.bossbar.on) .radio { bottom: calc(var(--px) * 62); }
 .screen.title.on { opacity: 1; }
 .screen.title.leave { opacity: 0; transition: opacity .5s steps(5); }
 .tcol, .pcol { position: absolute; left: 7vw; top: 0; bottom: 0; display: flex; flex-direction: column; justify-content: center; gap: calc(var(--px) * 8); z-index: 2; }
+.pcol { padding-top: calc(var(--px) * 34); gap: calc(var(--px) * 5); }
+.pause .tmenu { gap: calc(var(--px) * 2); }
+.pause .titem { min-height: calc(var(--px) * 22); }
 .tsign canvas { display: block; }
 /* round 6: depth. The title case hangs in space and turns toward the cursor (--mx/--my from menus.js), the menu tags lift
    and swing out on their hinge when selected, and press back in when fired. Real cast shadows, no glow. */
@@ -273,9 +276,9 @@ body:has(.bossbar.on) .radio { bottom: calc(var(--px) * 62); }
 .screen.title:has(~ .panelwrap) .tcol, .panelwrap.pause:has(~ .panelwrap) .pcol { opacity: 0; pointer-events: none; transition: opacity .15s; }
 
 /* pause: the held game under an arterial wash, the tag stack on the left */
-.panelwrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--pt-dither) 0 0 / calc(var(--px) * 2) calc(var(--px) * 2); opacity: 0; transition: opacity .2s steps(3); z-index: 30; }
+.panelwrap { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(30, 6, 10, .62); opacity: 0; transition: opacity .2s steps(3); z-index: 30; }
 .panelwrap.on { opacity: 1; }
-.panelwrap.pause { background: var(--pt-dither-ink) 0 0 / calc(var(--px) * 2) calc(var(--px) * 2); justify-content: flex-start; }
+.panelwrap.pause { background: rgba(16, 4, 8, .72); justify-content: flex-start; }
 .phead { display: flex; flex-direction: column; gap: calc(var(--px) * 2); margin-bottom: calc(var(--px) * 4); }
 .phead small { font: var(--t1) / 1.1 var(--f-ui); color: var(--haz-t); letter-spacing: calc(var(--px) * 2); text-shadow: var(--ol8); text-transform: uppercase; }
 .phead span { font: var(--t3) / 1.1 var(--f-ui); color: var(--bone-t); letter-spacing: var(--px); text-shadow: var(--ol8), calc(var(--px) * 2) calc(var(--px) * 2) 0 var(--void); text-transform: uppercase; }
@@ -375,7 +378,7 @@ body:has(.bossbar.on) .radio { bottom: calc(var(--px) * 62); }
 .roll .sp { height: calc(var(--px) * 20); }
 
 /* ============================================== MAP ============================================== */
-.mapview { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: var(--pt-dither) 0 0 / calc(var(--px) * 2) calc(var(--px) * 2); opacity: 0; transition: opacity .2s steps(3); z-index: 30; }
+.mapview { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(30, 6, 10, .62); opacity: 0; transition: opacity .2s steps(3); z-index: 30; }
 .mapview.on { opacity: 1; }
 .mhouse { position: relative; display: flex; flex-direction: column; width: min(92vw, calc(var(--px) * 440)); height: min(90vh, calc(var(--px) * 300)); padding: calc(var(--px) * 8) calc(var(--px) * 11) calc(var(--px) * 13); color: var(--bone-t); }
 .mhouse header { display: flex; align-items: baseline; gap: calc(var(--px) * 6); padding: calc(var(--px) * 3) calc(var(--px) * 3) calc(var(--px) * 6); text-shadow: var(--sh); }

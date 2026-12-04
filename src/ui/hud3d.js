@@ -179,7 +179,7 @@ export class Vitals3D {
     const clip = new THREE.Group(), body = new THREE.Mesh(G.clip, M.black); clip.add(body);
     const stripe = new THREE.Mesh(G.stripe, M.hazard); stripe.position.set(0, -3.2, 1.65); clip.add(stripe);
     for (const sx of [-7.5, 7.5]) { const r = new THREE.Mesh(G.rivet, M.brass); r.position.set(sx, 0.6, 1.4); r.scale.set(1, 1, 0.6); clip.add(r); }
-    const cx = L.X0 + k * L.PL_STEP + L.PL_W / 2; pivot.position.set(cx, -(L.PL_Y + L.PL_H - 4), 3); clip.position.set(cx, -(L.POCK_Y + 5.5), 7);
+    const cx = L.X0 + k * L.PL_STEP + L.PL_W / 2; pivot.position.set(cx, -(L.PL_Y + L.PL_H - 4), 3); clip.position.set(cx, -(L.POCK_Y + 5.5), 11);
     this.g.add(pivot, clip); p = this.plates[k] = { pivot, mesh, grow, clip, mat: M.bone[k], cx }; return p;
   }
   burst(k) {

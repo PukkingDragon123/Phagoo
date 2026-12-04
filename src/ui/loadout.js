@@ -18,7 +18,7 @@ import { S, bus, slots, stats, buyNode, equip } from '../game/state.js';
 import { PARTS, MUTATIONS, SKILL_INFO } from '../game/data.js';
 import audio from '../audio/audio.js';
 import { TreeWorld, secName, secRole, findNode, hatchShut, SP, RB } from './tree/world.js';
-import { Deck, measure } from './tree/deck.js';
+import { Deck, measure, l2Gap } from './tree/deck.js';
 import { DemoBay, demoFor } from './genomeDemo.js';
 import './loadout.css';
 
@@ -93,7 +93,10 @@ export class LoadoutScreen {
     };
     ric(step);
   }
-  compile() { if (this.compiled || !this.world?.done) return; this.compiled = true; try { engine.renderer.compileAsync?.(this.world.scene, engine.camera)?.catch?.(() => {}); } catch {} }
+  compile() {
+    if (this.compiled || !this.world?.done) return; this.compiled = true; try { engine.renderer.compileAsync?.(this.world.scene, engine.camera)?.catch?.(() => {}); } catch {}
+    ric(() => { if (this.phase || this.deck) return; try { this.demo ||= new DemoBay(256, 192); this.deck = new Deck(); this.deck.warm([[this.demo.scene, this.demo.cam]]); } catch (e) { console.warn('[genome] deck warm', e); } }); // the deck's GL layer, env and shaders, off screen
+  }
 
   // ---------------------------------------------------------------- open / close
   open(opts = {}) {
@@ -182,8 +185,10 @@ export class LoadoutScreen {
     if (f.level === 1 || !W?.sections.has(f.pk)) { const b = W.bounds(), dist = Math.max(b.h / 2 / (vf * 0.86), b.w / 2 / (vf * asp * 0.97)); return { pos: b.c.clone().add(V3(0, 2, dist)), look: b.c.clone() }; }
     const sec = W.sections.get(f.pk);
     if (f.level === 2) {
-      const w = sec.W + 1.2, h = sec.H + 0.8, dist = Math.max(h / 2 / (vf * 0.82), w / 2 / (vf * asp * (f.pk === 'nucleus' ? 0.62 : 0.9)));
-      const look = sec.center.clone().addScaledVector(sec.up, sec.room ? -0.2 : -0.3); if (f.pk === 'nucleus') look.addScaledVector(sec.right, dist * vf * asp * 0.3);
+      // the room is framed into the screen between the deck's section plate and the rack (or the right edge)
+      const [xL, xR] = l2Gap(f.pk === 'nucleus'), frac = (xR - xL) / innerWidth, cxo = (xL + xR) / innerWidth - 1;
+      const w = sec.W + 1.2, h = sec.H + 0.8, dist = Math.max(h / 2 / (vf * 0.78), w / 2 / (vf * asp * frac * 0.95));
+      const look = sec.center.clone().addScaledVector(sec.up, sec.room ? -0.2 : -0.3).addScaledVector(sec.right, -cxo * dist * vf * asp);
       return { pos: look.clone().addScaledVector(sec.normal, dist).addScaledVector(sec.up, dist * 0.05), look };
     }
     const sl = W.slots.get(f.id); if (!sl) return this.poseFor({ level: 2, pk: f.pk });
@@ -304,7 +309,7 @@ export class LoadoutScreen {
       if (pk === 'nucleus') {
         const ss = slots(), owned = Object.keys(MUTATIONS).filter((m) => (S.mutations?.[m]?.lv || 0) > 0).length;
         rack = { rows: ['active', 'passive'].map((kind) => ({ kind, label: kind.toUpperCase(), socks: [0, 1, 2].map((i) => { const lock = i >= (ss[kind] || 0), id = S.equipped?.[kind]?.[i], d = MUTATIONS[id];
-          return { key: SOCK_KEYS[kind][i], lock, name: d ? d.name : '', sub: d ? `LV ${S.mutations?.[id]?.lv || 1}` : lock ? 'LOCKED' : 'EMPTY', icon: d ? iconCv(d.icon) : null }; }) })),
+          return { key: SOCK_KEYS[kind][i], lock, name: d ? d.name : '', sub: d ? `LV ${S.mutations?.[id]?.lv || 1}` : lock ? 'NEED NODE' : 'CLICK', icon: d ? iconCv(d.icon) : null }; }) })),
         note: owned ? 'Click a socket to cycle your mutations. Right click ejects.' : 'No mutations carried yet. Digest germs to catch some.' };
       }
     }
@@ -355,11 +360,11 @@ export class LoadoutScreen {
     }
     if (this.linesEl) this.linesEl.style.display = show1 ? '' : 'none';
     const show2 = this.level === 2 && (!this.fly || this.fly.t > this.fly.T * 0.6);
-    if (show2) { // names wrap to one socket pitch on screen (two lines at most), so neighbours never overlap however far the room sits
+    if (show2) { // names wrap to one socket pitch on screen (three lines at most), so neighbours never overlap however far the room sits
       const s = W.sections.get(this.pk), a = s && proj(s.frame.localToWorld(_w.set(0, 0, s.mz))), b = s && proj(s.frame.localToWorld(_w.set(SP, 0, s.mz)));
       if (a && b) { const lw = Math.max(48, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.24) * 4); /* 4px steps: no relayout churn from parallax */ if (lw + this.pk !== this.lw) {
-        // label type follows the room: the biggest Alagard multiple (<= text tier) at which every name fits a pitch in two lines and its longest word in one
-        const { mw, ww } = this.nameW(this.pk), pad = 12 * u; let k = 1; while (k < tier() && ww * (k + 1) + pad <= lw && mw * (k + 1) + 2 * pad <= 2 * lw) k++;
+        // label type follows the room: the biggest Alagard multiple (<= text tier) at which every name fits a pitch in three lines and its longest word in one
+        const { mw, ww } = this.nameW(this.pk), pad = 12 * u; let k = 1; while (k < tier() && ww * (k + 1) + pad <= lw && mw * (k + 1) + 3 * pad <= 3 * lw) k++;
         this.lw = lw + this.pk; this.dom.style.setProperty('--lw', lw + 'px'); this.dom.style.setProperty('--f-lab', 16 * k + 'px'); this.dom.style.setProperty('--lab-ol', k > 1 ? 'var(--ol2)' : 'var(--ol)'); this.pinGen = (this.pinGen || 0) + 1;
       } }
     }

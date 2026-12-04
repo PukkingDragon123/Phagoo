@@ -476,9 +476,9 @@ function deathTag() {
   const m = R.rect(10, 9, W - 22, H - 13, { r: 8 }); R.solid(m, { z: 1, h: 2.6, bevel: 3, mat: 'steel', profile: 'round' }); R.scratches(m, 10, { seed: 2, col: '#e6e4de' }); R.chips(m, { seed: 3, amt: 0.4, primer: '#4e1e16', metal: '#e6e4de' }); R.grime(m, { k: 0.3, bottom: true, y0: 30, span: 25, seed: 4 });
   const rim = R.sub(m, R.grow(R.rect(14, 13, W - 30, H - 21, { r: 6 }), 0)); R.emboss(rim, 0.6, { bevel: 1 });
   const hole = R.ellipse(20, 30, 3.2); R.solid(R.sub(R.ellipse(20, 30, 4.6), hole), { z: 3, h: 1, profile: 'dome', mat: 'steel' }); for (let i = 0; i < hole.length; i++) if (hole[i]) R.C[i] = 0;
-  stamp(R, 'PHAGOO  WBC-01', 32, 16, { font: 'RuneMono', size: 12, ls: 1, depth: 1, col: '#1a1410', a: 0.75 });
-  stamp(R, 'MEMBRANE', 32, 27, { font: 'Superwide', size: 10, ls: 1, depth: 1.2, col: '#7a1018', a: 0.85 });
-  stamp(R, 'RUPTURED', 32, 38, { font: 'Superwide', size: 10, ls: 1, depth: 1.2, col: '#7a1018', a: 0.85 });
+  stamp(R, 'PHAGOO  WBC-01', 32, 15, { font: 'Alagard', size: 5.4, ls: 1, col: '#1a1410', a: 0.75 });
+  stamp(R, 'MEMBRANE', 32, 25, { font: 'Alagard', size: 8, ls: 1, col: '#7a1018', a: 0.9 });
+  stamp(R, 'RUPTURED', 32, 36, { font: 'Alagard', size: 8, ls: 1, col: '#7a1018', a: 0.9 });
   R.paint(R.and(m, R.ellipse(W - 34, 40, 9, 5)), '#5a0a14', { a: 0.55, speck: 0.4 }); // a smear of blood
   return (_tag = R.render({ rim: INK, rimA: 0.95, drop: [2, 2], dropA: 0.5 }));
 }

@@ -152,7 +152,9 @@ class Panel {
     if (this.dirty) this.redraw();
     const e = this.to ? backOut(this.k) : smooth(this.k), a = (1 - e) * 1.5, W = innerWidth, H = innerHeight, { x, y, w, h } = this, hg = this.o.hinge || 'left';
     const hx = hg === 'left' ? x : hg === 'right' ? x + w : x + w / 2, hy = hg === 'top' ? y : hg === 'bottom' ? y + h : y + h / 2;
-    this.pivot.position.set(hx - W / 2, H / 2 - hy, 0);
+    // a panel can sit deeper (o.z < 0) and still print texel for pixel: scaled up about the eye by exactly what perspective takes off
+    const zb = this.o.z || 0, D = this.deck.cam.position.z, f = (D - zb) / D; this.pivot.scale.setScalar(f);
+    this.pivot.position.set((hx - W / 2) * f, (H / 2 - hy) * f, zb);
     this.pivot.rotation.set(hg === 'top' ? a : hg === 'bottom' ? -a : 0, hg === 'left' ? a : hg === 'right' ? -a : 0, 0);
     this.pressT = Math.max(0, this.pressT - dt); this.press += ((this.pressT > 0 || this.held ? 1 : 0) - this.press) * Math.min(1, dt * 30);
     let fa = 0; if (this.flip >= 0) { this.flip += dt / 0.34; if (this.flip >= 0.5 && this.flipPending) { this.flipPending = false; this.redraw(); } if (this.flip >= 1) this.flip = -1; else fa = this.flip < 0.5 ? this.flip * Math.PI : (this.flip - 1) * Math.PI; }
@@ -162,6 +164,10 @@ class Panel {
   }
   hitRegion(uv) { const px = uv.x * this.fw, py = (1 - uv.y) * this.fh; return this.regions.find((r) => px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h) || null; }
 }
+
+// plate widths, and the stretch of screen an L2 room is framed into (between the section plate and the rack / the edge)
+const PW = { sec: (u) => (u > 1 ? 225 : 262) * u, rack: (u) => (u > 1 ? 240 : 280) * u };
+export function l2Gap(nucleus) { const u = tier(), m = 16 * u; return [m + PW.sec(u) + 10 * u, innerWidth - m - (nucleus ? PW.rack(u) + 10 * u : 0)]; }
 
 // ---------------------------------------------------------------- the deck
 export class Deck {
@@ -178,6 +184,11 @@ export class Deck {
     this.ray = new THREE.Raycaster(); this.ndc = new THREE.Vector2();
     this.build(); this.resize();
     try { document.fonts?.load?.(`16px ${FONT}`).then(() => this.redrawAll()).catch(() => {}); } catch {}
+  }
+  warm(extra = []) {
+    try { this.set({ level: 3, head: { crumbs: [{ t: 'PHAGOO' }] }, res: [], insp: { cap: 'LIVE', plate: { kick: '', title: '', st: 'ready', word: '', desc: '', fx: { label: '', a: '', b: '' }, reqs: [], cost: [] }, btn: { mode: 'go', label: '' } }, keys: [{ cap: 'A', act: '' }] });
+      this.open = true; this.layout(); for (const p of this.all()) { p.k = 1; p.to = 1; p.update(0); } for (const [sc, cam] of extra) this.renderer.compile(sc, cam); this.render();
+      for (const p of this.all()) { p.k = 0; p.to = 0; p.update(0); } this.open = false; this.data = {}; for (const p of this.all()) p.key = ''; } catch (e) { console.warn('[deck] warm', e); }
   }
   redrawAll() { for (const p of this.all()) p.dirty = true; this.dirtyLayout = true; }
   all() { return [...Object.values(this.P), ...this.caps]; }
@@ -204,11 +215,11 @@ export class Deck {
     mk('port', { hinge: 'right', draw: drawPort, hole: (p) => p.win && { x: p.win.x + p.win.w / 2 - p.fw / 2, y: p.fh / 2 - (p.win.y + p.win.h / 2), w: p.win.w, h: p.win.h } });
     mk('insp', { hinge: 'right', draw: drawInsp, tick: tickInsp });
     mk('plunger', { hinge: 'bottom', draw: drawPlunger, tick: tickPlunger, act: 'install', depth: 40 * tier(), mat: M().dark });
-    mk('rail', { hinge: 'bottom', rivets: true, draw: drawRail, depth: 8 * tier() });
+    mk('rail', { hinge: 'bottom', rivets: true, draw: drawRail, depth: 8 * tier(), z: -10 * tier() }); // the keycaps stand 10u proud of it
   }
   setKeys(list) {
     while (this.caps.length < list.length) this.caps.push(new Panel(this, 'cap' + this.caps.length, { hinge: 'bottom', mat: M().dark, rivets: false, depth: 12 * tier(), draw: drawCap, tin: 0.36 }));
-    this.caps.forEach((c, i) => { const it = list[i]; c.item = it || null; if (it) { c.set({ cap: it.cap, hot: it.hot }); c.o.act = 'key'; c.arg = it; } });
+    this.caps.forEach((c, i) => { const it = list[i]; c.item = it || null; if (it) { c.set({ cap: it.cap, hot: it.hot }, { flip: true }); c.o.act = 'key'; c.arg = it; } });
   }
   // ---------------- layout (CSS px, top-left origin), per level
   layout() {
@@ -217,8 +228,8 @@ export class Deck {
     const topH = h + 20 * u; P.back.layout(m, 12 * u, measure('BACK', b) + 46 * u, topH);
     const crumbs = d.head?.crumbs || [], cw = crumbs.reduce((a, c, i) => a + measure(c.t, b) + (i ? measure(' / ', b) : 0), 0);
     P.head.layout(P.back.x + P.back.w + 10 * u, 12 * u, measure('GENOME', h) + cw + 52 * u, topH);
-    const rw = 4 * Math.max(62 * u, measure('9999', b) + b + 22 * u) + 20 * u; P.res.layout(W - m - rw, 12 * u, rw, topH + 34 * u);
-    const top = 12 * u + topH + 12 * u;
+    const rw = 4 * (measure('9999', b) + 30 * u) + 20 * u; P.res.layout(W - m - rw, 12 * u, rw, topH);
+    const top = 12 * u + topH + 12 * u, topR = P.res.y + P.res.h + 10 * u; // left / right column tops
     // bottom: the key rail
     const caps = this.caps.filter((c) => c.item), capH = b + 14 * u; let rx = 0; const gap = 14 * u, lab = [];
     for (const c of caps) { const cw = measure(c.item.cap, b) + 18 * u, lw = measure(c.item.act, b); lab.push([c, cw, lw]); rx += cw + 8 * u + lw + gap; }
@@ -227,14 +238,14 @@ export class Deck {
     let cx = railX + 14 * u; for (const [c, cw, lw] of lab) { c.layout(cx, railY + 7 * u, cw, capH); P.rail.labs.push([cx + cw + 8 * u - railX - P.rail.b, c.item.act]); cx += cw + 8 * u + lw + gap; }
     P.rail.dirty = true; const bot = railY - 12 * u;
     // L2: the section plate (left), the splice rack (right, nucleus)
-    if (d.sec) { const w = 270 * u, hh = secHeight(d.sec, w, P.sec); P.sec.layout(m, Math.max(top, bot - hh), w, hh); }
-    if (d.rack) { const w = 300 * u; P.rack.layout(W - m - w, top, w, rackHeight(d.rack, w)); }
+    if (d.sec) { const w = PW.sec(u), hh = secHeight(d.sec, w, P.sec); P.sec.layout(m, Math.max(top, bot - hh), w, hh); }
+    if (d.rack) { const w = PW.rack(u); P.rack.layout(W - m - w, topR, w, rackHeight(d.rack, w)); }
     // L3: the inspector column (porthole + data plate) and the plunger beside it
     if (d.insp) {
-      const w = (u > 1 ? 300 : 330) * u, x = W - m - w, ph = inspHeight(d.insp.plate, w), avail = bot - top - 10 * u;
-      const portH = Math.max(0, Math.min(200 * u, avail - ph)); P.port.layout(x, top, w, portH); P.port.visibleOk = portH >= 90 * u;
-      P.insp.layout(x, P.port.visibleOk ? top + portH + 10 * u : top, w, ph);
-      const pw = 112 * u, phh = 60 * u; P.plunger.layout(x - 16 * u - pw, Math.min(bot, P.insp.y + P.insp.h) - phh, pw, phh);
+      const w = (u > 1 ? 300 : 330) * u, x = W - m - w, ph = inspHeight(d.insp.plate, w), avail = bot - topR - 10 * u;
+      const portH = Math.max(0, Math.min(200 * u, avail - ph)); P.port.layout(x, topR, w, portH); P.port.visibleOk = portH >= 90 * u;
+      P.insp.layout(x, P.port.visibleOk ? topR + portH + 10 * u : topR, w, ph);
+      const pw = 124 * u, phh = 58 * u; P.plunger.layout(x - 16 * u - pw, Math.min(bot, P.insp.y + P.insp.h) - phh, pw, phh);
     }
     const on = (p, v, dl = 0) => p.show(v && this.open, dl);
     on(P.back, true, 0); on(P.head, true, 0.05); on(P.res, true, 0.1); on(P.rail, true, 0.08);
@@ -293,15 +304,15 @@ function drawHead(g, w, h, p, d) {
 }
 const MAT_COL = { glucose: '#efe4c4', protein: '#ff6f8e', lipid: '#ffae2e', enzyme: '#9ee048' };
 function drawRes(g, w, h, p, d) {
-  const { u, b } = sizes(), L = d || [], cw = (w - 20 * u) / 4; steel(g, w, h);
+  const { u, s, b } = sizes(), L = d || [], cw = (w - 20 * u) / 4; steel(g, w, h);
   L.forEach((r, i) => {
-    const x0 = Math.round(10 * u + i * cw), cx = Math.round(x0 + cw / 2), canH = h - b - 30 * u;
-    well(g, x0 + 4 * u, 6 * u, cw - 8 * u, canH + 4 * u, u, 'rgba(8,4,5,0.6)');
-    const can = p.part(`can:${r.k}:${canH}`, () => canister(9 * u, canH - 2 * u, MAT_COL[r.k] || '#ccc')); p.at(can, cx, 8 * u + canH / 2, 13 * tier());
+    const x0 = Math.round(10 * u + i * cw), canH = h - 10 * u, cr = 6 * u;
+    well(g, x0 + 2 * u, 4 * u, 2 * cr + 8 * u, h - 8 * u, u, 'rgba(8,4,5,0.6)');
+    const can = p.part(`can:${r.k}:${canH}`, () => canister(cr, canH - 2 * u, MAT_COL[r.k] || '#ccc')); p.at(can, x0 + 6 * u + cr, h / 2, cr + 2 * u);
     const U = can.userData; U.to = Math.min(1, Math.log10(1 + r.v) / (r.k === 'glucose' ? 3.6 : 2.2)); if (U.lv < 0) U.lv = U.to;
-    const nw = measure(r.label, b), iw = r.icon ? b : 0, tx = Math.round(cx - (iw + 4 * u + nw) / 2), ty = h - b - 10 * u;
-    if (r.icon) { g.imageSmoothingEnabled = false; g.drawImage(r.icon, tx, ty, b, b); }
-    text(g, r.label, tx + iw + 4 * u, ty, b, C.bone);
+    const tx = x0 + 2 * cr + 14 * u, ty = Math.round((h - s - b - 2 * u) / 2);
+    if (r.icon) { g.imageSmoothingEnabled = false; g.drawImage(r.icon, tx, ty, s, s); }
+    text(g, r.label, tx, ty + s + 2 * u, b, C.bone);
   });
 }
 function tickRes(p, dt) {
@@ -364,9 +375,9 @@ function drawPort(g, w, h, p, d) {
 // L3 data plate
 function inspRows(d, w) {
   const { u, s, b, h } = sizes(), iw = w - 28 * u - 6 * tier(), desc = wrap(d.desc, iw, b), warn = d.warn ? wrap(d.warn, iw, b) : [], title = wrap(d.title, iw, h);
-  let y = 12 * u + s + 8 * u + title.length * (h + 4 * u) + 6 * u + (b + 12 * u) + 8 * u + desc.length * (b + 4 * u) + warn.length * (b + 4 * u);
-  if (d.fx) y += 10 * u + 56 * u; if (d.reqs.length) y += 12 * u + s + 6 * u + d.reqs.length * (b + 6 * u); if (d.cost.length) y += 12 * u + b + 10 * u;
-  return { desc, warn, title, h: y + 16 * u };
+  let y = 12 * u + s + 8 * u + title.length * (h + 4 * u) + 6 * u + (b + 12 * u) + 10 * u + desc.length * (b + 4 * u) + warn.length * (b + 4 * u);
+  if (d.fx) y += 10 * u + 48 * u; if (d.reqs.length) y += 12 * u + s + 6 * u + d.reqs.length * (b + 6 * u);
+  return { desc, warn, title, h: y + 14 * u };
 }
 function inspHeight(d, w) { return inspRows(d, w).h + 6 * tier(); }
 function drawInsp(g, w, h, p, d) {
@@ -376,24 +387,25 @@ function drawInsp(g, w, h, p, d) {
   // state: a real lamp + the word, on a coloured strip
   const col = C[d.st] || C.lock, sw = measure(d.word, b) + 44 * u; well(g, 10 * u, y, sw, b + 12 * u, u); g.fillStyle = col; g.fillRect(10 * u, y, 3 * u, b + 12 * u);
   const L = p.part('lamp', () => lamp(7 * u, col)); L.userData.dome.material = lampMat(col); p.at(L, 26 * u, y + (b + 12 * u) / 2, 2 * u);
-  text(g, d.word, 40 * u, y + 6 * u, b, col); y += b + 12 * u + 8 * u;
+  text(g, d.word, 40 * u, y + 6 * u, b, col);
+  if (d.cost.length) { let x = 10 * u + sw + 16 * u; for (const c of d.cost) { if (c.icon) { g.imageSmoothingEnabled = false; g.drawImage(c.icon, x, y + 6 * u, b, b); } x += b + 4 * u; x += text(g, c.n, x, y + 6 * u, b, c.short ? C.poor : C.bone) + 14 * u; } }
+  y += b + 12 * u + 10 * u;
   for (const l of R.desc) { text(g, l, 14 * u, y, b, C.bone); y += b + 4 * u; }
   for (const l of R.warn) { text(g, l, 14 * u, y, b, C.crim); y += b + 4 * u; }
   if (d.fx) { // brass gauge: the ghost needle rests on now, the live one sweeps to installed
-    y += 10 * u; const r = 24 * u, cx = 14 * u + r + 4 * u, cy = y + 28 * u; well(g, 10 * u, y, w - 20 * u, 56 * u, u);
+    y += 10 * u; const r = 20 * u, cx = 14 * u + r + 4 * u, cy = y + 24 * u; well(g, 10 * u, y, w - 20 * u, 48 * u, u);
     g.fillStyle = '#e9dcbf'; g.beginPath(); g.arc(cx, cy, r - 2 * u, 0, Math.PI * 2); g.fill(); g.strokeStyle = '#3a2a1a'; g.lineWidth = u;
     for (let i = 0; i <= 10; i++) { const a = -Math.PI * 0.75 + (i / 10) * Math.PI * 1.5 - Math.PI / 2, r0 = r - (i % 5 ? 7 : 11) * u; g.beginPath(); g.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0); g.lineTo(cx + Math.cos(a) * (r - 4 * u), cy + Math.sin(a) * (r - 4 * u)); g.stroke(); }
     g.strokeStyle = '#5f9a2a'; g.lineWidth = 3 * u; g.beginPath(); g.arc(cx, cy, r - 6 * u, -Math.PI / 2 - SW, -Math.PI / 2 + SW); g.stroke();
-    const G = p.part('gauge', () => gauge(r)); p.at(G, cx, cy, 2 * u);
-    const tx = cx + r + 14 * u; text(g, d.fx.label, tx, y + 8 * u, s, C.boneD);
-    let x = tx; x += text(g, d.fx.a, x, y + 8 * u + s + 4 * u, b, C.boneD); x += text(g, '  >  ', x, y + 8 * u + s + 4 * u, b, C.haz); text(g, d.fx.b, x, y + 8 * u + s + 4 * u, b, C.own);
-    y += 56 * u;
+    const G = p.part('gauge:' + r, () => gauge(r)); p.at(G, cx, cy, 2 * u); const tx = cx + r + 14 * u;
+    const ty = Math.round(y + (48 * u - s - b - 4 * u) / 2); text(g, d.fx.label, tx, ty, s, C.boneD);
+    let x = tx; x += text(g, d.fx.a, x, ty + s + 4 * u, b, C.boneD); x += text(g, '  >  ', x, ty + s + 4 * u, b, C.haz); text(g, d.fx.b, x, ty + s + 4 * u, b, C.own);
+    y += 48 * u;
   }
   if (d.reqs.length) { y += 12 * u; text(g, 'REQUIRES', 14 * u, y, s, C.haz); y += s + 6 * u; for (const q of d.reqs) { const c = q.ok ? C.own : C.crim; g.fillStyle = C.ink; g.fillRect(14 * u - u, y + 2 * u, 10 * u, 10 * u); g.fillStyle = c; g.fillRect(14 * u, y + 3 * u, 8 * u, 8 * u); text(g, q.t, 30 * u, y, b, q.ok ? C.bone : C.poor); y += b + 6 * u; } }
-  if (d.cost.length) { y += 12 * u; let x = 14 * u; for (const c of d.cost) { if (c.icon) { g.imageSmoothingEnabled = false; g.drawImage(c.icon, x, y, b, b); } x += b + 4 * u; x += text(g, c.n, x, y, b, c.short ? C.poor : C.bone) + 16 * u; } }
 }
 function tickInsp(p) {
-  const G = p.parts.get('gauge')?.obj; if (!G) return; const t = p.deck.t % 3, A = -SW, B = SW;
+  const G = [...p.parts].find(([k]) => k.startsWith('gauge'))?.[1].obj; if (!G) return; const t = p.deck.t % 3, A = -SW, B = SW;
   const k = t < 0.7 ? 0 : t < 1.5 ? backOut((t - 0.7) / 0.8) : t < 2.6 ? 1 : 1 - smooth((t - 2.6) / 0.4);
   G.userData.pg.rotation.z = -A; G.userData.pn.rotation.z = -(A + (B - A) * k);
 }
@@ -401,10 +413,10 @@ function tickInsp(p) {
 function drawPlunger(g, w, h, p, d) {
   if (!d) return; const { u, s, b } = sizes(), go = d.mode === 'go', hot = go && !!p.hot;
   steel(g, w, h, '#2a2e33', '#121417'); hazard(g, 0, h - 8 * u, w, 8 * u, 6 * u);
-  const col = go ? C.own : d.mode === 'own' ? C.own : d.mode === 'poor' ? C.poor : C.lock;
-  text(g, d.label, w / 2, 9 * u, d.label.length > 10 ? s : b, hot ? C.haz : col, { align: 'center' });
-  if (d.key) text(g, d.key, w / 2, 9 * u + b + 6 * u, s, C.boneD, { align: 'center' });
-  const L = p.part('lamp', () => lamp(6 * u, col)); L.userData.dome.material = lampMat(go ? C.ready : col); p.at(L, w - 12 * u, 12 * u, 2 * u);
+  const col = go ? C.own : d.mode === 'own' ? C.own : d.mode === 'poor' ? C.poor : C.lock, cx = Math.round(w / 2 + 9 * u);
+  well(g, 6 * u, 6 * u, w - 12 * u, b + 10 * u, u); text(g, d.label, cx, 11 * u, b, hot ? C.haz : col, { align: 'center' });
+  if (d.key) text(g, d.key, cx, 11 * u + b + 10 * u, s, C.boneD, { align: 'center' });
+  const L = p.part('lamp', () => lamp(6 * u, col)); L.userData.dome.material = lampMat(go ? C.ready : col); p.at(L, 16 * u, 11 * u + b / 2, 2 * u);
   const hd = p.part('handle', () => plungerHandle(tier())); p.handle = hd; hd.userData.up = go;
   for (const gp of hd.userData.grips) gp.material = go ? (hot ? lampMat(C.haz) : M().grip) : M().dark;
 }

@@ -102,7 +102,7 @@ const TXT = new Map(); let FONTS_OK = false;
 fontsReady.then(() => { FONTS_OK = true; TXT.clear(); }); // anything rasterised with a fallback face is re-rendered
 /** crisp pixel text: rendered at the font's native size (or a whole multiple), alpha thresholded. o.outline: colour → 1px outline */
 export function pxText(text, col, font = 'Superwide', size = 10, o = {}) {
-  size = Math.max(16, Math.round((size * ({ Superwide: 1.6, RuneMono: 0.75, PixelSans: 1.45 }[font] ?? 1)) / 16) * 16); font = 'Alagard'; // the one UI face, on its 16 px grid
+  size = Math.max(16, Math.round((size * ({ Superwide: 1.2, RuneMono: 0.75, PixelSans: 1.0 }[font] ?? 1)) / 16) * 16); font = 'Alagard'; // the one UI face, on its 16 px grid
   const key = `${text}|${col}|${font}|${size}|${o.outline || ''}|${o.ls || 0}`; let c = TXT.get(key); if (c) return c;
   const m = cv(1, 1).getContext('2d'); m.font = `${size}px "${font}"`; if (o.ls) m.letterSpacing = o.ls + 'px';
   const w = Math.max(1, Math.ceil(m.measureText(text).width) + 2), hgt = Math.ceil(size * 1.25) + 2;

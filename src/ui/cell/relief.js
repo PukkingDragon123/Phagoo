@@ -23,7 +23,7 @@ export function renderScale() { if (!_ss) { const px = parseFloat(getComputedSty
 addEventListener('resize', () => { _ss = 0; });
 // the ONE UI face is Alagard (16px pixel grid): legacy face names map to an Alagard size that snaps to 16 / 32 / 48 device px
 export const UI_FONT = 'Alagard';
-const FONT_K = { Superwide: 1.6, RuneMono: 0.75, PixelSans: 1.45, NarrowPixel: 1.05, QuestSquare: 1.05, Alagard: 1 };
+const FONT_K = { Superwide: 1.2, RuneMono: 0.75, PixelSans: 1.0, NarrowPixel: 1.0, QuestSquare: 1.0, Alagard: 1 };
 export function devSize(size = 12, font = 'RuneMono', s = renderScale()) { return Math.max(16, Math.round((size * (FONT_K[font] ?? 1) * s) / 16) * 16); }
 const INKC = '#140a0a';
 function drawLabel(g, t, s) {
@@ -274,7 +274,7 @@ export class Relief {
     const B = new Float32Array(N), T = new Float32Array(N), r = 2 * hs;
     for (let y = 0; y < h; y++) { let s = 0; for (let x = -r; x <= r; x++) s += H[y * w + Math.min(w - 1, Math.max(0, x))]; for (let x = 0; x < w; x++) { T[y * w + x] = s / (2 * r + 1); s += H[y * w + Math.min(w - 1, x + r + 1)] - H[y * w + Math.max(0, x - r)]; } }
     for (let x = 0; x < w; x++) { let s = 0; for (let y = -r; y <= r; y++) s += T[Math.min(h - 1, Math.max(0, y)) * w + x]; for (let y = 0; y < h; y++) { B[y * w + x] = s / (2 * r + 1); s += T[Math.min(h - 1, y + r + 1) * w + x] - T[Math.max(0, y - r) * w + x]; } }
-    const lxy = Math.hypot(lx, ly), sx = lx / lxy, sy = ly / lxy, rise = lz / lxy, SL = (o.shadowLen ?? 14) * hs, aoK = (o.ao ?? 0.22) / hs, q = hs > 1 ? 255 : o.quant ?? 40, dith = hs > 1 ? 0 : o.dither ?? 0.5, ED = 1.2 * hs, TS = Math.max(1, hs >> 1);
+    const lxy = Math.hypot(lx, ly), sx = lx / lxy, sy = ly / lxy, rise = lz / lxy, SL = (o.shadowLen ?? 14) * hs, aoK = (o.ao ?? 0.22) / hs, q = hs > 1 ? 255 : o.quant ?? 40, dith = hs > 1 ? 0 : o.dither ?? 0.5, ED = 1.2 * hs, TS = hs;
     const c = o.into || document.createElement('canvas'); if (c.width !== w || c.height !== h) { c.width = w; c.height = h; }
     const g = c.getContext('2d'), id = g.createImageData(w, h), d = id.data;
     for (let i = 0; i < N; i++) {
