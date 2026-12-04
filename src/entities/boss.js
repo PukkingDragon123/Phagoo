@@ -111,11 +111,11 @@ export class Boss extends Entity {
     if (plate) {
       plate.hp -= dmg * (h.heavy ? 1.4 : 1) * (h.type === 'iron' ? 2 : 1); plate.shake = 0.3;
       plate.m.traverse((c) => c.material?.userData?.u && (c.material.userData.u.uFlash.value = 1));
-      this.game.sfx('shield_block', { pitch: rand(0.55, 0.7), vol: 0.7 }); particles.burst('shard', fx + (this.x - fx) * 0.35, fy + (this.y - fy) * 0.35, 5, { speed: [3, 7], life: 0.5, size: 0.3, color: 0xf0e4c0, spin: true });
+      const now = engine.time, quiet = h.type === 'bullet' && now - (this._clankT || -9) < 0.12; if (!quiet) { this._clankT = now; this.game.sfx('shield_block', { pitch: rand(0.55, 0.7), vol: 0.7 }); } particles.burst('shard', fx + (this.x - fx) * 0.35, fy + (this.y - fy) * 0.35, 5, { speed: [3, 7], life: 0.5, size: 0.3, color: 0xf0e4c0, spin: true });
       dmg *= 0.15; this.game.damageNumber(this.x + Math.cos(a) * this.r, this.y + Math.sin(a) * this.r, Math.max(1, dmg));
       if (plate.hp <= 0) this.breakPlate(plate, a);
     } else {
-      const crit = this.coreT > 0; if (crit) { dmg *= 1.8; this.game.floatText(this.x - this.r * 0.4, this.y + 1, 'CORE HIT!', '#ffb050', { big: true }); }
+      const crit = this.coreT > 0; if (crit) { dmg *= 1.8; if (engine.time - (this._coreTxtT || -9) > 0.6) { this._coreTxtT = engine.time; this.game.floatText(this.x - this.r * 0.4, this.y + 1, 'CORE HIT!', '#ffb050', { big: true }); } }
       this.flash(); this.game.damageNumber(this.x + Math.cos(a) * this.r, this.y + Math.sin(a) * this.r, dmg, h.heavy || crit);
       if (Math.random() < 0.5) particles.burst('splat', this.x + Math.cos(a) * this.r, this.y + Math.sin(a) * this.r, 5, { speed: [2, 6], life: 0.5, size: 0.45, color: this.cfg.spit ?? 0xd8e070 });
     }
