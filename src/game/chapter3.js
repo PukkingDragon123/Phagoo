@@ -216,7 +216,7 @@ async function bossRoom(g, first) {
   const B = (g.boss = spawnBoss3(g, id, sp.x + (id === 'boss_malignus' ? 6 : 4), sp.y)); B.active = false; B.home = [B.x, B.y];
   let cage = null; if (id === 'boss_malignus') cage = captives(g, room);
   g.onBossDefeated = (b) => bossDefeated(g, room, b, cage);
-  g.onBossPhase = (b, n) => { if (g.room !== room) return; g.music('boss2'); g.hud?.cutIn(n === 2 ? 'PHASE II' : 'FINAL PHASE', 'boss_' + id.slice(5), cfg.name); };
+  g.onBossPhase = (b, n) => { if (g.room !== room) return; g.music('boss2'); g.hud?.cutIn(n === 2 ? 'SECOND PHASE' : 'FINAL PHASE', 'boss_' + id.slice(5), cfg.name); };
   const t0 = engine.time; // let the area-title card finish before the intro dialogue starts
   await g.waitUntil(() => g.room !== room || (g.player && g.player.x > 7.5 && !g.cutscene && engine.time - t0 > 3.4)); if (g.room !== room) return;
   const P = g.player, I = INTRO[id], spk = (k) => (k === 'B' ? B : phagoo());
