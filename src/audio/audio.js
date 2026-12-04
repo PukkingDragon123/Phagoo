@@ -1028,6 +1028,160 @@ def('wall_bonk', { wet: 0.2 }, (o, t, p) => {
   return 0.35;
 });
 
+/* ---------- guns (bio-ops arsenal) ---------- */
+// shared: a short bright transient + band-limited noise "crack" + a pitched body thump + a filtered room tail
+def('gun_rifle', { wet: 0.22 }, (o, t, p) => {         // AB-47: tight crack with a chesty punch
+  click(o, t, 0.5, 2600, 0.008);
+  noise(o, t, { ft: 'bandpass', f: 2400 * p, f2: 700 * p, q: 1.1, dur: 0.075, a: 0.0008, vol: 0.62 });
+  thud(o, t, 190 * p, 62, 0.11, 0.62);
+  tone(o, t, { type: 'square', f: 820 * p, f2: 190 * p, dur: 0.035, vol: 0.07, lp: 3200 });
+  noise(o, t + 0.012, { kind: 'pink', ft: 'lowpass', f: 1500, f2: 260, dur: 0.22, vol: 0.18 });
+  return 0.3;
+});
+def('gun_pistol', { wet: 0.18 }, (o, t, p) => {        // P9: snappy pop
+  click(o, t, 0.4, 3400, 0.006);
+  thud(o, t, 280 * p, 95, 0.08, 0.5);
+  noise(o, t, { ft: 'bandpass', f: 2800 * p, f2: 1200 * p, q: 1.6, dur: 0.055, a: 0.0008, vol: 0.45 });
+  tone(o, t, { type: 'triangle', f: 1500 * p, f2: 520 * p, dur: 0.04, vol: 0.11 });
+  noise(o, t + 0.01, { kind: 'pink', ft: 'lowpass', f: 1800, f2: 400, dur: 0.14, vol: 0.1 });
+  return 0.22;
+});
+def('gun_smg', { wet: 0.14 }, (o, t, p) => {           // CYTO-9: buzzy little brrt
+  click(o, t, 0.35, 4200, 0.005);
+  noise(o, t, { ft: 'bandpass', f: 3300 * p, f2: 1400 * p, q: 1.8, dur: 0.042, a: 0.0006, vol: 0.46 });
+  thud(o, t, 240 * p, 110, 0.05, 0.36);
+  tone(o, t, { type: 'sawtooth', f: 640 * p, f2: 300 * p, dur: 0.03, vol: 0.05, lp: 2600 });
+  return 0.12;
+});
+def('gun_shotgun', { wet: 0.35, duck: 0.15 }, (o, t, p) => { // LYS-12: wide chesty boom
+  click(o, t, 0.6, 1800, 0.012);
+  thud(o, t, 120 * p, 34, 0.34, 0.95);
+  noise(o, t, { kind: 'brown', ft: 'lowpass', f: 2600, f2: 180, dur: 0.42, vol: 0.75 });
+  noise(o, t, { ft: 'bandpass', f: 1500 * p, f2: 320 * p, q: 0.8, dur: 0.16, a: 0.001, vol: 0.55 });
+  tone(o, t, { type: 'square', f: 300 * p, f2: 70 * p, dur: 0.09, vol: 0.06, lp: 1400 });
+  noise(o, t + 0.03, { kind: 'pink', ft: 'lowpass', f: 900, f2: 140, dur: 0.5, vol: 0.2 });
+  return 0.6;
+});
+def('gun_pump', { wet: 0.12 }, (o, t, p) => {          // shotgun rack: "chk-CHAK"
+  noise(o, t, { ft: 'bandpass', f: 1900 * p, q: 4, dur: 0.035, a: 0.001, vol: 0.45 });
+  tone(o, t, { type: 'square', f: 320 * p, f2: 240 * p, dur: 0.025, vol: 0.05, lp: 2000 });
+  noise(o, t + 0.015, { ft: 'bandpass', f: 1200 * p, f2: 2200 * p, q: 2, dur: 0.08, vol: 0.14 });
+  click(o, t + 0.12, 0.5, 2200, 0.01);
+  noise(o, t + 0.12, { ft: 'bandpass', f: 1300 * p, q: 5, dur: 0.045, a: 0.001, vol: 0.55 });
+  thud(o, t + 0.12, 320 * p, 200, 0.05, 0.3);
+  fm(o, t + 0.125, { f: 900 * p, ratio: 3.5, index: 1.2, dur: 0.1, vol: 0.05 });
+  return 0.3;
+});
+def('gun_marksman', { wet: 0.5, duck: 0.2 }, (o, t, p) => { // MAC-50: whip-crack THWACK + long valley tail
+  click(o, t, 0.75, 4200, 0.006);
+  noise(o, t, { ft: 'bandpass', f: 4200 * p, f2: 800 * p, q: 1.2, dur: 0.07, a: 0.0006, vol: 0.7 });
+  tone(o, t, { f: 2300 * p, f2: 380 * p, dur: 0.055, vol: 0.16 });
+  thud(o, t, 155 * p, 38, 0.3, 0.85);
+  whoosh(o, t + 0.01, { dur: 0.26, vol: 0.12, f0: 3000 * p, f1: 600 * p, q: 1.5, kind: 'white' });
+  noise(o, t + 0.04, { kind: 'pink', ft: 'lowpass', f: 1300, f2: 160, dur: 0.75, vol: 0.24 });
+  return 0.9;
+});
+def('gun_launcher', { wet: 0.28 }, (o, t, p) => {      // H2O2: hollow "thoomp" + fizz
+  thud(o, t, 95 * p, 38, 0.26, 0.95);
+  tone(o, t, { f: 150 * p, f2: 60 * p, dur: 0.22, vol: 0.42 });
+  noise(o, t, { kind: 'brown', ft: 'lowpass', f: 700, f2: 160, dur: 0.26, vol: 0.55 });
+  click(o, t, 0.25, 1200, 0.012);
+  bubble(o, t + 0.04, 260 * p, 0.09, 0.22);
+  noiseSus(o, t + 0.05, { ft: 'highpass', f: 5200, q: 0.7, a: 0.02, hold: 0.12, r: 0.18, vol: 0.05 });
+  return 0.4;
+});
+def('gun_boom', { wet: 0.45, duck: 0.3 }, (o, t, p) => { // peroxide grenade: fizzing blast
+  click(o, t, 0.5, 1500, 0.015);
+  thud(o, t, 85 * p, 26, 0.75, 0.95);
+  noise(o, t, { kind: 'brown', ft: 'lowpass', f: 3200, f2: 110, dur: 0.9, vol: 0.75 });
+  noise(o, t, { ft: 'bandpass', f: 2200 * p, f2: 380, q: 0.8, dur: 0.3, vol: 0.32 });
+  fm(o, t, { f: 120 * p, f2: 55 * p, ratio: 1.41, index: 3, dur: 0.6, vol: 0.1 });
+  for (let i = 0; i < 12; i++) bubble(o, t + rnd(0.06, 0.6), rnd(500, 1700) * p, rnd(0.03, 0.06), rnd(0.04, 0.09));
+  noiseSus(o, t + 0.08, { ft: 'highpass', f: 4800, q: 0.7, a: 0.05, hold: 0.25, r: 0.45, vol: 0.07 });
+  return 1.1;
+});
+def('gun_magout', { wet: 0.1 }, (o, t, p) => {         // release + slide out
+  click(o, t, 0.35, 3000, 0.006);
+  noise(o, t, { ft: 'bandpass', f: 2300 * p, q: 6, dur: 0.03, a: 0.0008, vol: 0.42 });
+  tone(o, t, { type: 'square', f: 720 * p, f2: 520 * p, dur: 0.025, vol: 0.05, lp: 2600 });
+  noise(o, t + 0.02, { ft: 'bandpass', f: 1500 * p, f2: 800 * p, q: 2.5, dur: 0.09, vol: 0.12 });
+  return 0.15;
+});
+def('gun_magin', { wet: 0.1 }, (o, t, p) => {          // seat the mag: "clack"
+  click(o, t, 0.45, 2200, 0.008);
+  noise(o, t, { ft: 'bandpass', f: 1450 * p, q: 5, dur: 0.045, a: 0.0008, vol: 0.55 });
+  thud(o, t, 260 * p, 175, 0.05, 0.32);
+  tone(o, t, { type: 'triangle', f: 920 * p, dur: 0.03, vol: 0.08 });
+  click(o, t + 0.055, 0.2, 3600, 0.005);
+  return 0.15;
+});
+def('gun_bolt', { wet: 0.12 }, (o, t, p) => {          // charging handle: slide back, slam forward
+  noise(o, t, { ft: 'bandpass', f: 2600 * p, f2: 1200 * p, q: 3, dur: 0.06, vol: 0.32 });
+  click(o, t + 0.085, 0.45, 2800, 0.008);
+  noise(o, t + 0.085, { ft: 'bandpass', f: 1800 * p, q: 6, dur: 0.035, a: 0.0008, vol: 0.5 });
+  fm(o, t + 0.09, { f: 1200 * p, ratio: 2.76, index: 1.1, dur: 0.12, vol: 0.05 });
+  thud(o, t + 0.085, 300 * p, 190, 0.04, 0.2);
+  return 0.24;
+});
+def('gun_dry', { wet: 0.05 }, (o, t, p) => {           // empty: tiny hollow click
+  click(o, t, 0.3, 5200, 0.005);
+  tone(o, t, { type: 'square', f: 1900 * p, dur: 0.012, vol: 0.05, lp: 4200 });
+  noise(o, t + 0.004, { ft: 'bandpass', f: 1100 * p, q: 6, dur: 0.02, vol: 0.18 });
+  return 0.06;
+});
+def('gun_swap', { wet: 0.1 }, (o, t, p) => {           // holster whoosh + grip clack
+  whoosh(o, t, { dur: 0.13, vol: 0.14, f0: 500 * p, f1: 1800 * p, q: 1.8 });
+  click(o, t + 0.11, 0.3, 2600, 0.008);
+  noise(o, t + 0.11, { ft: 'bandpass', f: 1300 * p, q: 5, dur: 0.035, vol: 0.35 });
+  thud(o, t + 0.11, 240 * p, 170, 0.04, 0.2);
+  return 0.2;
+});
+def('gun_shell', { wet: 0.15 }, (o, t, p) => {         // brass tink on the floor
+  const f = rnd(3800, 5200) * p;
+  tone(o, t, { f, dur: 0.07, a: 0.001, vol: 0.07 });
+  tone(o, t, { f: f * 1.48, dur: 0.045, a: 0.001, vol: 0.035 });
+  click(o, t, 0.05, 8000, 0.004);
+  return 0.1;
+});
+def('gun_shell_in', { wet: 0.08 }, (o, t, p) => {      // thumbing a shell into the tube
+  click(o, t, 0.3, 2400, 0.006);
+  noise(o, t, { ft: 'bandpass', f: 1050 * p, q: 4, dur: 0.04, vol: 0.38 });
+  thud(o, t, 210 * p, 140, 0.04, 0.26);
+  return 0.08;
+});
+def('gun_hit', { wet: 0.08 }, (o, t, p) => {           // round smacks into a germ membrane
+  click(o, t, 0.22, 3000, 0.006);
+  squish(o, t, { dur: 0.06, vol: 0.26, f0: 2300 * p, f1: 620 * p, q: 3 });
+  thud(o, t, 320 * p, 130, 0.05, 0.24);
+  return 0.1;
+});
+def('gun_crit', { wet: 0.15 }, (o, t, p) => {          // crit: hit + bright ding
+  click(o, t, 0.3, 3000, 0.006);
+  squish(o, t, { dur: 0.07, vol: 0.28, f0: 2400 * p, f1: 600 * p, q: 3 });
+  fm(o, t + 0.005, { f: 1900 * p, ratio: 3, index: 1.4, dur: 0.14, vol: 0.08 });
+  tone(o, t, { type: 'triangle', f: 2600 * p, dur: 0.05, vol: 0.06 });
+  return 0.18;
+});
+def('gun_ric', { wet: 0.2 }, (o, t, p) => {            // round slaps tissue wall / ricochet whine
+  click(o, t, 0.2, 2400, 0.006);
+  squish(o, t, { dur: 0.05, vol: 0.18, f0: 1600 * p, f1: 500 * p, q: 2.5 });
+  if (chance(0.35)) tone(o, t + 0.01, { f: 2600 * p, f2: 1500 * p, dur: 0.16, vol: 0.035, vib: 0.03, vibRate: 30 });
+  return 0.18;
+});
+def('gun_tag', { wet: 0.25 }, (o, t, p) => {           // antibody tag lands: germ is now dizzy & edible
+  tone(o, t, { type: 'triangle', f: 1180 * p, f2: 1780 * p, dur: 0.09, vol: 0.13 });
+  tone(o, t + 0.06, { type: 'triangle', f: 1780 * p, dur: 0.08, vol: 0.08 });
+  bubble(o, t, 720 * p, 0.05, 0.12);
+  return 0.2;
+});
+def('ammo_pickup', { wet: 0.2 }, (o, t, p) => {        // chunky crate grab + 8-bit arpeggio
+  thud(o, t, 210 * p, 120, 0.08, 0.38);
+  click(o, t, 0.35, 2600, 0.008);
+  noise(o, t, { ft: 'bandpass', f: 1500 * p, q: 4, dur: 0.05, vol: 0.3 });
+  [660, 880, 1320].forEach((f, i) => tone(o, t + 0.05 + i * 0.05, { type: 'square', f: f * p, dur: 0.06, vol: 0.05, lp: 3400 }));
+  return 0.3;
+});
+
 /** loudness balancing measured from offline renders (peak-matched) */
 const SFX_TRIM = {
   punch_whoosh: 3, crab_skitter: 4, membrane_tear: 4, sparkle: 2, enemy_alert: 2.5, spin: 2, dash: 1.8, alarm: 2,
@@ -1035,6 +1189,7 @@ const SFX_TRIM = {
   scream_crowd: 1.6, poison_hit: 1.8, poison_spit: 1.8, boss_spit: 2, glucose_pickup: 1.3, pickup_item: 1.3,
   engulf_start: 1.8, toxin_cloud: 1.4, needle_pierce: 1.6, fat_dissolve: 1.4, current_whoosh: 1.5, ui_open: 1.3,
   ui_close: 1.3, ui_error: 1.5, notify: 1.3, glucose_break: 1.6, ui_upgrade: 1.2,
+  gun_rifle: 0.8, gun_smg: 0.7, gun_pistol: 0.85, gun_shotgun: 0.9, gun_marksman: 0.95, gun_launcher: 1, gun_boom: 1, gun_shell: 1.4, gun_dry: 1.6, gun_hit: 1.1, gun_ric: 1.1,
 };
 for (const k in SFX_TRIM) SFX[k].gain = SFX_TRIM[k];
 

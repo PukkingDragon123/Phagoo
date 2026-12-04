@@ -15,6 +15,10 @@ export const ICONS = {};
 const cache = {};
 const blank = (() => { const c = document.createElement('canvas'); c.width = c.height = SIZE; return c; })();
 export function getIcon(name, frame = 0) { const f = cache[name]; return f ? f[((frame % f.length) + f.length) % f.length] : blank; }
+// the raw 40×40 pixel-art frame (1 art px per pixel) — draw it at whole-number scales for crisp UI icons
+export const ICON_ART = 40;
+const artCache = {}; const blankArt = (() => { const c = document.createElement('canvas'); c.width = c.height = 40; return c; })();
+export function getIconArt(name, frame = 0) { const f = artCache[name]; return f ? f[((frame % f.length) + f.length) % f.length] : blankArt; }
 export function drawIcon(ctx, name, x, y, scale = 1, t = 0) { const f = cache[name]; if (!f) return; const img = f[Math.floor(t * 8) % f.length]; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(img, Math.round(x), Math.round(y), img.width * scale, img.height * scale); }
 
 // ---------- shared helpers ----------
@@ -157,7 +161,7 @@ function pixelize(src, group) {
   pg.putImageData(id, 0, 0);
   const out = document.createElement('canvas'); out.width = out.height = SIZE; const og = out.getContext('2d'); og.imageSmoothingEnabled = false;
   if (group === 'face') { og.fillStyle = '#fff'; og.fillRect(8, 4, SIZE - 16, SIZE - 8); og.fillRect(4, 8, SIZE - 8, SIZE - 16); }
-  og.drawImage(_pc, 0, 0, SIZE, SIZE); return out;
+  og.drawImage(_pc, 0, 0, SIZE, SIZE); const art = document.createElement('canvas'); art.width = art.height = PX; art.getContext('2d').drawImage(_pc, 0, 0); out.art = art; return out;
 }
 export async function buildIcons(onProgress) {
   const W = SIZE * SS; const canvas = document.createElement('canvas'); canvas.width = canvas.height = W;
@@ -182,7 +186,7 @@ export async function buildIcons(onProgress) {
       res.frame?.(f / FRAMES); R.clear(); R.render(scene, cam);
       frames.push(pixelize(canvas, group));
     }
-    cache[name] = frames; ICONS[name] = { title: name, frames: FRAMES, w: SIZE, h: SIZE, group };
+    cache[name] = frames; artCache[name] = frames.map((f) => f.art); ICONS[name] = { title: name, frames: FRAMES, w: SIZE, h: SIZE, group };
     scene.traverse((o) => { if (o.isMesh && o.geometry && !o.geometry.userData?.shared) { /* geometries may be shared with GLB store; leave them */ } });
     done++; onProgress?.(done / names.length);
     if (done % 3 === 0) await new Promise((r) => setTimeout(r, 0));

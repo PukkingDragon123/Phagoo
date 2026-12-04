@@ -8,6 +8,7 @@ import { cellMaterial, fleshMaterial } from '../gfx/materials.js';
 import { CellNPC } from '../entities/npc.js';
 import { Boss } from '../entities/boss.js';
 import { S, save, trophy, bus, autoEquip } from './state.js';
+import { awardWeapon } from './story.js';
 import { MUTATIONS } from './data.js';
 import { rand, TAU, ease, clamp, pick } from '../core/math.js';
 
@@ -33,7 +34,7 @@ const glowMat = (color, opacity = 1, map = gradTex()) => new THREE.MeshBasicMate
 // ================= THE MOUTH GATE → chapter II hook =================
 export async function mouthGate(g, first) {
   G = g; if (!first || S.flags.ch2) return; await wait(0.8);
-  g.hud?.radio('Captain Myo', 'Rookie! Those CLOTS are plugging the throat! BULK UP (Q) and smash them with a CHARGED punch!', 8);
+  g.hud?.radio('Captain Myo', 'Rookie! Those CLOTS are plugging the throat! BULK UP (Q) and smash them with a CHARGED punch (hold RIGHT CLICK)! Bullets just bounce off clots, soldier!', 8);
 }
 
 // ================= TONSIL CHECKPOINT (hub) =================
@@ -78,7 +79,7 @@ export async function tonsilGate(g, first) {
 }
 
 // ================= WINDPIPE: periodic coughs blast you back toward the mouth =================
-export async function windpipe(g, first) { G = g; if (first) { await wait(0.8); g.hud?.hint('The windpipe COUGHS! When you hear "ahem", hide in a side pocket or brace with your SHIELD!', 6); } }
+export async function windpipe(g, first) { G = g; if (first) { await wait(0.8); g.hud?.hint('The windpipe COUGHS! When you hear "ahem", hide in a side pocket or brace with your SHIELD (hold F)!', 6); } }
 export function windpipeUpdate(g, dt) {
   const room = g.room, R = rs(g, () => ({ t: rand(3, 4.5), st: 'calm', cur: null }));
   if (!R.cur) { R.cur = { x: 3, y: 4.1, w: room.W - 6, h: 7.8, vx: 0, vy: 0 }; room.currents.push(R.cur); }
@@ -227,9 +228,9 @@ export async function smogThrone(g, first) {
   B.roarAnim(); g.sfx('roar', { pitch: 0.8 }); engine.shake(0.8); g.music('boss1');
   await g.hud?.bossIntro('SMOGGORATH', 'THE TAR TITAN');
   await cam.to(24, 8, 19, 1, 24, 7.5);
-  g.hud?.radio('Captain Myo', 'Rookie! Same trick as the gums: smash the tar plates, then pound the glowing core! Stay OUT of the smog clouds!', 7);
+  g.hud?.radio('Captain Myo', 'Rookie! Same drill as the gums: shoot the tar plates off, then unload on the glowing core! Stay OUT of the smog clouds!', 7);
   cam.release(19); await cut(false); if (g.room !== room) return; B.active = true; g.hud?.bossBar(B);
-  g.hud?.hint('Break the plates · Dodge the marked smog clouds (they poison & slow) · Charged punches!', 6);
+  g.hud?.hint('Shoot off the plates · Dodge the marked smog clouds (they poison & slow) · Charged punches!', 6);
 }
 export function smogUpdate(g, dt) {
   const B = g.boss; if (!B || B.type !== 'boss_tar' || !B.alive) return;
@@ -271,7 +272,7 @@ async function smogDefeated(g, room) {
   // rewards: third passive slot, size, mats, glucose
   S.flags.boss2 = true; S.flags.boss2Slot = true; S.size = Math.min(1.45, S.size + 0.05); for (const id of Object.keys(S.mutations)) if (MUTATIONS[id]?.type === 'passive') autoEquip(id);
   for (const [k, v] of Object.entries({ protein: 12, lipid: 8, enzyme: 6 })) S.mats[k] = (S.mats[k] || 0) + v; g.dropGlucose(P.x, P.y + 1, 340);
-  bus.emit('stats'); bus.emit('equip'); P.refreshStats(); P.hp = P.maxHp; trophy('boss2');
+  bus.emit('stats'); bus.emit('equip'); P.refreshStats(); P.hp = P.maxHp; trophy('boss2'); awardWeapon(g, 'lyso_shotgun');
   g.hud?.unlockCard('part_lysosome', 'MAJOR UPGRADE', 'GENE SLOT III', 'Smoggorath\'s tarry DNA unlocked an extra PASSIVE mutation slot! +Size, +Health, +340 glucose & rare enzymes.');
   await wait(3); if (g.room !== room) return;
   const W = g.add(warden(g, 2, 8)); W.talkable = false; await W.moveTo(P.x - 3, P.y, 9);

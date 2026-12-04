@@ -16,6 +16,8 @@ import { Dialogue } from './dialogue.js';
 import { S, stats, bus, save, trophy, settings } from './state.js';
 import { clamp, rand, TAU, damp, lerp, ease } from '../core/math.js';
 import audio from '../audio/audio.js';
+import { initGunFx, updateGunFx, clearGunFx, AmmoCrate } from './gun.js';
+import { refillAmmo } from './arsenal.js';
 
 const ray = new THREE.Raycaster(), plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0), mv = new THREE.Vector2(), hitP = new THREE.Vector3();
 function segDist(px, py, x0, y0, x1, y1) { const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy || 1e-6; const t = clamp(((px - x0) * dx + (py - y0) * dy) / l2); const qx = x0 + dx * t, qy = y0 + dy * t; return [Math.hypot(px - qx, py - qy), qx, qy]; }
@@ -25,7 +27,7 @@ export class Game {
     this.ui = ui; this.scene = engine.scene; this.entities = []; this.room = null; this.flow = null; this.player = null;
     this.cutscene = false; this.paused = false; this.mood = 'neutral'; this.busy = false; this.roomCache = {}; this.story = null;
     this.dialogue = new Dialogue(ui.root, this); this.hud = null; this.transitioning = false; this.beatT = 0; this.abilities = {}; this.gone = {};
-    particles.init(this.scene);
+    particles.init(this.scene); initGunFx(this.scene);
     this.offUpdate = engine.on((dt, raw) => this.update(dt, raw));
     try { Object.defineProperty(window, '__S', { get: () => S, configurable: true }); } catch {} // debug/test hook
   }
@@ -37,7 +39,7 @@ export class Game {
   voice(c, t) { try { return audio.voice(c, t); } catch { return t.length * 0.04; } }
   // ---- UI wrappers ----
   floatText(x, y, t, c, o) { this.dialogue.float(x, y, t, c, o); }
-  damageNumber(x, y, n, h) { this.dialogue.number(x, y, n, h); }
+  damageNumber(x, y, n, h) { if (this.numSink) return this.numSink(x, y, n, h); this.dialogue.number(x, y, n, h); } // gun.js merges pellet/SMG streams via numSink
   speedLines(a) { this.hud?.speedLines(a); }
   damageFlash() { this.hud?.damageFlash(); }
   prompt(kind, target) { this.hud?.setPrompt(kind, target); }
@@ -58,7 +60,7 @@ export class Game {
     // clean old
     for (const e of [...this.entities]) if (e !== this.player) this.removeEntity(e);
     this.entities = this.player ? [this.player] : [];
-    this.flow?.dispose(); this.flow = null; particles.clear(); clearFx(); this.dialogue.clear();
+    this.flow?.dispose(); this.flow = null; particles.clear(); clearFx(); clearGunFx(); this.dialogue.clear();
     this.room?.dispose(this.scene); this.acidY = null; this.rs = null; if (this.hud?.bossRef) this.hud.bossBar(null);
     const room = (this.room = new Room(def)); room.build(this.scene);
     const T = room.theme; this.scene.fog.color.set(T.fog); this.scene.fog.density = def.fogD ?? T.fogD; this.scene.background.set(T.bg);
@@ -104,6 +106,14 @@ export class Game {
   markGone(e) { if (!e.spawnKey || !this.room) return; const id = this.room.id; (this.gone[id] ||= {})[e.spawnKey] = 1; if (e instanceof GlucoseBlock) (S.flags['gone_' + id] ||= {})[e.spawnKey] = 1; }
   spawnEnemy(type, x, y, o = {}) { const e = new Enemy(this, type, x, y, o); this.entities.push(e); return e; }
   spawnProjectile(owner, x, y, vx, vy, o) { const p = new Projectile(this, owner, x, y, vx, vy, o); this.entities.push(p); return p; }
+  dropAmmo(x, y, amount = 0.25) { return this.add(new AmmoCrate(this, x, y, amount)); }
+  // killed germs sometimes cough up an ammo crate (always for big ones; more often when you're running dry)
+  onEnemyKilled(e) {
+    const P = this.player, g = P?.gun; if (!P || !g || !g.armed || e.cutsceneOnly) return;
+    const big = (e.def?.hp ?? 0) >= 90 || e.isBoss, low = g.def.reserveMax !== Infinity && g.reserve + g.mag < (g.def.mag + g.def.reserveMax) * 0.3;
+    if (big || Math.random() < (low ? 0.6 : 0.3)) this.dropAmmo(e.x, e.y, big ? 0.4 : 0.22);
+  }
+  onWeak(e) { e.weakTime = engine.time; }
   dropGlucose(x, y, n) { const k = Math.min(n, 8); for (let i = 0; i < k; i++) { const p = new Pickup(this, x, y, Math.max(1, Math.round(n / k))); this.entities.push(p); } }
   add(e) { this.entities.push(e); return e; }
   removeEntity(e, keepModel) {
@@ -118,7 +128,10 @@ export class Game {
   blastRBC(x, y, r, force) { this.rbcPush.push({ x, y, r, force, t: 0.15 }); }
   // ---- combat ----
   // shape: {x,y,r} circle | {x0,y0,x1,y1,r} capsule. returns targets hit (with hit point x,y)
-  attack(src, shape, hit, isProj) {
+  // o (optional): { pre(e, hit) -> 'skip' | 'block' | replacement hit | undefined, first: n } — `first` = only the n nearest
+  // targets along a capsule, in order (bullets); a target that refuses the hit (or pre 'block') stops it: out.blocked = {e, x, y}
+  attack(src, shape, hit, isProj, o) {
+    if (o?.first) return this.attackFirst(src, shape, hit, o);
     const out = [];
     for (const e of this.entities) {
       if (!e.alive || e === src || e.team === src.team || e.team === 'pickup' || e.team === 'npc' || (src.owner && e === src.owner)) continue;
@@ -130,9 +143,34 @@ export class Game {
       else { d = Math.hypot(e.x - shape.x, e.y - shape.y); qx = shape.x; qy = shape.y; }
       if (e.blocks && e.kind === 'membrane') { const by = clamp((shape.y ?? shape.y1) - e.y, -e.h / 2, e.h / 2); d = shape.x0 !== undefined ? segDist(e.x, e.y + by, shape.x0, shape.y0, shape.x1, shape.y1)[0] : Math.hypot(e.x - shape.x, e.y + by - shape.y); }
       if (d > rr + shape.r) continue;
-      if (hit.id) { const last = e.hitIds.get(hit.id); if (last) continue; e.hitIds.set(hit.id, true); if (e.hitIds.size > 40) e.hitIds.delete(e.hitIds.keys().next().value); }
-      const ok = e.takeHit?.(hit, src.owner ?? src);
+      if (hit.id && e.hitIds.get(hit.id)) continue;
+      let h = hit; if (o?.pre) { const r = o.pre(e, hit); if (r === 'skip') continue; if (r === 'block') { out.blocked ||= { e, x: e.x, y: e.y }; continue; } if (r && typeof r === 'object') h = r; }
+      if (hit.id) { e.hitIds.set(hit.id, true); if (e.hitIds.size > 40) e.hitIds.delete(e.hitIds.keys().next().value); }
+      const ok = e.takeHit?.(h, src.owner ?? src);
       if (ok !== false) { const k = rr / Math.max(0.001, d); out.push({ e, x: e.x + (qx - e.x) * Math.min(1, k), y: e.y + (qy - e.y) * Math.min(1, k), alive: e.alive, takeHit: (h, s) => e.takeHit(h, s) }); }
+    }
+    return out;
+  }
+  attackFirst(src, s, hit, o) {
+    const out = [], dx = s.x1 - s.x0, dy = s.y1 - s.y0, L = Math.hypot(dx, dy) || 1e-6, ux = dx / L, uy = dy / L, cand = [];
+    for (const e of this.entities) {
+      if (!e.alive || e === src || e.team === src.team || e.team === 'pickup' || e.team === 'npc' || (src.owner && e === src.owner)) continue;
+      if (src.team === 'player' && e.team === 'enemy' && e.grabbed) continue;
+      let cx = e.x, cy = e.y, rr = e.r;
+      if (e.blocks) { const q = segDist(e.x, e.y, s.x0, s.y0, s.x1, s.y1); [cx, cy, rr] = e.blocks({ x: q[1], y: q[2] }); }
+      const px = cx - s.x0, py = cy - s.y0, proj = px * ux + py * uy, R = rr + s.r, perp2 = px * px + py * py - proj * proj;
+      if (perp2 > R * R) continue; const hw = Math.sqrt(R * R - perp2); if (proj + hw < 0 || proj - hw > L) continue;
+      const t = Math.max(0, proj - hw); cand.push({ e, t, x: s.x0 + ux * t, y: s.y0 + uy * t });
+    }
+    cand.sort((a, b) => a.t - b.t);
+    for (const c of cand) {
+      const e = c.e; if (!e.alive || (hit.id && e.hitIds.get(hit.id))) continue;
+      let h = hit; if (o.pre) { const r = o.pre(e, hit); if (r === 'skip') continue; if (r === 'block') { out.blocked = c; break; } if (r && typeof r === 'object') h = r; }
+      if (hit.id) { e.hitIds.set(hit.id, true); if (e.hitIds.size > 40) e.hitIds.delete(e.hitIds.keys().next().value); }
+      const ok = e.takeHit?.(h, src.owner ?? src);
+      if (ok === false) { out.blocked = c; break; }
+      out.push({ e, x: c.x, y: c.y, alive: e.alive, crit: h.crit, takeHit: (hh, ss) => e.takeHit(hh, ss) });
+      if (out.length >= o.first) break;
     }
     return out;
   }
@@ -170,7 +208,7 @@ export class Game {
     const pushers = this.rbcPush.filter((p) => (p.t -= dt) > 0); this.rbcPush = pushers;
     const pl = P && !P.dead ? [{ x: P.x, y: P.y, r: P.r + 0.2, force: 10 + Math.hypot(P.vx, P.vy) * 2 }, ...pushers] : pushers;
     this.flow?.update(dt, pl);
-    particles.update(dt); updateFx(dt);
+    particles.update(dt); updateFx(dt); updateGunFx(this, dt);
     this.dialogue.update(raw);
     if (P && !this.cutscene && !this.transitioning && !P.dead) this.checkDoors(P);
     if (this.triggers && P) for (const t of this.triggers) if (!t.fired && P.x > t.x && P.x < t.x + t.w && P.y > t.y && P.y < t.y + t.h) { if (t.once !== false) t.fired = true; t.fn(this); }
@@ -180,6 +218,7 @@ export class Game {
     this.hud?.update(raw);
     // talk prompt
     const tk = P && !this.cutscene ? this.nearestTalkable(P) : null; this.hud?.setTalk(tk);
+    if (this.loadoutOpen) return; // the loadout screen owns the keyboard while it is up
     if (input.hit('Escape') && !this.cutscene) this.ui.pause?.();
     if ((input.hit('Tab')) && !this.cutscene && !P?.dead) this.ui.openUpgrade?.();
     if (input.hit('KeyM') && !this.cutscene) this.ui.openMap?.();
@@ -205,7 +244,7 @@ export class Game {
     const cp = S.checkpoint || { room: 'clinic', x: 0, y: 0 };
     const lost = Math.floor(S.glucose * 0.1); S.glucose -= lost;
     await this.loadRoom(cp.room, null, { at: [cp.x + 1.8, cp.y], instant: false });
-    P.revive(cp.x + 1.8, cp.y); this.sfx('revive');
+    P.revive(cp.x + 1.8, cp.y); refillAmmo(1); this.sfx('revive');
     this.cutscene = true; P.control = false;
     const N = this.nurse;
     if (N) {
@@ -224,7 +263,7 @@ export class Game {
     this.flow?.dispose(); this.flow = null; particles.clear(); clearFx(); this.dialogue.clear(); this.dialogue.el.remove(); this.room?.dispose(this.scene); this.room = null;
     this.hud?.dispose(); this.hud = null; engine.rig.follow = null; engine.rig.override = null; engine.timeScale = 1;
   }
-  setCheckpoint(nurse) { S.checkpoint = { room: this.room.id, x: nurse.x, y: nurse.y }; S.hp = this.player.maxHp; save(); }
+  setCheckpoint(nurse) { S.checkpoint = { room: this.room.id, x: nurse.x, y: nurse.y }; S.hp = this.player.maxHp; refillAmmo(1); if (this.player?.gun?.armed) this.floatText(this.player.x, this.player.y + 1.4, 'AMMO RESTOCKED', '#ffd860'); save(); }
   collectMemory(o) { S.collect[o.id] = true; this.hud?.memory(o); const c = this.hud?.center; if (o.mem && c) { const b = c.querySelector('b'), p = c.querySelector('p'); if (b) b.textContent = o.mem.title; if (p) p.textContent = o.mem.text; } save(); }
 }
 const SFX_ALIAS = { transition_whoosh: 'current_whoosh', area_title: 'sparkle', chapter: 'trophy', radio: 'ui_open', cutin: 'shockwave', boss_title: 'boss_slam', unlock: 'mutation', death_sting: 'death', memory: 'sparkle', boss_hurt: 'armor_break', ui_upgrade: 'ui_upgrade' };

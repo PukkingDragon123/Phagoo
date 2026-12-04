@@ -8,21 +8,26 @@ import { UI } from './ui/menus.js';
 import { LoadScene } from './ui/loadScene.js';
 import { HUD } from './ui/hud.js';
 import { GenomeScreen } from './ui/genome.js';
+import { LoadoutScreen } from './ui/loadout.js';
 import { MapView } from './ui/mapview.js';
 import { Game } from './game/game.js';
 import { installAbilities } from './game/abilities.js';
-import { S, settings } from './game/state.js';
+import { S, settings, bus } from './game/state.js';
 import { Face, faceDecal } from './gfx/face.js';
 import audio from './audio/audio.js';
 
 const root = document.getElementById('ui');
 engine.init(document.getElementById('gl'));
+try { engine.setPixelMode?.(settings.pixel || 'crisp'); } catch (e) { console.warn('pixel mode', e); }
 engine.onLate(() => input.endFrame());
 engine.start(); window.__engine = engine;
 
 const ui = new UI(root);
 const upg = new GenomeScreen(ui), map = new MapView(ui);
-ui.upgrade = () => upg.toggle(); ui.map = () => map.toggle();
+const loadout = new LoadoutScreen(ui);
+ui.upgrade = () => upg.toggle(); ui.map = () => map.toggle(); ui.loadout = (o) => loadout.toggle(o);
+// LOADOUT: COMBAT emits 'loadout:open' (L key / clicking your own cell out of combat); the screen emits 'loadout:close'
+bus.on('loadout:open', (o) => { if (!loadout.isOpen) loadout.open(o || {}); }); window.__loadout = loadout;
 const qp = new URLSearchParams(location.search);
 
 ui.onStart = async (cont) => {

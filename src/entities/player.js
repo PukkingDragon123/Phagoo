@@ -11,6 +11,8 @@ import { clamp, damp, ease, rand, TAU, angDiff, lerp } from '../core/math.js';
 import { S, stats, bus, addExp, addGlucose, addMats, addMutation, trophy } from '../game/state.js';
 import { ENEMIES, MUTATIONS } from '../game/data.js';
 import { applyLook, updateLook } from './look.js';
+import { Gun, gunArmed } from '../game/gun.js';
+const DIGEST_TINT = new THREE.Color(0xd8ffb8);
 
 const BASE_R = 0.55;
 export class Player extends Entity {
@@ -32,11 +34,12 @@ export class Player extends Entity {
     this.applySize();
     this.unsub = [bus.on('stats', () => this.refreshStats()), bus.on('node', () => { this.refreshStats(); applyLook(this.model); }), bus.on('equip', () => { this.refreshStats(); applyLook(this.model); })];
     applyLook(this.model); if (S.flags.cape) this.model.addCape(); if (S.flags.intro) { this.model.addHat('heli'); this.model.propBroken = true; }
+    this.hoverSelf = false; this.loadoutMsgT = -9; this.gun = new Gun(this); // player.gun: see game/gun.js (contract fields + bus events)
   }
   refreshStats() { const pct = this.hp / this.maxHp; this.st = stats(); this.maxHp = this.st.maxHp; this.hp = clamp(pct * this.maxHp, 0, this.maxHp); this.applySize(); }
   applySize() {
     const R = BASE_R * this.st.size; this.r = R * 0.95; this.model.R = R; this.model.bodyScale.scale.setScalar(R);
-    this.model.arms.forEach((a) => { a.handScale = (R / 0.55) * this.st.fist; });
+    (this.model.arms || []).forEach((a) => { a.handScale = (R / 0.55) * this.st.fist; });
   }
   get R() { return this.model.R; }
   get hpPct() { return this.hp / this.maxHp; }
@@ -49,8 +52,8 @@ export class Player extends Entity {
     // aim
     const mw = this.game.mouseWorld();
     let ax = mw.x - this.x, ay = mw.y - this.y; const al = Math.hypot(ax, ay) || 1; ax /= al; ay /= al;
-    if (this.control && !this.stun) { this.aim[0] = ax; this.aim[1] = ay; this.aimW[0] = mw.x; this.aimW[1] = mw.y; }
-    const ctrl = this.control && this.stun <= 0 && !this.dead;
+    if (this.control && !this.stun && !this.game.loadoutOpen) { this.aim[0] = ax; this.aim[1] = ay; this.aimW[0] = mw.x; this.aimW[1] = mw.y; }
+    const ctrl = this.control && this.stun <= 0 && !this.dead && !this.game.loadoutOpen;
     // move
     let [mx, my] = ctrl ? input.axis() : [0, 0];
     if (this.forceMove) { mx = this.forceMove[0]; my = this.forceMove[1]; }
@@ -69,8 +72,10 @@ export class Player extends Entity {
     if (fast && (mx || my) && Math.random() < dt * 22) particles.spawn('bubble', { x: this.x - mx * this.R, y: this.y - my * this.R, z: rand(-0.3, 0.3), vx: -mx * 2, vy: -my * 2 + 0.5, life: 0.8, size: 0.25, size1: 0.12, alpha: 0.8 });
     if (this.game.swimLoop) this.game.swimLoop.setParam(clamp(Math.hypot(this.vx, this.vy) / 10));
     // combat inputs
-    if (ctrl && !this.engulf) this.combatInput(dt); else { this.charging = false; this.spinning = false; }
+    const selfClick = this.loadoutInput(ctrl, mw);
+    if (ctrl && !this.engulf) this.combatInput(dt, selfClick); else { this.charging = false; this.spinning = false; }
     if (!ctrl) { this.shield.up = false; }
+    this.gunInput(dt, ctrl, selfClick);
     this.updatePunch(dt);
     this.updateShield(dt);
     this.updateEngulf(dt);
@@ -79,19 +84,40 @@ export class Player extends Entity {
     this.physics(dt);
     // model drive
     const arms = this.armTargets(dt);
+    m.aim?.(this.aim[0], this.aim[1]);
     m.update(dt, { vx: this.vx, vy: this.vy, aimX: this.aim[0], aimY: this.aim[1], arms, lockAng: this.charging || this.spinning }); updateLook(m, dt, Math.hypot(this.vx, this.vy));
     this.updateFace();
     this.sync();
   }
-  combatInput(dt) {
+  // ---- loadout: KeyL or clicking ON yourself (out of combat) opens the loadout screen; that click never fires ----
+  enemyNear(d = 9) { for (const e of this.game.entities) if (e.alive && e.team === 'enemy' && !e.weakened && !e.cutsceneOnly && (e.dmg ?? 1) > 0 && Math.hypot(e.x - this.x, e.y - this.y) < d + (e.r || 0)) return true; return false; }
+  loadoutInput(ctrl, mw) {
+    const g = this.game, over = Math.hypot(mw.x - this.x, mw.y - this.y) < this.R * 1.3;
+    const can = ctrl && !this.engulf && !g.cutscene && !g.busy && !g.transitioning && gunArmed(), calm = can && !this.enemyNear(9);
+    this.hoverSelf = over && calm;
+    const click = ctrl && input.lmbHit && over && !input.mouse.ui, key = ctrl && input.hit('KeyL');
+    if ((click || key) && can) {
+      if (calm) { bus.emit('loadout:open'); this.charging = false; this.chargeLoop?.stop(0.05); this.chargeLoop = null; }
+      else if (engine.time - this.loadoutMsgT > 1) { this.loadoutMsgT = engine.time; g.floatText(this.x, this.y + this.R + 0.9, '...IN COMBAT', '#ff9a7a'); g.sfx('ui_error'); }
+    }
+    return click;
+  }
+  // ---- gun: LMB fire (hold = auto) · R reload · X / wheel swap. Not while shielding / spinning / engulfing / drilling / charging a punch ----
+  gunInput(dt, ctrl, selfClick) {
+    const G = this.gun; if (!G) return;
+    const gctrl = ctrl && !this.engulf, busy = this.shield.up || this.spinning || this.charging || !!this.engulf || this.drillT > 0 || this.dashT > 0.12;
+    if (selfClick) G.blockTrig = true;
+    G.update(dt, { ctrl: gctrl, canFire: gctrl && !busy, press: gctrl && input.lmbHit && !input.mouse.ui && !selfClick, held: input.lmb, swap: gctrl && input.hit('KeyX'), wheel: gctrl && input.mouse.wheel !== 0, reload: gctrl && input.hit('KeyR'), pauseReload: !ctrl || !!this.engulf || this.spinning || this.drillT > 0 });
+  }
+  combatInput(dt, selfClick) {
     const st = this.st, bulk = this.bulkT > 0;
-    // shield
-    const wantShield = input.key('KeyR') && !this.shield.broken && !this.punch;
+    // shield (hold F)
+    const wantShield = input.key('KeyF') && !this.shield.broken && !this.punch;
     if (wantShield && !this.shield.up) { this.shield.upT = 0; this.game.sfx('shield_up'); }
     this.shield.up = wantShield; if (this.shield.up) this.shield.upT += dt;
     if (this.shield.up) return;
-    // punches
-    if (input.lmb && !this.punch && !this.charging && !this.spinning) this.startPunch();
+    // punches: RMB (tap = jab, hold = charge). Unarmed (kid PHAGOO, before the gym hands out guns) LMB still jabs too.
+    if (!this.gun?.armed && input.lmb && !selfClick && !input.mouse.ui && !this.punch && !this.charging && !this.spinning) this.startPunch();
     // charge punch
     if (input.rmb && !this.punch && !this.spinning) {
       if (!this.charging) { this.charging = true; this.charge = 0; this.chargeLoop = this.game.loop('charge'); }
@@ -151,7 +177,7 @@ export class Player extends Entity {
         particles.impact(h.x, h.y, Math.atan2(p.dir[1], p.dir[0]), p.heavy ? 1.6 + p.charge : 1);
         this.game.sfx(p.heavy ? 'punch_heavy' : 'punch_hit', { pitch: rand(0.9, 1.1) });
         this.vx -= p.dir[0] * (p.heavy ? 6 : 2.5); this.vy -= p.dir[1] * (p.heavy ? 6 : 2.5);
-        const arm = this.model.arms[p.arm]; if (arm) arm.grow = 1.45;
+        const arm = this.model.arms?.[p.arm]; if (arm) arm.grow = 1.45;
         if (p.heavy && this.st.shards) this.degranulate(h.x, h.y, p.dir);
         if (p.double) setTimeout(() => { for (const e of hits) if (e.alive) e.takeHit?.({ dmg: p.dmg * 0.6, kx: p.dir[0], ky: p.dir[1], knock: 3, stun: 0.1, type: 'punch', from: [this.x, this.y] }, this); particles.impact(h.x, h.y, 0, 0.7, 0xc8f0ff); this.game.sfx('punch_hit', { pitch: 1.3 }); }, 70);
       }
@@ -185,13 +211,13 @@ export class Player extends Entity {
     mesh.position.set(this.aim[0] * this.R * 1.25, this.aim[1] * this.R * 1.25, 0.25);
     mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(this.aim[0], this.aim[1], 0.15).normalize());
     const u = mesh.material.userData.u; const frac = s.val / st.shieldMax; u.uGlow.value = 0.25 + (1 - frac) * 0.5; u.uGlowC.value.setRGB(0.5 + (1 - frac) * 0.5, 0.83 * frac + 0.1, 1 * frac + 0.2); u.uTime.value += dt;
-    if (this.model.arms[1]) this.model.arms[1].hand.visible = !vis;
+    const a1 = this.model.arms?.[1]; if (a1?.hand) a1.hand.visible = !vis;
     if (vis && !this.shieldLoop) this.shieldLoop = this.game.loop('shield'); if (!vis && this.shieldLoop) { this.shieldLoop.stop(0.1); this.shieldLoop = null; }
   }
   // ---- arms ----
   armTargets(dt) {
     const R = this.R, out = [null, null];
-    for (const a of this.model.arms) a.grow = damp(a.grow, 1, 10, dt);
+    for (const a of this.model.arms || []) a.grow = damp(a.grow ?? 1, 1, 10, dt);
     const p = this.punch;
     if (p) {
       const i = p.arm, s = i === 0 ? -1 : 1, perpX = -p.dir[1] * s * 0.25 * R, perpY = p.dir[0] * s * 0.25 * R;
@@ -243,7 +269,7 @@ export class Player extends Entity {
     this.model.squash(0.5, Math.atan2(e.y - this.y, e.x - this.x));
     const mesh = e.model ?? e.obj; e.detachForStomach?.();
     this.game.removeEntity(e, true);
-    if (mesh) { mesh.parent?.remove(mesh); const holder = new THREE.Group(); holder.add(mesh); mesh.position.set(0, 0, 0); const fit = 0.55 / Math.max(0.4, e.r); holder.userData.fit = fit; holder.scale.setScalar(fit / this.R * 0.55); this.model.stomach.add(holder); mesh.traverse((o) => { if (o.material) { o.material = o.material.clone(); o.material.transparent = true; o.material.depthWrite = false; o.renderOrder = 2; } }); e.stomachMesh = holder; }
+    if (mesh) { mesh.parent?.remove(mesh); const holder = new THREE.Group(); holder.add(mesh); mesh.position.set(0, 0, 0); const fit = 0.55 / Math.max(0.4, e.r); holder.userData.fit = fit; holder.scale.setScalar(fit / this.R * 0.55); this.model.stomach.add(holder); const ghost = (m) => { if (!m?.clone) return m; m = m.clone(); m.transparent = true; m.depthWrite = false; return m; }; mesh.traverse((o) => { if (o.material) { o.material = Array.isArray(o.material) ? o.material.map(ghost) : ghost(o.material); o.renderOrder = 2; } }); e.stomachMesh = holder; }
     const dur = (e.def.digest || 2) / this.st.digest * (e.variant === 'glow' ? 1.3 : 1);
     this.stomach.push({ e, t: 0, dur, mesh: e.stomachMesh });
     if (!this.digestLoop) this.digestLoop = this.game.loop('digest');
@@ -253,7 +279,7 @@ export class Player extends Entity {
   updateDigest(dt) {
     for (let i = this.stomach.length - 1; i >= 0; i--) {
       const s = this.stomach[i]; s.t += dt; const u = s.t / s.dur;
-      if (s.mesh) { const f = s.mesh.userData.fit / this.R * 0.55 * (1 - u * 0.75); s.mesh.scale.setScalar(Math.max(0.01, f)); s.mesh.rotation.x += dt * 1.3; s.mesh.rotation.z += dt * 0.9; s.mesh.position.set(Math.sin(s.t * 2 + i) * 0.15, Math.cos(s.t * 1.7) * 0.12 + (i ? 0.2 : 0), -0.05); s.mesh.traverse((o) => { if (o.material) { o.material.opacity = 1 - u * 0.85; if (o.material.color) o.material.color.lerp(new THREE.Color(0xd8ffb8), dt * 0.5); } }); }
+      if (s.mesh) { const f = s.mesh.userData.fit / this.R * 0.55 * (1 - u * 0.75); s.mesh.scale.setScalar(Math.max(0.01, f)); s.mesh.rotation.x += dt * 1.3; s.mesh.rotation.z += dt * 0.9; s.mesh.position.set(Math.sin(s.t * 2 + i) * 0.15, Math.cos(s.t * 1.7) * 0.12 + (i ? 0.2 : 0), -0.05); s.mesh.traverse((o) => { if (o.material) for (const m of Array.isArray(o.material) ? o.material : [o.material]) { m.opacity = 1 - u * 0.85; m.color?.lerp(DIGEST_TINT, dt * 0.5); } }); }
       if (Math.random() < dt * 9) particles.spawn('digest', { x: this.x + rand(-0.6, 0.6) * this.R, y: this.y + rand(-0.6, 0.4) * this.R, z: 0.7, vy: rand(0.3, 1), life: 0.9, size: 0.22, anim: 'life', color: s.e.variant === 'rotten' ? 0x9be070 : 0xffffff });
       if (s.e.variant === 'rotten') { this.poison = Math.max(this.poison, 0.5); }
       if (u >= 1) { this.stomach.splice(i, 1); s.mesh?.parent?.remove(s.mesh); this.finishDigest(s.e); }
@@ -269,6 +295,7 @@ export class Player extends Entity {
     const mats = {}; for (const k in d.mats || {}) mats[k] = Math.max(v === 'rotten' ? 0 : 1, Math.round(d.mats[k] * mult)); if (this.st.bonusMat && v !== 'rotten') mats.protein = (mats.protein || 0) + this.st.bonusMat; addMats(mats); for (const k in mats) if (mats[k]) lines.push({ icon: k, text: `+${mats[k]} ${k}` });
     S.size = Math.min(1.35, S.size + (d.digest || 2) * 0.003); this.refreshStats(); lines.push({ icon: 'part_membrane', text: 'Size +' });
     S.eaten[e.type] = (S.eaten[e.type] || 0) + 1;
+    const ammo = this.gun?.armed ? this.gun.digestRefill(v, d.digest) : 0; if (ammo) { lines.push({ icon: 'ammo', text: `+${ammo} AMMO (antibodies)` }); this.game.floatText(this.x, this.y + this.R + 1.1, '+AMMO', '#ffd860'); this.game.sfx('ammo_pickup', { pitch: 1.15, vol: 0.6 }); }
     let mut = null; if (d.mutation && v !== 'rotten' && (v === 'glow' || Math.random() < d.mutChance || !S.mutations[d.mutation])) mut = addMutation(d.mutation);
     if (v === 'rotten') { this.poison = 3; this.game.sfx('hurt'); this.model.face.set('sick', 2); }
     else { this.model.face.set('yum', 1.2); this.game.sfx('burp', { pitch: rand(1.3, 1.6), vol: 0.5 }); }
@@ -297,7 +324,7 @@ export class Player extends Entity {
       const m = this.model; m.bulk = damp(m.bulk, 1, 6, dt);
       if (this.bulkT <= 0) this.endBulk();
     } else if (this.model.bulk > 0.001) this.model.bulk = damp(this.model.bulk, 0, 6, dt);
-    const b = this.model.bulk; this.model.arms.forEach((a) => { a.u.uR0.value = 0.071 * (this.R / 0.55) * (1 + b * 2.6); a.u.uR1.value = 0.061 * (this.R / 0.55) * (1 + b * 1.8); a.handScale = (this.R / 0.55) * this.st.fist * (1 + b * 0.9); });
+    const b = this.model.bulk; (this.model.arms || []).forEach((a) => { if (a.u?.uR0) { a.u.uR0.value = 0.071 * (this.R / 0.55) * (1 + b * 2.6); a.u.uR1.value = 0.061 * (this.R / 0.55) * (1 + b * 1.8); } a.handScale = (this.R / 0.55) * this.st.fist * (1 + b * 0.9); });
     this.model.bodyScale.scale.set(this.R * (1 + b * 0.22), this.R * (1 + b * 0.12), this.R * (1 + b * 0.18));
     if (this.pecs) this.pecs.visible = b > 0.05, this.pecs.scale.setScalar(Math.max(0.01, b));
   }
@@ -351,5 +378,5 @@ export class Player extends Entity {
     this.game.onPlayerDeath?.();
   }
   revive(x, y) { this.dead = false; this.hp = this.maxHp; this.x = x; this.y = y; this.vx = this.vy = 0; this.poison = 0; this.stun = 0; this.shield.val = this.st.shieldMax; this.shield.broken = false; this.model.face.set('happy', 1.5); this.iframes = 1.5; for (const s of this.stomach) s.mesh?.parent?.remove(s.mesh); this.stomach = []; }
-  dispose() { this.unsub.forEach((f) => f()); this.model.dispose(); this.obj.parent?.remove(this.obj); this.digestLoop?.stop(0); this.shieldLoop?.stop(0); this.chargeLoop?.stop(0); }
+  dispose() { this.unsub.forEach((f) => f()); this.gun?.dispose(); this.model.dispose(); this.obj.parent?.remove(this.obj); this.digestLoop?.stop(0); this.shieldLoop?.stop(0); this.chargeLoop?.stop(0); }
 }

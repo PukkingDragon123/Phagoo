@@ -10,6 +10,7 @@ import { particles } from '../gfx/particles.js';
 import { shockwave, glowBall } from '../gfx/fx.js';
 import { engine } from '../core/engine.js';
 import { clamp, damp, rand, TAU, angDiff, pick, ease } from '../core/math.js';
+import { cachedGear, enemyHat, epaulettes, medals } from '../gfx/gear.js';
 
 const X = new THREE.Vector3(1, 0, 0), V = new THREE.Vector3();
 function segDist(px, py, x0, y0, x1, y1) { const dx = x1 - x0, dy = y1 - y0, l2 = dx * dx + dy * dy || 1e-6; const t = clamp(((px - x0) * dx + (py - y0) * dy) / l2); return Math.hypot(px - x0 - dx * t, py - y0 - dy * t); }
@@ -81,6 +82,13 @@ export class Boss extends Entity {
     // face (upper front)
     this.face = new Face({ size: 256, eyeSize: 1.35, eyeGap: 1.25, brows: true, browThick: 1.6, ink: '#150a02', cheeks: '#c86a2a' }); this.face.set('evil');
     const fm = faceDecal(this.face, 5.15, 1.05); fm.rotation.x = -0.42; g.add(fm); this.faceMesh = fm;
+    // SOLDIER-LOOK: the enemy general — peaked officer's cap, gold epaulettes, a row of medals (unit-sphere gear x body radius 5)
+    const tar = this.type === 'boss_tar', key = tar ? 'tar' : 'plaque';
+    const cap = cachedGear('boss:cap:' + key, (M) => enemyHat('peaked', M, { color: tar ? 0x18181c : 0x3a3f2a, band: tar ? 0x5a5a60 : 0xa82030, emblem: tar ? 'biohazard' : 'skull' }));
+    cap.scale.setScalar(4.3); cap.position.set(0, 1.25, -0.35); cap.rotation.x = -0.08; g.add(cap);
+    const ep = cachedGear('boss:ep', (M) => epaulettes(M, { el: 0.42, az: 1.2 })); ep.scale.setScalar(6.3); g.add(ep);
+    const md = cachedGear('boss:medals', (M) => medals(M, { n: 4, az: 0.8, el: -0.16 })); md.scale.setScalar(5.75); g.add(md);
+    this.kit = [cap, ep, md];
     this.light = new THREE.PointLight(this.cfg.light ?? 0xd8ff60, 0, 18, 1.8); this.light.position.set(0, 3, 6); root.add(this.light);
     // variant bosses reuse Gingivore's body, re-tinted (Smoggorath = tar-blackened plaque that breathes smog)
     if (this.cfg.tint != null) for (const u of this.us) { u.uTintC.value.set(this.cfg.tint); u.uTintA.value = this.cfg.tintA ?? 0.5; }

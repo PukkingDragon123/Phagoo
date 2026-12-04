@@ -22,6 +22,7 @@ export function glowBall(scene, x, y, z, r, color, life = 0.3) {
   m.position.set(x, y, z); m.scale.setScalar(r); scene.add(m); live.push({ m, t: 0, life, r0: r, r1: r * 2, scene, kind: 'ball' }); return m;
 }
 export function updateFx(dt) {
+  updateFxLights(dt);
   for (let i = live.length - 1; i >= 0; i--) {
     const f = live[i]; f.t += dt; const u = f.t / f.life;
     if (u >= 1) { f.scene.remove(f.m); f.m.material.dispose(); if (f.kind === 'ball') f.m.geometry.dispose(); live.splice(i, 1); continue; }
@@ -29,4 +30,16 @@ export function updateFx(dt) {
     if (f.kind === 'ring') f.m.material.uniforms.uA.value = 1 - u; else f.m.material.opacity = 1 - u;
   }
 }
-export function clearFx() { for (const f of live) f.scene.remove(f.m); live.length = 0; }
+export function clearFx() { for (const f of live) f.scene.remove(f.m); live.length = 0; for (const L of lights) { L.l.intensity = 0; L.v = 0; } }
+// Pooled flash lights (muzzle flashes, blasts). Created once up front so the light count never changes mid-fight (no shader recompiles).
+const lights = [];
+export function initFxLights(scene, n = 2) {
+  if (lights.length) { for (const L of lights) if (L.l.parent !== scene) scene.add(L.l); return; }
+  for (let i = 0; i < n; i++) { const l = new THREE.PointLight(0xffffff, 0, 7, 2); l.position.set(0, 0, -50); scene.add(l); lights.push({ l, v: 0, k: 30 }); }
+}
+// flash(x, y, z, color, intensity, range, fadeRate): grabs the dimmest pooled light
+export function flashLight(x, y, z, color, intensity = 12, range = 6, fade = 28) {
+  if (!lights.length) return; let L = lights[0]; for (const o of lights) if (o.v < L.v) L = o;
+  if (L.v > intensity) return; L.v = intensity; L.k = fade; L.l.color.set(color); L.l.distance = range; L.l.position.set(x, y, z);
+}
+export function updateFxLights(dt) { for (const L of lights) { if (L.v <= 0.01) { L.v = 0; L.l.intensity = 0; continue; } L.v *= Math.exp(-L.k * dt); L.l.intensity = L.v; } }

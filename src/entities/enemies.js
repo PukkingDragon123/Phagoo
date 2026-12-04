@@ -10,6 +10,7 @@ import { engine } from '../core/engine.js';
 import { clamp, damp, rand, TAU, angDiff, pick } from '../core/math.js';
 import { shockwave } from '../gfx/fx.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { cachedGear, enemyHat, eyepatch, ammoBelt, medals, warFlag, animateGear } from '../gfx/gear.js';
 
 const TINT = { glow: 0xfff2a0, rotten: 0x3a2a30 };
 function prep(o, opts = {}) {
@@ -53,7 +54,7 @@ export class Enemy extends Entity {
     this.maxHp = this.hp = Math.round(def.hp * vm * (o.hpMul ?? 1)); this.dmg = def.dmg * (o.dmgMul ?? 1);
     this.drag = 2.6; this.flowK = 0.4; this.mass = 1 + def.r; this.state = 'idle'; this.t = rand(0, 10); this.stunT = 0; this.weakT = 0; this.weakened = false;
     this.face = null; this.us = []; this.facing = 1; this.home = [x, y]; this.atkCd = rand(0.5, 2); this.aggro = false; this.wobble = 0; this.hitSq = 0;
-    this.model = new THREE.Group(); this.obj.add(this.model); this.build();
+    this.model = new THREE.Group(); this.obj.add(this.model); this.build(); this.dressUp();
     if (this.variant) for (const u of this.us) { u.uTintC.value.set(TINT[this.variant]); u.uTintA.value = this.variant === 'rotten' ? 0.85 : 0.35; if (this.variant === 'glow') { u.uGlow.value = 0.35; u.uGlowC.value.set(0xffe680); } }
     game.scene.add(this.obj); this.sync();
   }
@@ -104,6 +105,30 @@ export class Enemy extends Entity {
       this.light = new THREE.PointLight(0xff2080, 12, 9, 2); this.light.position.set(0, 0, 2); this.model.add(this.light);
       this.invuln = true; this.flowK = 0.1; this.drag = 2;
     }
+  }
+  // SOLDIER-LOOK: enemy-army kit on top of the germ models (visual only; unit-sphere gear scaled to each body)
+  dressUp() {
+    const T = this.type, R = this.r, roll = Math.random(), put = (parent, g, s, x = 0, y = 0, z = 0) => { g.scale.setScalar(s); g.position.set(x, y, z); parent.add(g); return g; };
+    const hat = (kind, o = {}) => cachedGear('hat:' + kind + ':' + (o.color ?? '') + ':' + (o.emblem ?? ''), (M) => enemyHat(kind, M, o));
+    const belt = (o = {}) => cachedGear('belt:' + JSON.stringify(o), (M) => ammoBelt(M, o));
+    this.gear = [];
+    if (T === 'dummy') this.gear.push(put(this.model, hat('paper'), R * 1.02));
+    else if (T === 'staph') { this.gear.push(put(this.model, hat(roll < 0.5 ? 'spike' : 'helmet', { color: 0x5a5e3a }), R * 1.02)); if (roll > 0.3) this.gear.push(put(this.model, belt(), R)); }
+    else if (T === 'strep' && this.segs) this.gear.push(put(this.segs[0].m, hat('helmet', { color: 0x4a5a32, emblem: 'redstar' }), 0.33, 0, 0.07));
+    else if (T === 'ecoli' || T === 'toxin') {
+      const s = this.r / 0.6;
+      if (T === 'ecoli') { this.gear.push(put(this.model, hat('beret', { color: 0x8a1a28 }), 0.62 * s, -0.12 * s, 0.07 * s)); if (roll < 0.6) this.gear.push(put(this.model, cachedGear('patch', (M) => eyepatch(M)), 0.46 * s * 1.05)); }
+      else { this.gear.push(put(this.model, hat('helmet', { color: 0x3a4a2a, emblem: 'biohazard' }), 0.45 * s)); this.gear.push(put(this.model, belt({ tilt: [0.2, 1.35], r: 1.0, n: 8 }), 0.44 * s)); }
+    } else if (T === 'spiro' && this.faceMesh) { const f = this.faceMesh.position; this.gear.push(put(this.model, hat('beret', { color: 0x1a2a4a, emblem: 'skull' }), 0.32, f.x - 0.05, f.y)); this.gear.push(put(this.model, cachedGear('patch', (M) => eyepatch(M)), 0.31, f.x, f.y)); }
+    else if (T === 'crab' && this.parts?.carapace) {
+      this.obj.updateMatrixWorld(true); const b = new THREE.Box3().setFromObject(this.parts.carapace), c = b.getCenter(new THREE.Vector3()), sz = b.getSize(new THREE.Vector3()); this.model.worldToLocal(c);
+      const w = Math.min(sz.x, sz.z) / Math.max(1e-3, this.model.getWorldScale(new THREE.Vector3()).x); this.gear.push(put(this.model, hat('tank'), w * 0.36, c.x, c.y + sz.y * 0.18, c.z));
+    } else if (T === 'biofilm') { this.gear.push(put(this.model, hat('officer', { color: 0x24301e, emblem: 'biohazard' }), R * 0.6, 0, R * 0.1)); this.gear.push(put(this.model, cachedGear('flag', (M) => warFlag(M)), R * 0.75, R * 0.62, R * 0.45, -0.3)); }
+    else if (T === 'spore') this.gear.push(put(this.model, hat('aviator'), R * 0.86));
+    else if (T === 'virus' && this.legs) { const head = this.body.children[0]; this.gear.push(put(head, hat('helmet', { color: 0x4a3a5a, emblem: 'skull' }), 0.43)); }
+    else if (T === 'pylori') { const s = this.r / 0.55; this.gear.push(put(this.model, hat('beret', { color: 0x8a1a22 }), 0.4 * s, 0, 0.02 * s)); }
+    else if (T === 'mite') { this.gear.push(put(this.model, hat('peaked', { color: 0x4a3a24, emblem: 'star' }), R * 0.62, R * 0.08, R * 0.1)); this.gear.push(put(this.model, cachedGear('medals3', (M) => medals(M, { n: 3, az: 0.5, el: -0.22 })), R * 0.86)); }
+    else if (T === 'shadow') this.gear.push(put(this.model, hat('peaked', { color: 0x14101a, emblem: 'skull' }), R * 0.95, 0, R * 0.12));
   }
   sync() { this.obj.position.set(this.x, this.y, 0); }
   get weakAt() { return this.maxHp * 0.3; }
@@ -262,6 +287,7 @@ export class Enemy extends Entity {
     if (T === 'mite' && this.legs) { const walk = Math.min(1, Math.hypot(this.vx, this.vy) / 2 + 0.25); this.model.scale.x *= this.facing; this.legs.forEach((l, i) => (l.rotation.z = Math.sin(t * 13 * walk + i * 1.6) * 0.4)); if (this.state === 'cwind') this.model.rotation.z = Math.sin(t * 40) * 0.05; }
     if (T === 'shadow' && this.tendrils) this.tendrils.forEach((tt, i) => { tt.rotation.z = Math.sin(t * 1.5 + i) * 0.3; tt.rotation.x = Math.cos(t * 1.1 + i) * 0.2; });
     if (this.weakened) this.model.rotation.z = Math.sin(t * 8) * 0.15;
+    if (T === 'biofilm' && this.gear?.length) animateGear(this.gear[1], dt, t);
   }
   takeHit(h, src) {
     if (!this.alive || this.grabbed) return false;

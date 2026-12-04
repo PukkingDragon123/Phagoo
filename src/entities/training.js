@@ -8,6 +8,11 @@ import { particles } from '../gfx/particles.js';
 import { shockwave } from '../gfx/fx.js';
 import { engine } from '../core/engine.js';
 import { damp, rand, pick, clamp } from '../core/math.js';
+import { cachedGear, enemyHat } from '../gfx/gear.js';
+import { decal } from '../gfx/kit.js';
+import { decalTex } from '../gfx/textures.js';
+// SOLDIER-LOOK: boot-camp kit (helmet + target on the bag, beret on the fat ball, mini helmets on the bowling blobs)
+const gymHat = (kind, o = {}) => cachedGear('gym:' + kind + ':' + (o.color ?? ''), (M) => enemyHat(kind, M, o));
 
 export class TrainingProp extends Entity {
   constructor(game, kind, x, y, o = {}) {
@@ -21,15 +26,19 @@ export class TrainingProp extends Entity {
       const box = new THREE.Box3().setFromObject(bag), h = box.max.y - box.min.y || 2, s = 2.2 / h; bag.scale.setScalar(s); bag.position.y = -3.2 - (box.min.y + box.max.y) / 2 * s; cord.scale.setScalar(s);
       prep(bag, { rough: 0.45, wobble: 0.03, sheen: 0xffe8a0 }); prep(cord, { rough: 0.5 }); piv.add(bag, cord); this.bag = bag;
       this.face = new Face({ size: 128, eyeSize: 0.9, ink: '#3a2006' }); this.face.set('smug'); const fm = faceDecal(this.face, 0.95, 1.1); fm.position.y = -3.2; piv.add(fm);
+      const hh = gymHat('helmet', { color: 0x5a6038 }); hh.scale.setScalar(0.86); hh.position.set(0, -3.05, 0); piv.add(hh);
+      const tg = decal(decalTex('target'), 0.62, 0.62, { lit: true }); tg.position.set(0, -3.95, 0.86); tg.rotation.x = 0.22; piv.add(tg);
     } else if (kind === 'fatbag') {
       this.flowK = 0; this.mass = 1e3; this.drag = 20; this.pushable = false;
       const m = part('fat_deposit', 'fat', () => new THREE.Mesh(new THREE.IcosahedronGeometry(1.3, 1))); const box = new THREE.Box3().setFromObject(m), s = 2.8 / Math.max(0.5, box.max.x - box.min.x); m.scale.setScalar(s); prep(m, { rough: 0.25, wobble: 0.06, sheen: 0xfff0a0 }); this.obj.add(m); this.m = m;
       this.face = new Face({ size: 128, eyeSize: 1, ink: '#3a2a06' }); this.face.set('smug'); this.obj.add(faceDecal(this.face, 1.36, 1.1));
+      const bt = gymHat('beret', { color: 0x7a1a26 }); bt.scale.setScalar(1.3); this.obj.add(bt);
       this.ring = new THREE.Mesh(new THREE.TorusGeometry(1.75, 0.05, 4, 12), new THREE.MeshBasicMaterial({ color: 0xffd36b, transparent: true, opacity: 0.7, toneMapped: false })); this.obj.add(this.ring);
     } else {
       this.flowK = 0.2; this.mass = 0.7; this.drag = 1.4; this.bounce = 0.8;
       const m = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 7), cellMaterial({ color: pick([0xffd8a8, 0xc8f0ff, 0xffc8e8, 0xd8ffb8]), sheen: 0xffffff, opacity: 0.92, core: 0.6, wobble: 0.06 })); m.castShadow = true; this.obj.add(m); this.m = m; this.us.push(m.material.userData.u);
       this.face = new Face({ size: 128, eyeSize: 0.9 }); this.face.set(pick(['happy', 'neutral', 'sleepy'])); this.obj.add(faceDecal(this.face, 0.51, 1.2));
+      const hh = gymHat('helmet', { color: pick([0x5a6038, 0x4a5a6a, 0x6a5a3a]) }); hh.scale.setScalar(0.5); this.obj.add(hh);
     }
     game.scene.add(this.obj); this.sync();
   }

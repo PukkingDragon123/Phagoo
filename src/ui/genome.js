@@ -41,7 +41,7 @@ const human = (id) => String(id).replace(/_/g, ' ').replace(/\b\w/g, (c) => c.to
 const shortName = (s) => (String(s).length > 12 && String(s).includes(' ') ? String(s).split(' ').pop() : String(s));
 const lvOf = (id) => S.mutations?.[id]?.lv || 0;
 const owned = () => Object.keys(S.mutations || {}).filter((id) => MUTATIONS[id] && lvOf(id) > 0);
-const FONT = () => { try { return getComputedStyle(document.documentElement).getPropertyValue('--disp').trim() || "'Pixelify Sans', monospace"; } catch { return "'Pixelify Sans', monospace"; } };
+const FONT = () => "'Canned', 'Blocky', monospace"; // BIO-OPS display pixel font (crisp at its native 10px)
 const rgb = (hex) => { const n = parseInt(String(hex).replace('#', ''), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; };
 const css = ([r, g, b]) => `rgb(${clamp(Math.round(r), 0, 255)},${clamp(Math.round(g), 0, 255)},${clamp(Math.round(b), 0, 255)})`;
 const shade = (hex, k) => { const c = rgb(hex); return css(k <= 1 ? c.map((v) => v * k) : c.map((v) => v + (255 - v) * (k - 1))); };
@@ -128,13 +128,13 @@ function pixLabel(lines) { // lines: { t, s (px), c, w } text  |  { pips, on, c 
   const fam = FONT(), L = []; let W = 0, H = 0;
   for (const l of lines) {
     if (l.pips) { const w = l.pips * 4 - 1; L.push({ ...l, w, h: 3 }); W = Math.max(W, w); H += 5; continue; }
-    _mc.font = `${l.w || 600} ${l.s}px ${fam}`; const w = Math.ceil(_mc.measureText(l.t).width); L.push({ ...l, w, h: l.s }); W = Math.max(W, w); H += l.s + 1;
+    _mc.font = `${l.w || 400} ${l.s}px ${fam}`; const w = Math.ceil(_mc.measureText(l.t).width); L.push({ ...l, w, h: l.s }); W = Math.max(W, w); H += l.s + 1;
   }
   const c = cv(W + 4, H + 3), g = c.getContext('2d', { willReadFrequently: true }); let y = 2;
   for (const l of L) {
     const x = Math.round((c.width - l.w) / 2);
     if (l.pips) { for (let i = 0; i < l.pips; i++) { g.fillStyle = i < l.on ? l.c : '#4a4458'; g.fillRect(x + i * 4, y, 3, 3); } y += 5; continue; }
-    g.font = `${l.w || 600} ${l.s}px ${fam}`; g.textBaseline = 'middle'; g.fillStyle = l.c || '#fff'; g.fillText(l.t, x, y + Math.round(l.s / 2)); y += l.s + 1;
+    g.font = `${l.w || 400} ${l.s}px ${fam}`; g.textBaseline = 'middle'; g.fillStyle = l.c || '#fff'; g.fillText(l.t, x, y + Math.round(l.s / 2)); y += l.s + 1;
   }
   return outline1(c);
 }
@@ -345,7 +345,7 @@ export class GenomeScreen {
     // the game's pixel pass (dither palette + sel-out) as the last pass, so the genome reads like the rest of the game
     const PE = engine.paint?.constructor; this.paintFx = null;
     if (PE && PE !== Object) { try { this.paintFx = new PE(); c.addPass(new EffectPass(this.cam, this.paintFx)); } catch (e) { console.warn('genome pixel pass', e); this.paintFx = null; } }
-    try { document.fonts?.load?.(`600 10px ${FONT()}`).then(() => this.relabel(), () => {}); document.fonts?.ready?.then(() => this.relabel()); } catch {}
+    try { document.fonts?.load?.(`10px ${FONT()}`).then(() => this.relabel(), () => {}); document.fonts?.ready?.then(() => this.relabel()); } catch {}
     this.built = true;
   }
   relabel() { for (const l of [this.coreLab, this.hovLab, ...(this.hubs || []).map((h) => h.lab)]) if (l) l.key = null; this.labDirty = true; }
@@ -529,7 +529,7 @@ export class GenomeScreen {
       <div class="gn-title"><h1>GENOME</h1><p class="gn-sub"></p></div>
       <div class="gn-res"></div>
       <div class="gn-hint"><b>DRAG</b> PAN <i></i> <b>WHEEL</b> ZOOM <i></i> <b>CLICK</b> GENE</div>
-      <aside class="gn-card"><button class="gn-x" data-act="clear" data-tip="Overview|Back to the whole genome"><img src="${sprite('cross')}" alt=""></button><div class="gn-cbody"></div></aside>
+      <aside class="gn-card"><button class="gn-x" data-act="clear" data-tip="Overview|Back to the whole genome"><img src="${sprite('cross', '#fff7ec')}" alt=""></button><div class="gn-cbody"></div></aside>
       <footer class="gn-dock"></footer>
       <div class="gn-tag"><kbd>TAB</kbd><span>CLOSE</span></div>
       <div class="gn-tip"></div><img class="gn-ghost" alt="">`;
@@ -588,7 +588,7 @@ export class GenomeScreen {
     this.anim = [...this.cbody.querySelectorAll('img[data-anim]')];
   }
   head(icon, col, kicker, name, extra = '') { return `<div class="gn-head"><div class="gn-ico" style="--c:${col}">${icon === '#splice' ? `<img class="nat" src="${spliceSprite(3)}" alt="">` : `<img data-anim="${icon || ''}" src="${hasIcon(icon) ? iconURL(icon, 80) : sprite('star', '#c8c0d8')}" alt="">`}</div><div class="gn-ht"><small><i class="gn-sw" style="--c:${col}"></i>${kicker}</small><h2>${esc(name)}</h2>${extra}</div></div>`; }
-  costHtml(cost) { return `<div class="gn-costs">${Object.entries(cost || {}).map(([k, v]) => { const h = have(k), ok = h >= v; return `<div class="gn-cost${ok ? '' : ' short'}"><img src="${iconURL(k, 20)}" alt=""><span class="nm">${MAT_NAME[k] || human(k)}</span><span class="hv">${nice(h)}</span><span class="sl">/</span><span class="nd">${v}</span>${ok ? `<img class="ck" src="${sprite('check', '#1a8a3a')}" alt="">` : `<img class="ck" src="${sprite('cross', '#d0213a')}" alt="">`}</div>`; }).join('')}</div>`; }
+  costHtml(cost) { return `<div class="gn-costs">${Object.entries(cost || {}).map(([k, v]) => { const h = have(k), ok = h >= v; return `<div class="gn-cost${ok ? '' : ' short'}"><img src="${iconURL(k, 20)}" alt=""><span class="nm">${MAT_NAME[k] || human(k)}</span><span class="hv">${nice(h)}</span><span class="sl">/</span><span class="nd">${v}</span>${ok ? `<img class="ck" src="${sprite('check', '#9dff5a')}" alt="">` : `<img class="ck" src="${sprite('cross', '#ff5a6a')}" alt="">`}</div>`; }).join('')}</div>`; }
   cardOverview() {
     let tot = 0, got = 0; for (const nd of this.nodes.values()) { tot++; if (S.nodes?.[nd.id]) got++; } const st = stats();
     const rows = this.parts.map((p) => { const n = p.nodes.length, k = p.nodes.filter((x) => S.nodes?.[x.id]).length, av = p.nodes.filter((x) => this.nodeState(x).avail).length; return `<li><button class="gn-prow" data-act="hub" data-pk="${p.pk}" style="--c:${p.col}"><i class="gn-sw"></i><span class="nm">${esc(p.P.name)}</span><span class="gn-seg">${Array.from({ length: n }, (_, j) => `<i class="${j < k ? 'on' : ''}"></i>`).join('')}</span><span class="ct">${k}/${n}</span>${av && k < n ? `<b class="gn-new" title="">${av}</b>` : ''}</button></li>`; }).join('');
@@ -603,10 +603,10 @@ export class GenomeScreen {
     const st = this.nodeState(nd), n = nd.n, P = nd.part.P, reqs = (n.req || []).map((r) => this.nodes.get(r)).filter(Boolean);
     const badge = st.own ? `<b class="gn-st own" style="--c:${nd.col}">EXPRESSED</b>` : st.avail ? `<b class="gn-st avail">${st.afford ? 'READY' : 'AVAILABLE'}</b>` : `<b class="gn-st lock"><img src="${sprite('lock', '#fff')}" alt="">LOCKED</b>`;
     const missing = reqs.filter((r) => !S.nodes?.[r.id]).map((r) => r.n.name);
-    const btn = st.own ? `<button class="gn-btn done" disabled><span><img src="${sprite('check', '#1a8a3a')}" alt="">Expressed</span></button>` : !st.reqOk ? `<button class="gn-btn" disabled><span>Needs ${esc(missing.join(' + '))}</span></button>` : `<button class="gn-btn go${st.afford ? '' : ' poor'}" data-act="buy" data-id="${nd.id}" style="--c:${nd.col}"${st.afford ? '' : ' aria-disabled="true"'}><span>Express gene <kbd>E</kbd></span></button>`;
+    const btn = st.own ? `<button class="gn-btn done" disabled><span><img src="${sprite('check', '#9dff5a')}" alt="">Expressed</span></button>` : !st.reqOk ? `<button class="gn-btn" disabled><span>Needs ${esc(missing.join(' + '))}</span></button>` : `<button class="gn-btn go${st.afford ? '' : ' poor'}" data-act="buy" data-id="${nd.id}" style="--c:${nd.col}"${st.afford ? '' : ' aria-disabled="true"'}><span>Express gene <kbd>E</kbd></span></button>`;
     return `${this.head(nd.icon, nd.col, esc(shortName(P.name).toUpperCase()), n.name, `<div class="gn-chipsr">${badge}<b class="gn-st tier">TIER ${ROMAN[nd.tier] || nd.tier + 1}</b></div>`)}
       <p class="gn-desc">${esc(n.desc)}</p>
-      ${reqs.length ? `<h5>REQUIRES</h5><ul class="gn-reqs">${reqs.map((r) => `<li class="${S.nodes?.[r.id] ? 'ok' : 'no'}"><button data-act="node" data-id="${r.id}"><img src="${S.nodes?.[r.id] ? sprite('check', '#1a8a3a') : sprite('cross', '#d0213a')}" alt="">${esc(r.n.name)}</button></li>`).join('')}</ul>` : `<h5>REQUIRES</h5><ul class="gn-reqs"><li class="ok"><span><img src="${sprite('check', '#1a8a3a')}" alt="">Root gene of ${esc(P.name)}</span></li></ul>`}
+      ${reqs.length ? `<h5>REQUIRES</h5><ul class="gn-reqs">${reqs.map((r) => `<li class="${S.nodes?.[r.id] ? 'ok' : 'no'}"><button data-act="node" data-id="${r.id}"><img src="${S.nodes?.[r.id] ? sprite('check', '#9dff5a') : sprite('cross', '#ff5a6a')}" alt="">${esc(r.n.name)}</button></li>`).join('')}</ul>` : `<h5>REQUIRES</h5><ul class="gn-reqs"><li class="ok"><span><img src="${sprite('check', '#9dff5a')}" alt="">Root gene of ${esc(P.name)}</span></li></ul>`}
       ${st.own ? '' : `<h5>COST</h5>${this.costHtml(n.cost)}`}
       <div class="gn-act">${btn}</div>`;
   }
@@ -648,8 +648,8 @@ export class GenomeScreen {
     const recs = MERGES.map((M, i) => [M, i, this.recipe(M)]).filter(([, , r]) => r);
     return `${this.head('#splice', '#ffe14a', 'GENE SPLICER', 'Splice genes')}<p class="gn-desc">Fuse two genes into a brand-new mutation. The ingredients stay yours.</p>
       ${recs.map(([M, i, r]) => `<div class="gn-rec${r.done ? ' done' : r.ok ? ' ok' : ''}"><div class="gn-form"><button data-act="mut" data-id="${M.a}" data-tip="${esc(r.A?.name || human(M.a))}|"><img src="${iconURL(r.A?.icon || M.a, 40)}" alt=""></button><b>+</b><button ${r.B ? `data-act="mut" data-id="${M.b}"` : ''} data-tip="${esc(r.B?.name || human(M.b))}|${r.B ? '' : 'Innate move'}"><img src="${iconURL(r.B?.icon || M.b, 40)}" alt=""></button><b>=</b><button class="out" data-act="mut" data-id="${M.out}" data-tip="${esc(r.O.name)}|${r.O.type.toUpperCase()}"><img src="${iconURL(r.O.icon, 40)}" alt=""></button></div>
-        <h3>${esc(r.O.name)}</h3><ul class="gn-reqs"><li class="${r.haveA ? 'ok' : 'no'}"><span><img src="${r.haveA ? sprite('check', '#1a8a3a') : sprite('cross', '#d0213a')}" alt="">${esc(r.A?.name || human(M.a))} LV ${M.need}${r.haveA ? '' : ` <em>(you: ${r.la ? 'LV ' + r.la : 'none'})</em>`}</span></li><li class="${r.haveB ? 'ok' : 'no'}"><span><img src="${r.haveB ? sprite('check', '#1a8a3a') : sprite('cross', '#d0213a')}" alt="">${esc(r.B?.name || human(M.b))}${r.B ? '' : ' (innate)'}</span></li></ul>
-        ${r.done ? '' : this.costHtml(M.cost)}<div class="gn-act">${r.done ? `<button class="gn-btn done" disabled><span><img src="${sprite('check', '#1a8a3a')}" alt="">Spliced</span></button>` : r.ok ? `<button class="gn-btn go" data-act="splice" data-m="${i}" style="--c:#ffe14a"><span>Splice</span></button>` : `<button class="gn-btn" disabled><span>${esc(r.why)}</span></button>`}</div></div>`).join('') || '<p class="gn-foot">No recipes known.</p>'}`;
+        <h3>${esc(r.O.name)}</h3><ul class="gn-reqs"><li class="${r.haveA ? 'ok' : 'no'}"><span><img src="${r.haveA ? sprite('check', '#9dff5a') : sprite('cross', '#ff5a6a')}" alt="">${esc(r.A?.name || human(M.a))} LV ${M.need}${r.haveA ? '' : ` <em>(you: ${r.la ? 'LV ' + r.la : 'none'})</em>`}</span></li><li class="${r.haveB ? 'ok' : 'no'}"><span><img src="${r.haveB ? sprite('check', '#9dff5a') : sprite('cross', '#ff5a6a')}" alt="">${esc(r.B?.name || human(M.b))}${r.B ? '' : ' (innate)'}</span></li></ul>
+        ${r.done ? '' : this.costHtml(M.cost)}<div class="gn-act">${r.done ? `<button class="gn-btn done" disabled><span><img src="${sprite('check', '#9dff5a')}" alt="">Spliced</span></button>` : r.ok ? `<button class="gn-btn go" data-act="splice" data-m="${i}" style="--c:#ffe14a"><span>Splice</span></button>` : `<button class="gn-btn" disabled><span>${esc(r.why)}</span></button>`}</div></div>`).join('') || '<p class="gn-foot">No recipes known.</p>'}`;
   }
   select(sel, { focus = false, quiet = false } = {}) {
     const same = JSON.stringify(sel) === JSON.stringify(this.sel); this.sel = sel; this.selDirty = !same; if (!quiet) sfx(sel ? 'ui_click' : 'ui_back', { vol: 0.7 }); this.interacted();
@@ -881,7 +881,7 @@ export class GenomeScreen {
     this.hover = h; this.ui.cursor?.classList.toggle('gn-hot', !!h || !!this.lastHov);
   }
   tickLabels() {
-    if (!this.bw || !this.hubs) return; const fs = 9, it = this.phase === 'tree' ? this.it : 9, boxes = []; let mw = 0, mh = 0;
+    if (!this.bw || !this.hubs) return; const fs = 10, it = this.phase === 'tree' ? this.it : 9, boxes = []; let mw = 0, mh = 0;
     // chromosome dial: names sit just outside the envelope, anchored radially (Circos style)
     for (const h of this.hubs) {
       const n = h.n ?? h.part.nodes.length, k = h.k ?? 0, done = n && k >= n, nm = shortName(h.part.P.name).toUpperCase();

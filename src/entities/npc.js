@@ -8,6 +8,10 @@ import { Face, faceDecal } from '../gfx/face.js';
 import { particles } from '../gfx/particles.js';
 import { damp, rand, clamp, TAU } from '../core/math.js';
 import { engine } from '../core/engine.js';
+import { cachedGear, enemyHat, armband } from '../gfx/gear.js';
+
+// SOLDIER-LOOK: shared unit-sphere headgear for the cast (drill-sergeant parents, T-cell troopers, field medic)
+const npcHat = (kind, o = {}) => cachedGear('npc:' + kind + ':' + (o.color ?? '') + ':' + (o.emblem ?? ''), (M) => enemyHat(kind, M, o));
 
 export class CellNPC extends Entity {
   constructor(game, x, y, o = {}) {
@@ -15,6 +19,10 @@ export class CellNPC extends Entity {
     this.name = o.name || 'Cell'; this.voice = o.voice || 'npc'; this.team = 'npc'; this.flowK = o.flowK ?? 0.3; this.drag = 3; this.o = o;
     this.model = new CellModel({ R: o.R ?? 0.6, face: o.face || {}, scene: game.scene, color: o.color ?? 0xf7f3ff, sheen: o.sheen ?? 0xc9b8ff, opacity: o.opacity ?? 0.9 });
     if (o.puffs) this.model.addPuffs(); if (o.hat) this.model.addHat(o.hat);
+    const nm = this.name, put = (g, sc, x = 0, y = 0, z = 0, rz = 0) => { g.scale.setScalar(sc); g.position.set(x, y, z); g.rotation.z = rz; this.model.bodyScale.add(g); return g; };
+    if (nm === 'Papa Phago') this.kit = put(npcHat('drill'), 1.0);
+    else if (nm === 'Mama Cyta') this.kit = put(npcHat('drill', { color: 0xc98aa4 }), 0.82, 0.05, 0.16, 0, -0.12);
+    else if (nm === 'T-Cell') this.kit = put(npcHat('helmet', { color: 0x3a4a6e, band: 0x1e2638, emblem: 'star' }), 1.0);
     this.obj.add(this.model.root); game.scene.add(this.obj);
     this.goal = null; this.speed = o.speed ?? 4; this.talkable = !!o.onTalk; this.onTalk = o.onTalk; this.lookAt = null; this.arms = null; this.headH = (o.R ?? 0.6) * 1.6; this.sync();
   }
@@ -45,7 +53,8 @@ export class Firefighter extends Entity {
     for (const s of ['L', 'R']) { const a = this.parts['arm_' + s], f = this.parts['fist_' + s]; if (a && f && f.parent !== a) a.attach(f); }
     this.us = []; body.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { rough: 0.3, wobble: 0.015, sheen: 0xffb0a0 }); c.castShadow = true; this.us.push(c.material.userData.u); } });
     const helm = new THREE.Group(); for (const n of ['helmet', 'badge']) { const p = partInPlace('fire_helmet', n); if (p) helm.add(p); } helm.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { rough: 0.2, sheen: 0xffffff }); c.castShadow = true; } });
-    helm.position.set(0, 1.55, 0.05); helm.scale.setScalar(1.15); body.add(helm); this.helmet = helm;
+    helm.position.set(0, 1.55, 0.05); helm.scale.setScalar(1.15); body.add(helm); helm.visible = false; // drill-sergeant campaign hat replaces the fire helmet
+    const drill = npcHat('drill', { color: 0xa8864e }); drill.scale.setScalar(2.05); drill.position.set(0, 0.12, 0.02); body.add(drill); this.helmet = drill;
     this.face = new Face({ size: 256, brows: true, browThick: 1.4, eyeSize: 0.85, eyeGap: 1.1, ink: '#1a0606', cheeks: '#ff6a5a' }); this.face.set('happy');
     const fm = faceDecal(this.face, 2.25, 1.1); fm.position.y = 0.25; body.add(fm);
     game.scene.add(this.obj); this.pose = 'idle'; this.poseT = 0; this.t = 0; this.headH = 2.2; this.goal = null; this.speed = 5; this.talkable = false; this.sync();
@@ -83,6 +92,9 @@ export class Nurse extends Entity {
     for (const n of ['nurse_body', 'nurse_cap', 'syringe', 'bag']) { const p = partInPlace('nurse', n); if (p) { this.parts[n] = p; g.add(p); } }
     if (!this.parts.nurse_body) { const b = new THREE.Mesh(new THREE.SphereGeometry(1.1, 10, 7)); g.add(b); this.parts.nurse_body = b; }
     this.us = []; g.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { rough: 0.3, wobble: 0.02, sheen: 0xffc0e0, cell: c.name === 'nurse_body', opacity: c.name === 'nurse_body' ? 0.95 : 1, core: 0.8 }); c.castShadow = true; this.us.push(c.material.userData.u); } });
+    // (added after the GLB material upgrade so the toon gear keeps its own materials)
+    if (this.parts.nurse_cap) this.parts.nurse_cap.visible = false; // field medic: red-cross helmet + armband
+    const mh = npcHat('medic'); mh.scale.setScalar(1.12); g.add(mh); const ab = cachedGear('npc:armband', (M) => armband(M, { y: -0.3, r: 1.0 })); ab.scale.setScalar(1.1); g.add(ab); this.kit = [mh, ab];
     this.face = new Face({ size: 256, lashes: true, eyeSize: 1.1, cheeks: '#ff8ab0', ink: '#2a0a1a' }); this.face.set('happy'); this.face.cur.blush = 0.6;
     const fm = faceDecal(this.face, 1.13, 1.2); g.add(fm);
     this.light = new THREE.PointLight(0xffc8e0, 8, 7, 2); this.light.position.set(0, 1.5, 2); this.obj.add(this.light);

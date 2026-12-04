@@ -32,6 +32,37 @@ function buildAtlas() {
   add('crumb', 2, (g, f) => { circle(g, 8, 8, 2 + f, '#ffffff'); px(g, 7, 7, '#fff'); });
   add('blood', 3, (g, f) => { circle(g, 8, 8, 4 - f, '#c8102e'); px(g, 7, 6, '#ff6a7a'); });
   add('z', 1, (g) => { for (let x = 4; x < 12; x++) { px(g, x, 4, '#fff'); px(g, x, 11, '#fff'); } for (let i = 0; i < 8; i++) px(g, 11 - i, 4 + i, '#fff'); });
+  // ---- gun FX (hard-edged pixel shapes, drawn near-white so the instance colour tints them; +x = travel/aim direction) ----
+  const rect = (g, x, y, w, h, c) => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+  add('muzzle', 3, (g, f) => { // side-on muzzle flash: hot core, long forward tongue, two swept side petals
+    const W = '#ffffff', Y = '#fff6d8', O = '#ffe2a8', len = [15, 12, 8][f], core = [3, 2, 1][f];
+    for (let x = 3; x <= len; x++) { const k = (x - 3) / Math.max(1, len - 3), h = Math.round((1 - k) * (f ? 1.6 : 2.6)); for (let y = -h; y <= h; y++) px(g, x, 8 + y, k < 0.35 ? W : k < 0.7 ? Y : O); }
+    const pl = [6, 4, 2][f]; for (let i = 0; i < pl; i++) { px(g, 4 + i, 8 - 2 - i, i < 2 ? Y : O); px(g, 4 + i, 8 + 2 + i, i < 2 ? Y : O); if (f < 2) { px(g, 5 + i, 8 - 2 - i, O); px(g, 5 + i, 8 + 2 + i, O); } }
+    for (let x = 0; x < 3 - f; x++) px(g, x + 1, 8, O);
+    circle(g, 5, 8, core + 1, Y); circle(g, 5, 8, core, W);
+  });
+  add('boom', 4, (g, f) => { // chunky pixel explosion: filled burst → ring of lumps → scattered puffs
+    const W = '#ffffff', L = '#f2f2f2', M = '#cfcfcf', D = '#a8a8a8';
+    if (f === 0) { circle(g, 8, 8, 6, M); circle(g, 8, 8, 5, L); circle(g, 8, 8, 3, W); for (let i = 0; i < 8; i++) { const a = (i * TAU) / 8; circle(g, 8 + Math.round(Math.cos(a) * 6), 8 + Math.round(Math.sin(a) * 6), 1, L); } }
+    else if (f === 1) { for (let i = 0; i < 10; i++) { const a = (i * TAU) / 10 + 0.2; circle(g, 8 + Math.round(Math.cos(a) * 5), 8 + Math.round(Math.sin(a) * 5), 2, i % 2 ? L : M); } circle(g, 8, 8, 3, W); }
+    else if (f === 2) { for (let i = 0; i < 9; i++) { const a = (i * TAU) / 9 + 0.5, x = 8 + Math.round(Math.cos(a) * 6), y = 8 + Math.round(Math.sin(a) * 6); rect(g, x - 1, y - 1, i % 3 ? 3 : 2, 2, i % 2 ? M : D); if (i % 3) px(g, x, y + 1, D); } }
+    else { for (let i = 0; i < 7; i++) { const a = (i * TAU) / 7 + 1, x = 8 + Math.round(Math.cos(a) * 7), y = 8 + Math.round(Math.sin(a) * 7); rect(g, x, y, 2, 1, D); if (i % 2) px(g, x + 1, y + 1, D); } }
+  });
+  add('hole', 1, (g) => { circle(g, 8, 8, 3, '#ffffffaa'); circle(g, 8, 8, 2, '#ffffff'); px(g, 6, 5, '#ffffff66'); px(g, 11, 9, '#ffffff66'); px(g, 5, 10, '#ffffff66'); }); // tinted dark: scorch/puncture decal
+  add('chip', 2, (g, f) => { const s = 3 - f; rect(g, 8 - 1, 8 - 1, s, s, '#ffffff'); px(g, 7, 7, '#ffffff'); if (!f) px(g, 9, 9, '#d8d8d8'); });
+  add('puff', 4, (g, f) => { // dithered pixel smoke puff (no soft alpha)
+    const r = 2 + f * 1.3; for (let y = -7; y <= 7; y++) for (let x = -7; x <= 7; x++) { const d = Math.hypot(x, y); if (d <= r && (d < r - 1.4 || (x + y + f) % 2 === 0) && !(f === 3 && (x * 3 + y) % 3 === 0)) px(g, 8 + x, 8 + y, d < r * 0.5 ? '#ffffff' : '#dcdcdc'); }
+  });
+  add('tag', 1, (g) => { // Y-shaped antibody "tag"
+    const W = '#ffffff', E = '#bfefff'; for (let y = 8; y < 14; y++) { px(g, 7, y, W); px(g, 8, y, W); }
+    for (let i = 0; i < 5; i++) { px(g, 7 - i, 7 - i, W); px(g, 6 - i, 7 - i, E); px(g, 8 + i, 7 - i, W); px(g, 9 + i, 7 - i, E); }
+  });
+  add('ammo', 1, (g) => { // a single bullet round
+    for (let y = 4; y < 13; y++) for (let x = 6; x < 10; x++) px(g, x, y, y < 7 ? '#ffe9b0' : y > 10 ? '#b8862e' : '#e8b850');
+    px(g, 7, 3, '#ffe9b0'); px(g, 8, 3, '#ffe9b0'); for (let y = 5; y < 11; y++) px(g, 6, y, '#fff6d0');
+  });
+  add('slash', 2, (g, f) => { const c = f ? '#e0e0e0' : '#ffffff'; for (let i = -6 + f * 2; i <= 6 - f * 2; i++) { px(g, 8 + i, 8 + i, c); px(g, 8 + i, 8 - i, c); } }); // crit X
+  add('line', 1, (g) => { for (let x = 2; x < 15; x++) px(g, x, 8, x > 10 ? '#ffffff' : '#d8d8d8'); px(g, 14, 7, '#fff'); px(g, 14, 9, '#fff'); }); // hard streak spark
   atlasTex = new THREE.CanvasTexture(c); atlasTex.magFilter = THREE.NearestFilter; atlasTex.minFilter = THREE.NearestFilter; atlasTex.generateMipmaps = false; atlasTex.colorSpace = THREE.SRGBColorSpace;
 }
 
@@ -61,10 +92,10 @@ class Particles {
   spawn(name, o) {
     const s = SPR[name]; if (!s) return; const L = o.add ? this.add : this.alpha; if (L.list.length >= MAX) L.list.shift();
     const c = new THREE.Color(o.color ?? 0xffffff);
-    L.list.push({ s, x: o.x, y: o.y, z: o.z ?? 0.8, vx: o.vx ?? 0, vy: o.vy ?? 0, vz: o.vz ?? 0, t: 0, life: o.life ?? 0.6, size: o.size ?? 0.4, size1: o.size1 ?? o.size ?? 0.4, r: c.r, g: c.g, b: c.b, a: o.alpha ?? 1, rot: o.rot ?? 0, vr: o.vr ?? 0, grav: o.grav ?? 0, drag: o.drag ?? 1.5, anim: o.anim ?? 'life', fps: o.fps ?? 10, fade: o.fade ?? true, follow: o.follow });
+    L.list.push({ s, x: o.x, y: o.y, z: o.z ?? 0.8, vx: o.vx ?? 0, vy: o.vy ?? 0, vz: o.vz ?? 0, t: 0, life: o.life ?? 0.6, size: o.size ?? 0.4, size1: o.size1 ?? o.size ?? 0.4, r: c.r, g: c.g, b: c.b, a: o.alpha ?? 1, rot: o.rot ?? 0, vr: o.vr ?? 0, grav: o.grav ?? 0, drag: o.drag ?? 1.5, anim: o.anim ?? 'life', fps: o.fps ?? 10, fade: o.fade ?? true, follow: o.follow, al: o.align ?? name === 'line' });
   }
   burst(name, x, y, n, o = {}) {
-    for (let i = 0; i < n; i++) { const a = o.dir !== undefined ? o.dir + rand(-o.spread ?? -0.5, o.spread ?? 0.5) : rand(0, TAU), sp = rand(o.speed?.[0] ?? 2, o.speed?.[1] ?? 6); this.spawn(name, { ...o, x: x + rand(-0.1, 0.1), y: y + rand(-0.1, 0.1), z: (o.z ?? 0.8) + rand(-0.3, 0.3), vx: Math.cos(a) * sp + (o.vx ?? 0), vy: Math.sin(a) * sp + (o.vy ?? 0), rot: o.spin ? rand(0, TAU) : 0, vr: o.spin ? rand(-6, 6) : 0, life: (o.life ?? 0.6) * rand(0.7, 1.2), size: (o.size ?? 0.4) * rand(0.8, 1.2) }); }
+    for (let i = 0; i < n; i++) { const a = o.dir !== undefined ? o.dir + rand(-(o.spread ?? 0.5), o.spread ?? 0.5) : rand(0, TAU), sp = rand(o.speed?.[0] ?? 2, o.speed?.[1] ?? 6); this.spawn(name, { ...o, x: x + rand(-0.1, 0.1), y: y + rand(-0.1, 0.1), z: (o.z ?? 0.8) + rand(-0.3, 0.3), vx: Math.cos(a) * sp + (o.vx ?? 0), vy: Math.sin(a) * sp + (o.vy ?? 0), rot: o.spin ? rand(0, TAU) : 0, vr: o.spin ? rand(-6, 6) : 0, life: (o.life ?? 0.6) * rand(0.7, 1.2), size: (o.size ?? 0.4) * rand(0.8, 1.2) }); }
   }
   impact(x, y, dir = 0, power = 1, color = 0xffffff) {
     this.spawn('star', { x, y, z: 1.2, life: 0.22, size: 1.1 * power, size1: 1.5 * power, add: true, color });
@@ -78,7 +109,7 @@ class Particles {
       for (let i = L.list.length - 1; i >= 0; i--) { const p = L.list[i]; p.t += dt; if (p.t >= p.life) { L.list.splice(i, 1); } }
       for (const p of L.list) {
         const k = Math.exp(-p.drag * dt); p.vx *= k; p.vy *= k; p.vz *= k; p.vy += p.grav * dt;
-        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rot += p.vr * dt;
+        p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rot += p.vr * dt; if (p.al && (p.vx || p.vy)) p.rot = Math.atan2(p.vy, p.vx); // streaks point along their motion
         if (p.follow) { p.x += p.follow.dx || 0; }
         const u = p.t / p.life, sz = p.size + (p.size1 - p.size) * u;
         const fr = p.anim === 'loop' ? Math.floor(p.t * p.fps) % p.s.n : Math.min(p.s.n - 1, Math.floor(u * p.s.n));

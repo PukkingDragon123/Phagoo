@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { engine } from '../core/engine.js';
 import { Room, THEMES } from '../world/level.js';
 import { CellModel } from '../entities/cellModel.js';
+import { S } from '../game/state.js';
 import { geometryOf, materialOf } from '../gfx/assets.js';
 import { upgradeMaterial, tissueMaterial, shared } from '../gfx/materials.js';
 import { particles } from '../gfx/particles.js';
@@ -32,7 +33,8 @@ export class MenuScene {
     engine.hemi.color.set(T.hemiTop); engine.hemi.groundColor.set(T.hemiBot); engine.key.color.set(0xffd6c0); engine.rim.color.set(T.rim); engine.hemi.intensity = 1.0; engine.key.intensity = 2.6;
     // PHAGOO hero pose
     const m = (this.hero = new CellModel({ R: 0.62, face: { teeth: true, eyeSize: 1.05 }, scene, opacity: 0.9, core: 0.45 }));
-    m.addHat('heli'); m.addCape(); scene.add(m.root); m.root.position.set(15.4, 11.72, 0.4); m.face.set('determined');
+    m.addHat('heli'); if (S.flags?.cape) m.addCape(); scene.add(m.root); m.root.position.set(15.25, 12.32, 0.9); m.face.set('determined');
+    m.applyLook(S.look); m.setGun(S.loadout?.primary || 'ab_rifle'); m.gunAuto = true; // soldier hero: helmet replaces the heli hat, rifle at the ready
     this.add(m.root);
     // vessel dome far behind
     const dome = new THREE.IcosahedronGeometry(110, 1); const p = dome.attributes.position, v = new THREE.Vector3();
@@ -66,7 +68,8 @@ export class MenuScene {
     const beat = shared.beat.value; this.glow.material.opacity = 0.55 + beat * 0.45; this.glow.scale.setScalar(90 + beat * 8); this.heartLight.intensity = 400 + beat * 600;
     this.room.update?.(dt);
     // hero: cape in the wind, chest out, little hat spin
-    const m = this.hero; m.update(dt, { vx: -0.4 + Math.sin(t * 0.5) * 0.3, vy: 0.2, aimX: 0.85, aimY: 0.25, arms: [{ x: -0.62 * 1.05, y: -0.45, z: 0.1 }, { x: 0.68, y: -0.2 + Math.sin(t * 1.3) * 0.04, z: 0.3 }] });
+    const m = this.hero, ay = 0.6 + Math.sin(t * 0.5) * 0.06; m.aim(0.8, ay); m.update(dt, { vx: -0.4 + Math.sin(t * 0.5) * 0.3, vy: 0.2 });
+    m.look.rotation.y = -0.32; m.face.lookX = -0.7; // rifle up toward the vista, face turned to the camera
     if (m.cape) { m.root.updateMatrixWorld(); }
     if (Math.random() < dt * 3) m.face.set(Math.random() < 0.15 ? 'smug' : 'determined');
     // river

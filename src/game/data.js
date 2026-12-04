@@ -30,9 +30,9 @@ export const ENEMIES = {
   ecoli: { name: 'Speedy E. Coli', hp: 30, dmg: 10, speed: 6, r: 0.55, exp: 10, glucose: 6, mats: { protein: 1, lipid: 1 }, digest: 2.4, mutation: 'flagella_boost', mutChance: 0.45, icon: 'enemy_ecoli', desc: 'Rod with a whip-tail. Darts at you, then flees.' },
   toxin: { name: 'Toxin Bacillus', hp: 55, dmg: 8, speed: 2, r: 0.65, exp: 16, glucose: 9, mats: { protein: 2, lipid: 1 }, digest: 3.5, mutation: 'poison_spit', mutChance: 1, icon: 'enemy_toxin', desc: 'Leaks green toxin clouds and spits poison. Eat it to steal its venom.' },
   spiro: { name: 'Corkscrew Spirochete', hp: 70, dmg: 13, speed: 5, r: 0.5, exp: 22, glucose: 12, mats: { protein: 2, enzyme: 1 }, digest: 4, mutation: 'corkscrew_drill', mutChance: 1, icon: 'enemy_spirochete', desc: 'Clings to walls, then drills straight at you.' },
-  crab: { name: 'Carcino-Crab', hp: 95, dmg: 15, speed: 3, r: 0.95, exp: 30, glucose: 16, mats: { protein: 3, lipid: 1 }, digest: 5, mutation: 'crab_claw', mutChance: 0.5, icon: 'enemy_crab', desc: 'Cancer minion with an armored front. Hit it from behind or break its guard with a charged punch.' },
-  biofilm: { name: 'Biofilm Colony', hp: 140, dmg: 8, speed: 0, r: 1.3, exp: 26, glucose: 30, mats: { lipid: 2 }, digest: 0, inedible: 'Too big and slimy to swallow!', icon: 'enemy_biofilm', desc: 'A slimy city of bacteria. Spawns minions and spits slime.' },
-  shadow: { name: 'Shadow Tumor', hp: 9999, dmg: 30, speed: 3.6, r: 2.2, exp: 0, glucose: 0, inedible: 'Cancer cells cannot be eaten... RUN!', icon: 'enemy_cancer', desc: 'A wandering cancer mass. Invulnerable. Avoid its gaze.' },
+  crab: { name: 'Carcino-Crab', hp: 95, dmg: 15, speed: 3, r: 0.95, exp: 30, glucose: 16, mats: { protein: 3, lipid: 1 }, digest: 5, mutation: 'crab_claw', mutChance: 0.5, icon: 'enemy_crab', desc: 'Cancer minion with an armored front that deflects bullets. Flank it, use a marksman round, or break its guard with a charged punch.' },
+  biofilm: { name: 'Biofilm Colony', hp: 140, dmg: 8, speed: 0, r: 1.3, exp: 26, glucose: 30, mats: { lipid: 2 }, digest: 0, inedible: 'Too big and slimy to swallow!', icon: 'enemy_biofilm', desc: 'A slimy city of bacteria. Spawns minions and spits slime. Peroxide grenades melt it fast.' },
+  shadow: { name: 'Shadow Tumor', hp: 9999, dmg: 30, speed: 3.6, r: 2.2, exp: 0, glucose: 0, inedible: 'Cancer cells cannot be eaten... RUN!', icon: 'enemy_cancer', desc: 'A wandering cancer mass. Invulnerable, even to bullets. Avoid its gaze.' },
   dummy: { name: 'Practice Germ', hp: 30, dmg: 0, speed: 0.6, r: 0.6, exp: 5, glucose: 3, mats: { protein: 1 }, digest: 1.6, mutation: null, icon: 'enemy_staph', desc: 'Captain Myo\'s very tired training germ.' },
   spore: { name: 'Puffball Spore', hp: 22, dmg: 6, speed: 1.6, r: 0.55, exp: 9, glucose: 5, mats: { lipid: 1 }, digest: 2, mutation: 'spore_cloud', mutChance: 0.35, icon: 'enemy_spore', desc: 'A drifting fungal spore. Rides the air, then puffs a choking cloud when you get close.' },
   virus: { name: 'Capsid Phage', hp: 26, dmg: 5, speed: 3.2, r: 0.5, exp: 12, glucose: 6, mats: { protein: 2 }, digest: 2.4, mutation: 'phage_swarm', mutChance: 0.35, icon: 'enemy_virus', desc: 'A hopping virus on spider legs. Latches onto your membrane and drains you. SPIN to shake it off!' },
@@ -54,13 +54,13 @@ export const PARTS = {
     { id: 'mem3', name: 'Lipid Armor', desc: 'Take 12% less damage', cost: { glucose: 140, lipid: 4 }, req: ['mem2'], fx: { armor: 0.12 } },
     { id: 'mem4', name: 'Self-Repair', desc: 'Regenerate 0.5% health per second', cost: { glucose: 200, protein: 4, enzyme: 1 }, req: ['mem2'], fx: { regen: 0.005 } },
   ] },
-  arms: { name: 'Pseudopod Arms', icon: 'part_arms', desc: 'Stretchy punching arms made of membrane.', nodes: [
+  arms: { name: 'Pseudopod Arms', icon: 'part_arms', desc: 'Stretchy punching arms made of membrane. Punch with RIGHT CLICK.', nodes: [
     { id: 'arm1', name: 'Firm Fists', desc: '+20% punch damage', cost: { glucose: 45, protein: 2 }, fx: { dmg: 0.2 } },
     { id: 'arm2', name: 'Long Stretch', desc: '+30% punch reach', cost: { glucose: 80, protein: 3 }, req: ['arm1'], fx: { reach: 0.3 } },
     { id: 'arm3', name: 'Quick Charge', desc: 'Stretch punch charges 40% faster', cost: { glucose: 110, protein: 3, lipid: 1 }, req: ['arm1'], fx: { charge: 0.4 } },
     { id: 'arm4', name: 'Mega Mitts', desc: 'Huge fists: +25% damage, bigger hitbox', cost: { glucose: 220, protein: 6, enzyme: 1 }, req: ['arm2', 'arm3'], fx: { dmg: 0.25, fist: 0.35 } },
   ] },
-  shield: { name: 'Shield', icon: 'part_shield', desc: 'Your arm morphs into a membrane shield.', nodes: [
+  shield: { name: 'Shield', icon: 'part_shield', desc: 'Your arm morphs into a membrane shield. Hold F to raise it.', nodes: [
     { id: 'sh1', name: 'Tough Shield', desc: '+40% shield durability', cost: { glucose: 40, lipid: 1 }, fx: { shield: 0.4 } },
     { id: 'sh2', name: 'Fast Recovery', desc: 'Shield regenerates 60% faster', cost: { glucose: 70, lipid: 2 }, req: ['sh1'], fx: { shieldRegen: 0.6 } },
     { id: 'sh3', name: 'Perfect Parry', desc: 'Raise shield just before a hit to stun the attacker', cost: { glucose: 160, protein: 3, enzyme: 1 }, req: ['sh1'], fx: { parry: 1 } },

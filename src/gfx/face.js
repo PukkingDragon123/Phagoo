@@ -30,13 +30,16 @@ export const EXPR = {
 
 const G = 32;
 export class Face {
-  constructor({ teeth = false, mustache = false, lashes = false, eyeSize = 1, eyeGap = 1, mouthY = 0, ink = '#1b0f13', brows = false, browThick = 1, nose = false } = {}) {
+  constructor({ teeth = false, mustache = false, lashes = false, eyeSize = 1, eyeGap = 1, mouthY = 0, ink = '#1b0f13', brows = false, browThick = 1, nose = false, soldier = false, paint = 'none', scar = false } = {}) {
     this.c = document.createElement('canvas'); this.c.width = this.c.height = G; this.g = this.c.getContext('2d'); this.c.style.imageRendering = 'pixelated';
     this.tex = new THREE.CanvasTexture(this.c); this.tex.colorSpace = THREE.SRGBColorSpace; this.tex.magFilter = THREE.NearestFilter; this.tex.minFilter = THREE.NearestFilter; this.tex.generateMipmaps = false;
-    this.opt = { teeth, mustache, lashes, eyeSize, eyeGap, mouthY, ink, brows, browThick, nose };
+    this.opt = { teeth, mustache, lashes, eyeSize, eyeGap, mouthY, ink, brows: brows || soldier, browThick: soldier ? Math.max(browThick, 1.4) : browThick, nose, soldier, paint, scar };
     this.cur = { ...EXPR.neutral }; this.target = 'neutral'; this.lookX = 0; this.lookY = 0; this.blink = 0; this.blinkT = 2 + Math.random() * 3;
     this.t = 0; this.talk = 0; this.mouthAnim = 0; this.dirty = true; this.hold = 0; this.override = null; this.pop = 0; this.sig = '';
   }
+  // soldier look: tough default brows + face paint ('none' | 'stripes' eye black | 'tiger' | 'skull')
+  setPaint(p = 'none') { if (this.opt.paint !== p) { this.opt.paint = p; this.dirty = true; } }
+  setSoldier(on = true) { if (this.opt.soldier !== on) { this.opt.soldier = on; if (on) { this.opt.brows = true; this.opt.browThick = Math.max(1.4, this.opt.browThick); } this.dirty = true; } }
   set(name, hold = 0) { if (!EXPR[name]) return; if (this.target !== name) { this.dirty = true; this.pop = 1; this.onChange?.(name); } this.target = name; this.hold = hold; }
   update(dt) {
     this.t += dt; const e = EXPR[this.target];
@@ -63,18 +66,27 @@ export class Face {
     const P = (x, y, w = 1, h = 1, col = ink) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
     // eyes: small blocks, symmetric about x=16
     const ew = o.eyeSize >= 1.3 ? 3 : 2, eh = o.eyeSize >= 1 ? 3 : 2, dx = Math.round(4 * o.eyeGap), ey = 12 + ly;
-    const eyes = [16 - dx - ew + lx, 16 + dx + lx];
+    const eyes = [16 - dx - ew + lx, 16 + dx + lx], skull = o.paint === 'skull';
+    // face paint (drawn first, features on top)
+    if (o.paint === 'stripes') { for (const [i, ex] of eyes.entries()) { const out = i ? 1 : -1; P(ex - 1 + (out > 0 ? 1 : -1), ey + eh + 1, ew + 2, 1, '#16160f'); P(out > 0 ? ex + ew : ex - 2, ey + eh + 2, 2, 1, '#2c2c1e'); } }
+    else if (o.paint === 'tiger') { const c1 = '#1c2414', c2 = '#3a4622'; for (const s of [-1, 1]) for (let k = 0; k < 3; k++) { const y0 = ey + 1 + k * 3, xo = s < 0 ? 5 + (k === 1 ? 0 : 1) : 27 - (k === 1 ? 0 : 1); for (let j = 0; j < 3; j++) P(s < 0 ? xo + j : xo - j, y0 + (j > 1 ? 1 : 0), 1, 1, j ? c2 : c1); P(s < 0 ? xo : xo, y0 + 1, 1, 1, c1); } }
+    else if (skull) { for (const ex of eyes) { P(ex - 1, ey - 1, ew + 2, eh + 2, '#120c14'); P(ex - 2, ey, 1, eh, '#120c14'); P(ex + ew + 1, ey, 1, eh, '#120c14'); } const my0 = 19 + Math.round(o.mouthY * 6) + ly; P(11, my0 + 1, 10, 4, '#efeadc'); P(12, my0 + 5, 8, 1, '#efeadc'); for (let x = 12; x < 21; x += 2) P(x, my0 + 2, 1, 3, '#2a2028'); P(15, my0 - 3, 2, 1, '#120c14'); }
+    if (o.scar) { P(eyes[1] + ew + 1, ey - 3, 1, 1, '#a04050'); P(eyes[1] + ew, ey - 2, 1, 1, '#a04050'); P(eyes[1] + ew + 1, ey + eh + 1, 1, 1, '#a04050'); }
     for (const [i, ex] of eyes.entries()) {
       const s = i ? 1 : -1;
       if (eye === 'x') { for (let k = 0; k < 3; k++) { P(ex - 1 + k + (ew > 2 ? 0 : 0), ey + k); P(ex + 1 - k, ey + k); } continue; }
       if (eye === 'shut') { if (sm > 0) { P(ex, ey + eh - 1); P(ex + 1, ey + eh - 2, ew - 1); P(ex + ew, ey + eh - 1); } else P(ex, ey + eh - 1, ew); continue; }
-      P(ex, ey, ew, eh);
+      P(ex, ey, ew, eh, skull ? '#f4f0ff' : ink);
+      if (skull) P(ex + (s < 0 ? ew - 1 : 0), ey, 1, 1, '#9fe8ff');
+      else if (o.soldier && ew >= 3) P(ex + (lx > 0 ? ew - 1 : 0), ey, 1, 1, '#f6f0e8');
       if (o.lashes) P(s < 0 ? ex - 1 : ex + ew, ey - 1);
     }
-    if (o.brows) {
-      const th = o.browThick >= 1.4 ? 2 : 1, mad = /angry|evil|determined|smug/.test(tgt), sad = /sad|cry|sob|scared|sick/.test(tgt);
-      for (const [i, ex] of eyes.entries()) { const inner = i ? ex - 1 : ex + ew, outer = i ? ex + ew : ex - 1, by = ey - 3;
-        for (let x = Math.min(inner, outer); x <= Math.max(inner, outer); x++) { const tIn = 1 - Math.abs(x - inner) / Math.max(1, Math.abs(outer - inner)); const yo = mad ? Math.round(tIn * 1.4) : sad ? -Math.round(tIn * 1.4) : 0; P(x, by + yo, 1, th); } }
+    if (o.brows) { // 1px brows with a one-row gap above the eye; mad = slanted down to the centre (+ wedge when thick), sad = up
+      const thick = o.browThick >= 1.4, mad = /angry|evil|determined|smug/.test(tgt) || (o.soldier && /neutral|flex|happy|joy/.test(tgt)), sad = /sad|cry|sob|scared|sick/.test(tgt);
+      for (const [i, ex] of eyes.entries()) {
+        const x0 = ex - 1, w = ew + 2, inner = i ? 'left' : 'right', by = ey - 3;
+        for (let x = 0; x < w; x++) { const isIn = inner === 'right' ? x >= w / 2 : x < w / 2; const yo = mad ? (isIn ? 1 : 0) : sad ? (isIn ? -1 : 0) : 0; P(x0 + x, by + yo + (sad ? 0 : 0)); if (thick && mad && !isIn) P(x0 + x, by - 1); if (thick && !mad && !sad) P(x0 + x, by - 1); }
+      }
     }
     // mouth
     const my = 19 + Math.round(o.mouthY * 6) + ly;

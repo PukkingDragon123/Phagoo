@@ -2,7 +2,7 @@
 class Input {
   constructor() {
     this.down = new Set(); this.pressed = new Set(); this.released = new Set();
-    this.mouse = { x: 0, y: 0, nx: 0, ny: 0, l: false, r: false, lp: false, rp: false, lr: false, rr: false, wheel: 0, moved: false };
+    this.mouse = { x: 0, y: 0, nx: 0, ny: 0, l: false, r: false, lp: false, rp: false, lr: false, rr: false, wheel: 0, moved: false, ui: false };
     this.enabled = true; this.listeners = [];
     addEventListener('keydown', (e) => {
       if (['Tab', 'Space', 'ArrowUp', 'ArrowDown'].includes(e.code) || e.code === 'Space') e.preventDefault();
@@ -16,6 +16,8 @@ class Input {
       this.mouse.nx = (e.clientX / innerWidth) * 2 - 1; this.mouse.ny = -(e.clientY / innerHeight) * 2 + 1;
     });
     addEventListener('mousedown', (e) => {
+      // mouse.ui: this press landed on an interactive DOM control (HUD button, menu, choice) — gameplay (gun trigger) ignores it
+      this.mouse.ui = !!e.target?.closest?.('button, a, input, select, textarea, label, [data-ui], .btn, .wt-choice');
       if (e.button === 0) { this.mouse.l = true; this.mouse.lp = true; }
       if (e.button === 2) { this.mouse.r = true; this.mouse.rp = true; }
     });

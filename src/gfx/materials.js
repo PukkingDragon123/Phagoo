@@ -104,3 +104,28 @@ export function upgradeMaterial(src, opts = {}) {
   if (src.vertexColors) m.vertexColors = true;
   return m;
 }
+
+// Toon gear material (soldier kit, guns, gloves): flat-shaded, 3-step diffuse ramp, hard specular glints, hit flash.
+// userData.uvs = box-projected UV units per world unit (see kit.js), userData.u.uFlash = flash 0..1.
+export const GEAR_GLSL = `
+  { float dl = dot(reflectedLight.directDiffuse, vec3(0.299,0.587,0.114)); float q = floor(clamp(dl, 0.0, 1.6) * 3.0 + 0.45) / 3.0;
+    reflectedLight.directDiffuse *= mix(1.0, q / max(dl, 1e-4), 0.88);
+    float sl = dot(reflectedLight.directSpecular, vec3(0.333)); reflectedLight.directSpecular *= step(0.16, sl) * 0.85;
+    reflectedLight.indirectSpecular *= 0.5; reflectedLight.indirectDiffuse *= 1.2; }`;
+export function toonMat({ color = 0xffffff, map = null, emissive = 0x000000, ei = 1, rough = 0.72, metal = 0, uvs = 1, side = THREE.FrontSide, env = 0.55 } = {}) {
+  const m = new THREE.MeshStandardMaterial({ color, map, emissive, emissiveIntensity: ei, roughness: rough, metalness: metal, flatShading: true, side, envMapIntensity: env });
+  // same uniform names as cellMaterial (flash / tint / glow) so gear can join an entity's `us` list; uTime is a harmless dummy
+  const u = { uFlash: { value: 0 }, uTime: { value: 0 }, uTintC: { value: new THREE.Color(1, 1, 1) }, uTintA: { value: 0 }, uGlow: { value: 0 }, uGlowC: { value: new THREE.Color(1, 1, 1) }, uWob: { value: 0 } };
+  m.userData.u = u; m.userData.uvs = uvs; m.userData.toon = true;
+  m.onBeforeCompile = (s) => {
+    for (const k of ['uFlash', 'uTintC', 'uTintA', 'uGlow', 'uGlowC']) s.uniforms[k] = u[k];
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uFlash, uTintA, uGlow; uniform vec3 uTintC, uGlowC;')
+      .replace('#include <map_fragment>', '#include <map_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * uTintC * 1.3, uTintA);')
+      .replace('#include <aomap_fragment>', '#include <aomap_fragment>\n' + GEAR_GLSL)
+      .replace('#include <opaque_fragment>', '#include <opaque_fragment>\n gl_FragColor.rgb += uGlowC * uGlow * 0.5; gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(1.0, 0.97, 0.94), clamp(uFlash, 0.0, 1.0) * 0.85);');
+  };
+  m.customProgramCacheKey = () => 'toongear';
+  return m;
+}
+// Unlit HDR glow (bio-ammo strips, lenses, LEDs) — exceeds the bloom threshold.
+export function glowMat(color, k = 2.2) { const m = new THREE.MeshBasicMaterial({ color: new THREE.Color(color).multiplyScalar(k), toneMapped: false }); m.userData.glow = true; m.userData.base = new THREE.Color(color); m.userData.k = k; return m; }

@@ -93,3 +93,66 @@ export function canvasTex(w, h, draw, { nearest = false, srgb = true } = {}) {
 export function softDot() {
   return cache.soft || (cache.soft = canvasTex(64, 64, (g) => { const r = g.createRadialGradient(32, 32, 0, 32, 32, 32); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(0.4, 'rgba(255,255,255,.45)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 64, 64); }));
 }
+
+// ---------------- pixel-art textures (nearest, tileable) for soldier gear, guns and gloves ----------------
+const hexRGB = (c) => [(c >> 16) & 255, (c >> 8) & 255, c & 255];
+export function pixTex(key, w, h, draw, repeat = true) {
+  if (cache[key]) return cache[key];
+  const t = canvasTex(w, h, draw, { nearest: true }); if (repeat) t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return (cache[key] = t);
+}
+function paintPixels(g, W, H, f) { const img = g.createImageData(W, H), d = img.data; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const c = f(x, y), i = (y * W + x) * 4; d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = c[3] ?? 255; } g.putImageData(img, 0, 0); }
+// Military camo, 32x32 seamless. cols = GEAR.camo[].colors
+export function camoTex(id, cols) {
+  return pixTex('camo_' + id, 32, 32, (g, W, H) => {
+    const C = cols.map(hexRGB), R = seeded(id.length * 131 + id.charCodeAt(0));
+    const jit = [...Array(W * H)].map(() => (R() - 0.5) * 16);
+    paintPixels(g, W, H, (x, y) => {
+      let k = 0;
+      if (id === 'tiger') {
+        const w = fbm(x, y, W, H, 0.09, 2) * 7, s = Math.sin(((y + w) / H) * Math.PI * 2 * 4);
+        k = s > 0.55 ? 1 : s < -0.82 ? 2 : 0;
+      } else if (id === 'urban') {
+        const bx = (x >> 1) << 1, by = (y >> 1) << 1, n1 = fbm(bx, by, W, H, 0.1, 2), n2 = fbm(bx + 40, by + 9, W, H, 0.13, 2);
+        k = n1 > 0.12 ? 1 : n2 > 0.16 ? 2 : 0;
+      } else if (id === 'desert') {
+        const n1 = fbm(x, y, W, H, 0.07, 3); k = n1 > 0.1 ? 1 : 0;
+        if (((x * 7 + y * 13) % 23 === 0) || (fbm(x + 70, y + 3, W, H, 0.3, 1) > 0.42)) k = 2;
+      } else {
+        const n1 = fbm(x, y, W, H, 0.08, 3), n2 = fbm(x + 50, y + 13, W, H, 0.1, 3), n3 = fbm(x + 17, y + 77, W, H, 0.12, 2);
+        k = n1 > 0.08 ? 1 : 0; if (n2 > 0.14) k = 2; if (C.length > 3 && n3 > 0.2) k = 3;
+      }
+      const c = C[Math.min(k, C.length - 1)], j = jit[y * W + x];
+      return [c[0] + j, c[1] + j, c[2] + j];
+    });
+  });
+}
+// Greyscale micro-texture multiplied into flat colours: fabric weave, brushed metal, rubber, leather.
+export function grainTex(kind = 'fabric') {
+  return pixTex('grain_' + kind, 16, 16, (g, W, H) => {
+    const R = seeded(kind.length * 17 + 3);
+    paintPixels(g, W, H, (x, y) => {
+      let v = 228;
+      if (kind === 'fabric') v = ((x + y) & 1 ? 236 : 214) + (R() - 0.5) * 18 - ((y % 8 === 7) ? 14 : 0);
+      else if (kind === 'metal') v = 205 + ((y * 5 + (x >> 2)) % 7 === 0 ? 30 : 0) + (R() - 0.5) * 20 - (R() < 0.04 ? 60 : 0) + (R() < 0.03 ? 45 : 0);
+      else if (kind === 'rubber') v = 222 + (R() - 0.5) * 26;
+      else if (kind === 'leather') v = 210 + fbm(x, y, W, H, 0.3, 2) * 40 + (R() - 0.5) * 14;
+      else if (kind === 'wood') v = 200 + Math.sin(x * 0.9 + fbm(x, y, W, H, 0.2, 2) * 5) * 22 + (R() - 0.5) * 10;
+      v = Math.max(0, Math.min(255, v)); return [v, v, v];
+    });
+  });
+}
+// Small alpha-cut pixel decals (16x16): chevrons, red cross, antibody, biohazard, skull, star, US-style roundel.
+export function decalTex(kind) {
+  return pixTex('decal_' + kind, 16, 16, (g) => {
+    const P = (x, y, w = 1, h = 1, c = '#fff') => { g.fillStyle = c; g.fillRect(x, y, w, h); };
+    if (kind === 'chevron') { P(1, 1, 14, 14, '#2a2c1c'); P(1, 1, 14, 1, '#4a4c30'); for (let k = 0; k < 3; k++) for (let i = 0; i < 6; i++) { const y = 2 + k * 3 + (5 - i); P(2 + i, y, 1, 2, '#ffd23f'); P(13 - i, y, 1, 2, '#ffd23f'); } }
+    else if (kind === 'cross') { P(0, 0, 16, 16, '#f4f0e8'); P(6, 2, 4, 12, '#d0202c'); P(2, 6, 12, 4, '#d0202c'); }
+    else if (kind === 'antibody') { P(1, 1, 14, 14, '#1c2a20'); P(7, 7, 2, 7, '#5ef2ff'); for (let i = 0; i < 5; i++) { P(7 - i - 1, 7 - i - 1, 2, 2, '#5ef2ff'); P(8 + i, 7 - i - 1, 2, 2, '#5ef2ff'); } }
+    else if (kind === 'biohazard') { P(2, 2, 12, 12, '#1a0a0e'); const c = '#ff3a4a'; P(6, 3, 4, 3, c); P(3, 9, 3, 4, c); P(10, 9, 3, 4, c); P(7, 7, 2, 2, c); P(5, 6, 1, 3, c); P(10, 6, 1, 3, c); P(6, 11, 4, 1, c); }
+    else if (kind === 'skull') { P(4, 3, 8, 6, '#f4f0e0'); P(5, 9, 6, 3, '#f4f0e0'); P(5, 5, 2, 2, '#140a10'); P(9, 5, 2, 2, '#140a10'); P(7, 8, 2, 1, '#140a10'); P(6, 11, 1, 1, '#140a10'); P(8, 11, 1, 1, '#140a10'); }
+    else if (kind === 'star') { const c = '#ffd23f'; P(7, 2, 2, 12, c); P(3, 6, 10, 3, c); P(5, 9, 2, 4, c); P(9, 9, 2, 4, c); P(6, 4, 4, 6, c); }
+    else if (kind === 'redstar') { const c = '#e8283a'; P(7, 2, 2, 12, c); P(3, 6, 10, 3, c); P(5, 9, 2, 4, c); P(9, 9, 2, 4, c); P(6, 4, 4, 6, c); P(7, 6, 2, 2, '#ffd23f'); }
+    else if (kind === 'target') { P(2, 2, 12, 12, '#f4f0e8'); P(4, 4, 8, 8, '#d0202c'); P(6, 6, 4, 4, '#f4f0e8'); P(7, 7, 2, 2, '#d0202c'); }
+  }, false);
+}
