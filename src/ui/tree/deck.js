@@ -148,7 +148,7 @@ class Panel {
   tap(t = 0.13) { this.pressT = t; }
   update(dt) {
     if (this.wait > 0) this.wait -= dt; else this.k = this.to ? Math.min(1, this.k + dt / (this.o.tin || 0.5)) : Math.max(0, this.k - dt / 0.22);
-    const vis = this.k > 0; this.pivot.visible = vis; if (!vis) return;
+    const vis = this.k > 0 && !!this.face; this.pivot.visible = vis; if (!vis) return; // never shown before it was laid out
     if (this.dirty) this.redraw();
     const e = this.to ? backOut(this.k) : smooth(this.k), a = (1 - e) * 1.5, W = innerWidth, H = innerHeight, { x, y, w, h } = this, hg = this.o.hinge || 'left';
     const hx = hg === 'left' ? x : hg === 'right' ? x + w : x + w / 2, hy = hg === 'top' ? y : hg === 'bottom' ? y + h : y + h / 2;
@@ -187,7 +187,7 @@ export class Deck {
   }
   warm(extra = []) {
     try { this.set({ level: 3, head: { crumbs: [{ t: 'PHAGOO' }] }, res: [], insp: { cap: 'LIVE', plate: { kick: '', title: '', st: 'ready', word: '', desc: '', fx: { label: '', a: '', b: '' }, reqs: [], cost: [] }, btn: { mode: 'go', label: '' } }, keys: [{ cap: 'A', act: '' }] });
-      this.open = true; this.layout(); for (const p of this.all()) { p.k = 1; p.to = 1; p.update(0); } for (const [sc, cam] of extra) this.renderer.compile(sc, cam); this.render();
+      this.open = true; this.layout(); for (const p of this.all()) if (p.face) { p.k = 1; p.to = 1; p.wait = 0; p.update(0); } for (const [sc, cam] of extra) this.renderer.compile(sc, cam); this.render();
       for (const p of this.all()) { p.k = 0; p.to = 0; p.update(0); } this.open = false; this.data = {}; for (const p of this.all()) p.key = ''; } catch (e) { console.warn('[deck] warm', e); }
   }
   redrawAll() { for (const p of this.all()) p.dirty = true; this.dirtyLayout = true; }
@@ -245,7 +245,7 @@ export class Deck {
       const w = (u > 1 ? 300 : 330) * u, x = W - m - w, ph = inspHeight(d.insp.plate, w), avail = bot - topR - 10 * u;
       const portH = Math.max(0, Math.min(200 * u, avail - ph)); P.port.layout(x, topR, w, portH); P.port.visibleOk = portH >= 90 * u;
       P.insp.layout(x, P.port.visibleOk ? topR + portH + 10 * u : topR, w, ph);
-      const pw = 124 * u, phh = 37 * u + b + s; // label well + key line + hazard foot P.plunger.layout(x - 16 * u - pw, Math.min(bot, P.insp.y + P.insp.h) - phh, pw, phh);
+      const pw = 124 * u, phh = 37 * u + b + s; /* label well + key line + hazard foot */ P.plunger.layout(x - 16 * u - pw, Math.min(bot, P.insp.y + P.insp.h) - phh, pw, phh);
     }
     const on = (p, v, dl = 0) => p.show(v && this.open, dl);
     on(P.back, true, 0); on(P.head, true, 0.05); on(P.res, true, 0.1); on(P.rail, true, 0.08);
@@ -274,7 +274,7 @@ export class Deck {
     for (const p of this.all()) { const v = h?.panel === p ? h.key : null; if (p.hot !== v) { p.hot = v; p.dirty = true; } }
   }
   pressKey(code) { for (const c of this.caps) if (c.item?.codes?.includes(code)) c.tap(); if (code === 'Escape' || code === 'Backspace') this.P.back.tap(); }
-  slam() { const p = this.P.plunger; p.slamT = 0.5; }
+  slam() { const p = this.P.plunger; p.slammed = true; p.tap(0.2); }
   canister(k, kind) { const c = [...this.P.res.parts].find(([q]) => q.startsWith(`can:${k}:`))?.[1].obj; if (c) { c.userData.flash = 1; c.userData.kind = kind; if (kind === 'short') c.userData.shake = 0.5; } }
   attach(parent) { if (this.canvas.parentNode !== parent) parent.appendChild(this.canvas); this.open = true; this.resize(); this.redrawAll(); }
   close() { this.open = false; this.dirtyLayout = true; }
@@ -335,28 +335,28 @@ function drawSec(g, w, h, p, d) {
   well(g, 10 * u, y - 4 * u, Math.min(w - 20 * u, d.pips.length * step + 8 * u), 2 * r + 8 * u, u);
   d.pips.forEach((st, i) => { const L = p.part('pip' + i, () => lamp(r, C.lock)); L.userData.dome.material = lampMat(C[st] || C.lock); L.userData.st = st; L.userData.id = d.ids?.[i]; p.at(L, 14 * u + r + i * step, y + r, 2 * u); });
   y += 2 * r + 10 * u; text(g, d.line, 14 * u, y, b, d.sealed ? C.crim : C.bone); y += b + 8 * u;
-  let x = 14 * u; for (const [st, word] of [['own', 'INSTALLED'], ['ready', 'READY'], ['lock', 'LOCKED']]) { g.fillStyle = C.ink; g.fillRect(x - u, y + 2 * u, 10 * u, 10 * u); g.fillStyle = C[st]; g.fillRect(x, y + 3 * u, 8 * u, 8 * u); x += 14 * u + text(g, word, x + 12 * u, y, s, C.boneD) + 10 * u; }
+  let x = 14 * u; for (const [st, word] of [['own', 'INSTALLED'], ['ready', 'READY'], ['lock', 'LOCKED']]) { g.fillStyle = C.ink; g.fillRect(x - u, y + 2 * u, 10 * u, 10 * u); g.fillStyle = C[st]; g.fillRect(x, y + 3 * u, 8 * u, 8 * u); x += 12 * u + text(g, word, x + 12 * u, y, s, C.boneD) + 8 * u; }
 }
 function tickLamps(p) { const hv = p.deck.data.hoverId; for (const [k, q] of p.parts) if (k.startsWith('pip')) { const L = q.obj, on = hv && L.userData.id === hv; L.scale.setScalar(on ? 1.35 : 1); } }
 // nucleus splice rack
-function rackHeight(d, w) { const { u, s, b } = sizes(); return 12 * u + s + 10 * u + 2 * (2 * b + 22 * u) + 12 * u + wrap(d.note, w - 28 * u, s).length * (s + 4 * u) + 14 * u + 6 * u; }
+function rackHeight(d, w) { const { u, s, b } = sizes(); return 12 * u + s + 10 * u + 2 * (s + 4 * u + 2 * s + 16 * u + 8 * u) + 6 * u + wrap(d.note, w - 28 * u, s).length * (s + 4 * u) + 14 * u + 6 * u; }
 function drawRack(g, w, h, p, d) {
   if (!d) return; const { u, s, b } = sizes(); steel(g, w, h); hazard(g, 0, 0, w, 5 * u, 6 * u);
   let y = 12 * u; text(g, 'SPLICE RACK', 14 * u, y, s, C.haz); y += s + 10 * u;
-  const lw = measure('PASSIVE', s) + 10 * u, sw = Math.floor((w - 28 * u - lw - 8 * u) / 3), sh = 2 * b + 16 * u;
+  const sw = Math.floor((w - 28 * u - 8 * u) / 3), sh = 2 * s + 16 * u;
   for (const row of d.rows) {
-    text(g, row.label, 14 * u, y + sh / 2 - s / 2, s, C.boneD);
+    text(g, row.label, 14 * u, y, s, C.boneD); y += s + 4 * u;
     row.socks.forEach((k, i) => {
-      const x = 14 * u + lw + i * (sw + 4 * u), key = 'rack:sock' + row.kind + ':' + i, hot = hotCol(p, key);
+      const x = 14 * u + i * (sw + 4 * u), key = 'rack:sock' + row.kind + ':' + i, hot = hotCol(p, key);
       well(g, x, y, sw, sh, u, k.lock ? 'rgba(20,8,10,0.8)' : hot ? 'rgba(70,40,10,0.85)' : 'rgba(6,3,4,0.72)');
       g.fillStyle = k.name ? C.own : k.lock ? '#4a3a3a' : C.haz; g.fillRect(x, y, 3 * u, sh);
-      text(g, k.key, x + 7 * u, y + 5 * u, s, C.haz);
-      if (k.icon) { g.imageSmoothingEnabled = false; g.drawImage(k.icon, x + sw - b - 5 * u, y + 5 * u, b, b); }
-      const nm = wrap(k.name || (k.lock ? 'LOCKED' : 'EMPTY'), sw - 12 * u, s)[0] || ''; text(g, nm, x + 7 * u, y + sh - 2 * s - 8 * u, s, k.name ? C.bone : C.boneD);
-      text(g, k.sub, x + 7 * u, y + sh - s - 5 * u, s, k.lock ? C.crim : C.boneD);
+      const kw = text(g, k.key, x + 7 * u, y + 5 * u, s, C.haz);
+      if (k.icon) { g.imageSmoothingEnabled = false; g.drawImage(k.icon, x + sw - s - 5 * u, y + 5 * u, s, s); }
+      const nm = wrap(k.name || (k.lock ? 'LOCKED' : 'EMPTY'), sw - 18 * u - kw - (k.icon ? s : 0), s)[0] || ''; text(g, nm, x + 12 * u + kw, y + 5 * u, s, k.name ? C.bone : k.lock ? C.crim : C.boneD);
+      text(g, k.sub, x + 7 * u, y + sh - s - 6 * u, s, k.name ? C.own : C.boneD);
       if (!k.lock) p.region(x, y, sw, sh, 'sock', row.kind + ':' + i);
     });
-    y += sh + 6 * u;
+    y += sh + 8 * u;
   }
   y += 6 * u; for (const l of wrap(d.note, w - 28 * u, s)) { text(g, l, 14 * u, y, s, C.boneD); y += s + 4 * u; }
 }
@@ -367,7 +367,7 @@ function drawPort(g, w, h, p, d) {
   g.clearRect(p.win.x, p.win.y, p.win.w, p.win.h);
   g.fillStyle = C.crim; g.fillRect(12 * u, 7 * u + 3 * u, 7 * u, 7 * u); text(g, d || 'LIVE', 24 * u, 7 * u, s, C.bone);
   const scr = p.part('screen', () => { const m = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false })); m.renderOrder = -1; return m; });
-  scr.scale.set(p.win.w, p.win.h, 1); p.at(scr, p.win.x + p.win.w / 2, p.win.y + p.win.h / 2, -1); if (p.deck.demoTex) scr.material.map = p.deck.demoTex;
+  scr.scale.set(p.win.w, p.win.h, 1); p.at(scr, p.win.x + p.win.w / 2, p.win.y + p.win.h / 2, -1); if (p.deck.demoTex && scr.material.map !== p.deck.demoTex) { scr.material.map = p.deck.demoTex; scr.material.needsUpdate = true; }
   const bz = p.part('bezel:' + p.winKey, () => { const W2 = p.win.w + 12 * u, H2 = p.win.h + 12 * u, m = new THREE.Mesh(slab(W2, H2, 10 * u, 3 * u, { x: 0, y: 0, w: p.win.w - 6 * u, h: p.win.h - 6 * u }), M().brass); return m; });
   p.at(bz, p.win.x + p.win.w / 2, p.win.y + p.win.h / 2, 10 * u);
   [[0, 0], [1, 0], [0, 1], [1, 1]].forEach(([a, c], i) => { const r = p.part('bolt' + i, () => { const m = new THREE.Mesh(DOME(), M().rivet); m.scale.set(4 * u, 4 * u, 3 * u); return m; }); p.at(r, p.win.x + a * p.win.w, p.win.y + c * p.win.h, 10 * u); });
@@ -417,12 +417,12 @@ function drawPlunger(g, w, h, p, d) {
   well(g, 6 * u, 6 * u, w - 12 * u, b + 10 * u, u); text(g, d.label, cx, 11 * u, b, hot ? C.haz : col, { align: 'center' });
   if (d.key) text(g, d.key, cx, 11 * u + b + 10 * u, s, C.boneD, { align: 'center' });
   const L = p.part('lamp', () => lamp(6 * u, col)); L.userData.dome.material = lampMat(go ? C.ready : col); p.at(L, 16 * u, 11 * u + b / 2, 2 * u);
-  const hd = p.part('handle', () => plungerHandle(tier())); p.handle = hd; hd.userData.up = go;
+  const hd = p.part('handle', () => plungerHandle(tier())); p.handle = hd; hd.userData.up = go; if (!go) p.slammed = false; // stays down after a slam until the part reads installed
   for (const gp of hd.userData.grips) gp.material = go ? (hot ? lampMat(C.haz) : M().grip) : M().dark;
 }
 function tickPlunger(p, dt) {
   const hd = p.handle; if (!hd) return; const u = tier(), up = hd.userData.up; p.slamT = Math.max(0, (p.slamT || 0) - dt);
-  const target = up && !(p.slamT > 0) && !p.held ? 1 : 0; p.lift = (p.lift ?? target) + (target - (p.lift ?? target)) * Math.min(1, dt * (target ? 7 : 26));
+  const target = up && !p.slammed && !p.held ? 1 : 0; p.lift = (p.lift ?? target) + (target - (p.lift ?? target)) * Math.min(1, dt * (target ? 7 : 26));
   hd.position.set(0, p.fh / 2 + p.b + 8 * u + p.lift * 34 * u, -p.d / 2);
 }
 // the key rail and its keycaps

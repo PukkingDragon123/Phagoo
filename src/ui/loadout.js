@@ -91,11 +91,13 @@ export class LoadoutScreen {
       try { this.world ||= new TreeWorld(engine.renderer); this.world.pump(Math.max(2, Math.min(6, dl?.timeRemaining?.() ?? 5))); } catch (e) { console.warn('[genome] prewarm', e); return; }
       if (!this.world.done) ric(step); else this.compile();
     };
-    ric(step);
+    ric(() => this.warmDeck()); ric(step);
   }
   compile() {
     if (this.compiled || !this.world?.done) return; this.compiled = true; try { engine.renderer.compileAsync?.(this.world.scene, engine.camera)?.catch?.(() => {}); } catch {}
-    ric(() => { if (this.phase || this.deck) return; try { this.demo ||= new DemoBay(256, 192); this.deck = new Deck(); this.deck.warm([[this.demo.scene, this.demo.cam]]); } catch (e) { console.warn('[genome] deck warm', e); } }); // the deck's GL layer, env and shaders, off screen
+  }
+  warmDeck() { // the deck's GL layer, env map and shaders (and the demo bay's), built off screen in idle time before the first open
+    if (this.phase || this.deck) return; try { this.demo ||= new DemoBay(256, 192); this.deck = new Deck(); this.deck.warm([[this.demo.scene, this.demo.cam]]); } catch (e) { console.warn('[genome] deck warm', e); }
   }
 
   // ---------------------------------------------------------------- open / close
@@ -186,9 +188,11 @@ export class LoadoutScreen {
     const sec = W.sections.get(f.pk);
     if (f.level === 2) {
       // the room is framed into the screen between the deck's section plate and the rack (or the right edge)
-      const [xL, xR] = l2Gap(f.pk === 'nucleus'), frac = (xR - xL) / innerWidth, cxo = (xL + xR) / innerWidth - 1;
-      const w = sec.W + 1.2, h = sec.H + 0.8, dist = Math.max(h / 2 / (vf * 0.9), w / 2 / (vf * asp * frac * 0.97)); // the frame may tuck under the deck; the sockets may not
-      const look = sec.center.clone().addScaledVector(sec.up, sec.room ? -0.2 : -0.3).addScaledVector(sec.right, -cxo * dist * vf * asp);
+      // framed on its sockets (plus a label row below), not its decorative frame, so the part names can run large
+      const [xL, xR] = l2Gap(f.pk === 'nucleus'), frac = (xR - xL) / innerWidth, cxo = (xL + xR) / innerWidth - 1, xs = sec.slots.map((q) => q.x), ys = sec.slots.map((q) => q.y);
+      const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys), w = Math.max(4 * SP, x1 - x0 + SP * 1.45), h = Math.max(3 * SP, y1 - y0 + SP * 1.75);
+      const dist = Math.max(h / 2 / (vf * 0.86), w / 2 / (vf * asp * frac * 0.96));
+      const look = sec.frame.localToWorld(V3((x0 + x1) / 2, (y0 + y1) / 2 - SP * 0.3, sec.mz)).addScaledVector(sec.right, -cxo * dist * vf * asp);
       return { pos: look.clone().addScaledVector(sec.normal, dist).addScaledVector(sec.up, dist * 0.05), look };
     }
     const sl = W.slots.get(f.id); if (!sl) return this.poseFor({ level: 2, pk: f.pk });
@@ -309,7 +313,7 @@ export class LoadoutScreen {
       if (pk === 'nucleus') {
         const ss = slots(), owned = Object.keys(MUTATIONS).filter((m) => (S.mutations?.[m]?.lv || 0) > 0).length;
         rack = { rows: ['active', 'passive'].map((kind) => ({ kind, label: kind.toUpperCase(), socks: [0, 1, 2].map((i) => { const lock = i >= (ss[kind] || 0), id = S.equipped?.[kind]?.[i], d = MUTATIONS[id];
-          return { key: SOCK_KEYS[kind][i], lock, name: d ? d.name : '', sub: d ? `LV ${S.mutations?.[id]?.lv || 1}` : lock ? 'NEED NODE' : 'CLICK', icon: d ? iconCv(d.icon) : null }; }) })),
+          return { key: SOCK_KEYS[kind][i], lock, name: d ? d.name : '', sub: d ? `LV ${S.mutations?.[id]?.lv || 1}` : lock ? '' : 'CLICK', icon: d ? iconCv(d.icon) : null }; }) })),
         note: owned ? 'Click a socket to cycle your mutations. Right click ejects.' : 'No mutations carried yet. Digest germs to catch some.' };
       }
     }
