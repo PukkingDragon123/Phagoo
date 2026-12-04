@@ -234,7 +234,7 @@ export class UI {
       const w = id && WEAPONS[id]; const row = h('div', 'ofw' + (w ? '' : ' none')); row.style.setProperty('--wc', w ? hex(w.color) : C.ink3);
       if (w) { const sp = gunSprite(id, S.look, { w: 52, h: 19, yaw: 0.36 }), c = h('canvas'); c.width = sp.width; c.height = sp.height; c.style.width = sp.width * px + 'px'; c.style.height = sp.height * px + 'px'; c.getContext('2d').drawImage(sp, 0, 0); row.appendChild(c); }
       let a = null; try { a = w ? (this.game?.player?.gun?.ammo?.[id] ?? ammoOf(id)) : null; } catch {}
-      row.appendChild(h('div', 'ofwi', w ? `<small>${i ? 'SECONDARY' : 'PRIMARY'} · ${w.cls}</small><b class="t3d" style="${t3dVars(hex(w.color))}">${w.short}</b><span>${a ? `${a.mag}/${w.mag}${w.reserveMax === Infinity ? '' : ' +' + a.reserve}` : ''}</span>` : `<small>${i ? 'SECONDARY' : 'PRIMARY'}</small><b>EMPTY</b>`));
+      row.appendChild(h('div', 'ofwi', w ? `<small>${i ? 'SEC' : 'PRI'} · ${w.cls}</small><b class="t3d" style="${t3dVars(hex(w.color))}">${w.short}</b><span>${a ? `${a.mag}/${w.mag}${w.reserveMax === Infinity ? '' : ' +' + a.reserve}` : ''}</span>` : `<small>${i ? 'SECONDARY' : 'PRIMARY'}</small><b>EMPTY</b>`));
       lo.appendChild(row);
     });
     return f;

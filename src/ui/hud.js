@@ -255,7 +255,8 @@ class WeaponPanel {
     this.low.querySelector('span').textContent = st.reserve === 0 && empty ? 'NO AMMO' : empty ? 'EMPTY' : 'RELOAD';
     this.rl.style.display = st.reloading ? '' : 'none'; if (st.reloading) this.rlFill.style.width = Math.round(clamp(st.reloadP) * 100) + '%';
     // gun sprite recoil + muzzle flash
-    this.kick = Math.max(0, this.kick - dt * 9); this.gc.style.transform = `translateX(${-Math.round(this.kick * 3) * this.px}px)`;
+    this.kick = Math.max(0, this.kick - dt * 9); const sw = clamp(1 - (st.switchP ?? 1)); // switchP 0→1 during a swap: gun rises into place
+    this.gc.style.transform = `translate(${-Math.round(this.kick * 3) * this.px}px, ${Math.round(sw * 8) * this.px}px)`; this.gc.style.opacity = sw > 0 ? String(Math.round((1 - sw * 0.7) * 4) / 4) : '';
     this.flashT -= dt; this.fl.style.visibility = this.flashT > 0 ? 'visible' : 'hidden';
     this.drawMag(dt, st, mag, low);
   }
@@ -293,7 +294,7 @@ class Crosshair {
     this.unsub = [bus.on('gun:hit', (d) => this.hit(d)), bus.on('gun:fire', () => { this.gap += 2.5; })];
   }
   layout(px) { this.px = px; this.c.style.width = this.c.style.height = XA * px + 'px'; }
-  hit(d) { const k = d?.kill ? 'kill' : d?.crit ? 'crit' : 'hit'; if (k === 'hit' && this.kind === 'kill' && this.hitT > 0.15) return; this.kind = k; this.hitT = k === 'kill' ? 0.42 : 0.16; }
+  hit(d) { const k = d?.kill ? 'kill' : d?.crit ? 'crit' : d?.weak ? 'weak' : 'hit'; if (k !== 'kill' && this.kind === 'kill' && this.hitT > 0.15) return; this.kind = k; this.hitT = k === 'kill' ? 0.42 : k === 'weak' ? 0.24 : 0.16; }
   dry() { this.dryT = 0.22; }
   update(dt, on) {
     this.t += dt; this.el.style.display = on ? '' : 'none'; if (!on) return;
@@ -323,7 +324,7 @@ class Crosshair {
       if (st?.reloading) { const p = clamp(st.reloadP) * TAU; for (const [x, y, a] of this.ring) r(c + x, c + y, 1, 1, a <= p ? C.atp : '#43306e'); }
     }
     // hit marker
-    if (this.hitT > 0) { const kill = this.kind === 'kill', col = kill ? C.blood : this.kind === 'crit' ? C.atp : '#ffffff', a0 = kill ? 3 : 3, a1 = kill ? 9 : 6, show = !kill || Math.floor(this.hitT * 24) % 2 === 0 || this.hitT > 0.3; if (show) for (let k = a0; k <= a1; k++) for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { r(c + dx * k, c + dy * k, 1, 1, col); if (kill) r(c + dx * k + (dx > 0 ? -1 : 1), c + dy * k, 1, 1, col); } }
+    if (this.hitT > 0) { const kill = this.kind === 'kill', weak = this.kind === 'weak', col = kill ? C.blood : this.kind === 'crit' ? C.atp : weak ? C.acid : '#ffffff', a0 = 3, a1 = kill ? 9 : weak ? 7 : 6, show = !kill || Math.floor(this.hitT * 24) % 2 === 0 || this.hitT > 0.3; if (show) for (let k = a0; k <= a1; k++) for (const [dx, dy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) { r(c + dx * k, c + dy * k, 1, 1, col); if (kill) r(c + dx * k + (dx > 0 ? -1 : 1), c + dy * k, 1, 1, col); } }
     g.fillStyle = C.void; for (const [x, y, w, hh] of R) g.fillRect(x - 1, y - 1, w + 2, hh + 2);
     for (const [x, y, w, hh, col] of R) { g.fillStyle = col; g.fillRect(x, y, w, hh); }
   }
@@ -331,6 +332,8 @@ class Crosshair {
 }
 
 // ================================================================ HUD
+// centred via translate(-50%): force an even width so pixel text lands on whole pixels
+const evenW = (e) => { e.style.width = ''; const w = Math.ceil(e.getBoundingClientRect().width); e.style.width = w + (w & 1) + 'px'; };
 export class HUD {
   constructor(game, root) {
     this.game = game; this.root = root; this.t = 0; this.visible = true; this.combatT = 0; this.nodes = [];
@@ -444,13 +447,13 @@ export class HUD {
     for (let i = 0; i < 18; i++) { const x = Math.floor((i * 97.3 + T * 9) % W), y = Math.floor((i * 53.1 + Math.sin(T + i) * 8 + H) % H); g.fillStyle = i % 2 ? 'rgba(155,92,255,0.35)' : 'rgba(255,79,163,0.3)'; g.fillRect(x, y, 1, 1); }
   }
   // ---------- text overlays ----------
-  hint(text, dur = 4) { const e = this.hintEl; e.innerHTML = `<i class="hk"></i><span>${keyify(text)}</span>`; e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); clearTimeout(this._hintT); this._hintT = setTimeout(() => e.classList.remove('on'), dur * 1000); this.game.sfx?.('ui_hover', { pitch: 0.8 }); }
+  hint(text, dur = 4) { const e = this.hintEl; e.innerHTML = `<i class="hk"></i><span>${keyify(text)}</span>`; evenW(e); e.classList.remove('on'); void e.offsetWidth; e.classList.add('on'); clearTimeout(this._hintT); this._hintT = setTimeout(() => e.classList.remove('on'), dur * 1000); this.game.sfx?.('ui_hover', { pitch: 0.8 }); }
   objective(text, dur) {
     const e = this.objEl; clearTimeout(this._objT);
     if (text) { e.innerHTML = `<small><i></i>ORDERS<em>OBJ-${serial(text).slice(0, 2)}</em></small><span>${keyify(text)}</span>`; e.className = 'objective on'; this.objText = text; if (dur) this._objT = setTimeout(() => e.classList.remove('on'), dur * 1000); this.game.sfx?.('ui_click', { pitch: 0.7 }); }
     else if (this.objText) { e.classList.add('done'); e.innerHTML = `<small><i></i>COMPLETE<em>✓</em></small><span>${keyify(this.objText)}</span>`; this.objText = null; this._objT = setTimeout(() => e.classList.remove('on', 'done'), 1600); }
   }
-  caption(text, dur = 3) { const e = this.capEl; e.textContent = text; e.classList.add('on'); clearTimeout(this._capT); this._capT = setTimeout(() => e.classList.remove('on'), dur * 1000); }
+  caption(text, dur = 3) { const e = this.capEl; e.textContent = text; evenW(e); e.classList.add('on'); clearTimeout(this._capT); this._capT = setTimeout(() => e.classList.remove('on'), dur * 1000); }
   areaTitle(def) {
     if (!def?.name || def.noTitle) return; if (def.id === this._lastArea) return; this._lastArea = def.id; const big = !S.flags['seen_' + def.id];
     const ids = Object.keys(ROOMS), op = String(ids.indexOf(def.id) + 1).padStart(2, '0'), reg = def.regionName || { bloodstream: 'CHAPTER I · THE BLOODSTREAM', crossroads: 'CHAPTER II · THE CROSSROADS', intro: 'PROLOGUE · THE MARROW' }[def.region] || 'BIO-OPS';

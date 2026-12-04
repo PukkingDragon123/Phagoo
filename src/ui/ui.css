@@ -181,7 +181,7 @@ body:not(.aiming) .xhair { display: none !important; }
 
 /* ---------- hint (bottom-center) + objective (top-left orders) ---------- */
 .hint { position: absolute; left: 50%; bottom: calc(var(--px) * 86); transform: translate(-50%, calc(var(--px) * 8)); opacity: 0; visibility: hidden; display: flex; align-items: center; gap: calc(var(--px) * 3);
-  padding: calc(var(--px) * 1) calc(var(--px) * 5); max-width: 70vw; white-space: nowrap; font: calc(var(--u-body) * var(--z2)) / 1.1 var(--f-body); color: var(--ink);
+  padding: calc(var(--px) * 1) calc(var(--px) * 5); width: max-content; max-width: min(calc(100vw - var(--px) * 420), calc(var(--px) * 260)); /* stays clear of .hleft / .weapon */ white-space: normal; text-align: center; font: calc(var(--u-body) * var(--z2)) / 1.25 var(--f-body); color: var(--ink);
   border: calc(var(--px) * 4) solid transparent; border-image: var(--fr-hud) 4 / calc(var(--px) * 4) stretch; background: var(--hud-bg) padding-box; transition: opacity .25s steps(3), transform .25s steps(3), visibility 0s .25s; }
 .hint.on { opacity: 1; visibility: visible; transform: translate(-50%, 0); transition: opacity .2s steps(3), transform .2s steps(3); }
 .hint .hk { flex: none; width: calc(var(--px) * 6); height: calc(var(--px) * 9); background: var(--sp-chev) 0 0 / 100% 100% no-repeat; animation: nudge .5s steps(2) infinite; }
@@ -210,8 +210,8 @@ body:not(.aiming) .xhair { display: none !important; }
 .area .agrid { font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); color: var(--ink3); opacity: 0; text-shadow: 0 var(--px) 0 var(--void); }
 .area.on .agrid { animation: fade-in .3s steps(3) .8s forwards, blink 1s steps(2) 1.1s 2; }
 
-.caption { position: absolute; left: 50%; bottom: 16vh; transform: translateX(-50%); z-index: 6; opacity: 0; transition: opacity 1s steps(6); white-space: nowrap;
-  font: calc(var(--u-body) * var(--z2)) / 1 var(--f-body); color: var(--ink); text-shadow: var(--px) 0 0 var(--void), calc(var(--px) * -1) 0 0 var(--void), 0 var(--px) 0 var(--void), 0 calc(var(--px) * -1) 0 var(--void), 0 calc(var(--px) * 2) 0 var(--void); }
+.caption { position: absolute; left: 50%; bottom: 4vh; transform: translateX(-50%); z-index: 6; opacity: 0; transition: opacity 1s steps(6); width: max-content; max-width: min(calc(100vw - var(--px) * 420), calc(var(--px) * 260)); /* stays clear of .hleft / .weapon */ text-align: center;
+  font: calc(var(--u-body) * var(--z2)) / 1.25 var(--f-body); color: var(--ink); text-shadow: var(--px) 0 0 var(--void), calc(var(--px) * -1) 0 0 var(--void), 0 var(--px) 0 var(--void), 0 calc(var(--px) * -1) 0 var(--void), 0 calc(var(--px) * 2) 0 var(--void); }
 .caption.on { opacity: 1; }
 
 /* ---------- radio comms (top-left, under orders) ---------- */
@@ -570,7 +570,7 @@ input[type=range]:hover::-webkit-slider-thumb { background: var(--atp); }
 .ofw { display: flex; align-items: center; gap: calc(var(--px) * 3); }
 .ofw canvas { flex: none; }
 .ofwi { display: flex; flex-direction: column; gap: var(--px); min-width: 0; }
-.ofwi small { font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); color: var(--ink4); white-space: nowrap; }
+.ofwi small { font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); color: var(--ink4); white-space: nowrap; overflow: hidden; }
 .ofwi b { font: calc(var(--u-display) * var(--z1)) / 1 var(--f-display); }
 .ofwi span { font: calc(var(--u-dig) * var(--z1)) / 1 var(--f-dig); color: var(--ink2); }
 .ofw.none .ofwi b { color: var(--ink4); }

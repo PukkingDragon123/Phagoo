@@ -274,7 +274,7 @@ export class LoadoutScreen {
     const g = this.ui.game, P = g?.player;
     if (this.phase || !g || !P || P.dead || g.cutscene || g.paused || g.transitioning || this.ui.open || engine.rig.override) return false;
     try { this.buildDom(); } catch (e) { console.error('[loadout] build failed', e); this.dom?.remove(); this.dom = null; return false; }
-    this.g = g; this.P = P; this.m = P.model; this.phase = 'in'; this.pt = 0; this.t = 0; this.skip = 3; this.dimK = 0; this.lastSfx = 0;
+    this.g = g; this.P = P; this.m = P.model; this.phase = 'in'; this.pt = 0; this.t = 0; this.dimK = 0; this.lastSfx = 0;
     this.sel = null; this.pick = null; this.kb = -1; this.previewLook = null; this.tab = opts.tab === 'arsenal' ? 'arsenal' : 'body';
     this.wsel = loadoutIds()[S.loadout?.slot || 0] || WEAPON_ORDER[0]; this.slotSel = (S.loadout?.slot || 0) === 1 ? 'secondary' : 'primary';
     // freeze the world, hide the HUD
@@ -286,7 +286,9 @@ export class LoadoutScreen {
     this.orbit = { yaw: 0, pitch: 0, zoom: 1, ty: 0, tp: 0, tz: 1 };
     this.pixelate(); if (!this.holo) this.holo = new Holo(); this.holo.attach(P);
     this.m.face?.set?.('determined', 1.2); this.exprT = 1.4; this.puffT = 0.6;
-    this.off = engine.on((dt, raw) => this.tick(raw)); this.offLate = engine.onLate((dt, raw) => this.late(raw));
+    this.off = engine.on((dt, raw) => this.tick(raw)); this.offLate = engine.onLate((dt, raw) => this.late(raw)); this.wall = performance.now();
+    // keyboard is event-driven (input.onKey fires on keydown): never depends on frame timing / input.hit edges. The key that opened us has already fired.
+    this.offKey?.(); this.offKey = input.onKey((code, e) => this.onKey(code, e));
     const dirty = () => (this.dirty = true); this.unsub = ['stats', 'node', 'equip', 'mutation', 'arsenal', 'loadout', 'look', 'ammo', 'glucose', 'levelup'].map((e) => bus.on(e, dirty));
     this.unsub.push(bus.on('look', () => { this.bench.thumbs.clear(); this.benchDirty = true; }));
     this.onResize = () => { this.pixelate(); this.measure(); }; addEventListener('resize', this.onResize);
@@ -302,7 +304,7 @@ export class LoadoutScreen {
   }
   finish() {
     if (!this.phase) return; const g = this.g, p = this.prev || {}; this.phase = null;
-    this.off?.(); this.offLate?.(); this.unsub?.forEach((f) => f()); this.unsub = null; removeEventListener('resize', this.onResize); this.endDrag();
+    this.off?.(); this.offLate?.(); this.offKey?.(); this.offKey = null; this.unsub?.forEach((f) => f()); this.unsub = null; removeEventListener('resize', this.onResize); this.endDrag();
     engine.rig.override = p.override || null; engine.timeScale = p.timeScale ?? 1; this.applyDim(0); this.unpixelate(); this.holo?.detach();
     if (g) { g.paused = false; g.loadoutOpen = false; g.hud?.show?.(true); } try { audio.setLowpass?.(0); } catch {}
     const dom = this.dom; this.dom = null; dom?.classList.add('gone'); setTimeout(() => dom?.remove(), 60);
@@ -544,6 +546,7 @@ export class LoadoutScreen {
   // ---------------------------------------------------------------- interaction
   onClick(e) {
     const b = e.target.closest('[data-act]'); if (!b || !this.dom?.contains(b) || this.phase !== 'on' && this.phase !== 'in' || b.disabled) return; const a = b.dataset.act, d = b.dataset;
+    if (e.detail) b.blur?.(); // mouse clicks leave no focused button behind (Space/Enter belong to the loadout's own keys)
     if (a === 'part') { if (d.k === 'gun') this.setTab('arsenal'); else this.select(d.k === this.sel ? null : d.k); }
     else if (a === 'back') this.select(null);
     else if (a === 'close') this.close();
@@ -631,11 +634,11 @@ export class LoadoutScreen {
 
   // ---------------------------------------------------------------- per-frame
   tick(raw) {
-    if (!this.phase) return; const dt = Math.min(raw || 1 / 60, 1 / 20); this.t += dt; this.pt += dt; const g = this.g;
+    if (!this.phase) return; const dt = Math.min(raw || 1 / 60, 1 / 20), now = performance.now(), wdt = clamp((now - (this.wall || now)) / 1000, 0, 0.25); this.wall = now;
+    this.t += dt; this.pt += Math.max(dt, wdt); const g = this.g; // phase timers follow the wall clock so open/close never stall on slow frames
     if (!g || g !== this.ui.game || !this.P || this.P !== g.player) { this.finish(); return; }
     if (this.phase === 'in' && this.pt >= IN_T) { this.phase = 'on'; this.pt = 0; this.dom.classList.add('ready'); this.labSize.clear(); }
     if (this.dirty) { this.dirty = false; this.renderTop(); if (this.phase !== 'out') { this.renderPanel(); if (this.tab === 'arsenal') this.renderArsenal(); this.refreshLabels(); } }
-    if (this.skip > 0) this.skip--; else if (this.phase !== 'out') this.keys();
     if (!this.phase) return;
     // dim the world in / out
     const tk = this.phase === 'out' ? 0 : 1; this.dimK = damp(this.dimK, tk, this.phase === 'out' ? 9 : 4, dt); this.applyDim(this.dimK);
@@ -643,8 +646,13 @@ export class LoadoutScreen {
     if (this.tab === 'arsenal') this.benchTick(dt);
     if (this.phase === 'out' && this.pt >= OUT_T) this.finish();
   }
-  keys() {
-    const hit = (c) => input.hit(c);
+  onKey(code, e) {
+    if (!this.phase || this.phase === 'out' || !this.dom || e?.ctrlKey || e?.metaKey || e?.altKey) return;
+    if (['Tab', 'Escape', 'Enter', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) e?.preventDefault?.(); // no focus moves / native button presses
+    try { this.keys(code); } catch (err) { console.error('[loadout] key', code, err); if (code === 'Tab' || code === 'KeyL' || code === 'Escape') this.close(); }
+  }
+  keys(code) {
+    const hit = (c) => c === code;
     if (hit('Tab') || hit('KeyL')) return this.close();
     if (hit('Escape')) { if (this.pick) { this.pick = null; this.renderPanel(); } else if (this.sel) this.select(null); else this.close(); return; }
     if (hit('Digit1')) this.setTab('body'); if (hit('Digit2')) this.setTab('arsenal');
