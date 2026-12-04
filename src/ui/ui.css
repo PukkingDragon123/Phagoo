@@ -302,7 +302,7 @@ body:has(.bossbar.on) .radio { bottom: calc(var(--px) * 62); }
   font: calc(var(--u-alt) * var(--z2)) / calc(var(--px) * 8) var(--f-alt); color: var(--bone-t); text-shadow: var(--sh); }
 .seg button.on { border-image-source: var(--fr-btn-hot); color: var(--haz-t); }
 .seg button:hover:not(.on), .cbtn:hover { color: var(--haz-t); }
-.sdesc { margin: 0 0 calc(var(--px) * 6) calc(var(--px) * 44); font: calc(var(--u-body) * var(--z2)) / calc(var(--px) * 8) var(--f-body); color: var(--dim-t); }
+.sdesc { margin: calc(var(--px) * 3) 0 calc(var(--px) * 6) 0; white-space: nowrap; text-shadow: var(--text-ink); font: calc(var(--u-body) * var(--z2)) / calc(var(--px) * 8) var(--f-body); color: var(--dim-t); }
 .tsw { cursor: none; }
 .tsl { display: flex; align-items: center; gap: calc(var(--px) * 3); }
 .tsl em { font: calc(var(--u-mono) * var(--z2)) / 1 var(--f-mono); font-style: normal; color: var(--dim-t); letter-spacing: var(--px); }
