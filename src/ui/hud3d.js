@@ -140,8 +140,9 @@ class WeaponUnit {
   place(W) { this.g.position.set(W - 17 - HW - 8, 5, 0); }
   paintReceiver() {
     const f = this.recF, g = f.g; g.clearRect(0, 0, 17, 10); g.drawImage(paintPlate(17, 10, 'steel', 7, { screws: false }), 0, 0);
-    g.fillStyle = C.void; g.fillRect(4, 2, 9, 2); g.fillStyle = '#121315'; g.fillRect(5, 3, 7, 1); // ejection port
-    g.fillStyle = '#646a6f'; g.fillRect(4, 4, 9, 1); screw(g, 2, 6, rng(3), 3); screw(g, 12, 6, rng(4), 3); f.done();
+    // fire-selector stencil (micro capitals) over the ejection port slot
+    const md = { auto: 'AUTO', semi: 'SEMI', pump: 'PUMP' }[this.cur?.def.fire] || 'SEMI', mw = digitsW(md.length, DIG3, 1); drawDigits(g, md, Math.floor((17 - mw) / 2), 2, '#9ba1a4', DIG3, 1);
+    g.fillStyle = C.void; g.fillRect(3, 7, 11, 1); g.fillStyle = '#646a6f'; g.fillRect(3, 8, 11, 1); f.done();
   }
   // ---------- state
   state(P) {
@@ -184,7 +185,7 @@ class WeaponUnit {
   dropMag(mag) { if (!mag || mag.state === 'drop') return; mag.state = 'drop'; mag.vy = -12; mag.spin = 0; mag.vs = rand(-0.6, 0.6); }
   eject(st) {
     const cls = st.def.cls, m = roundMesh(cls, hex(st.def.color), true); m.position.set(6, TOP - 6, 10); this.g.add(m);
-    this.cases.push({ m, x: 6, y: TOP - 6, vx: rand(26, 44), vy: rand(54, 80), r: 0, vr: rand(-14, 14) * (Math.random() < 0.5 ? 1 : -1), t: 0 });
+    this.cases.push({ m, x: 6, y: TOP - 6, vx: -rand(26, 44), vy: rand(54, 80), r: 0, vr: rand(-14, 14) * (Math.random() < 0.5 ? 1 : -1), t: 0 });
   }
   // ---------- events (from hud.js bus listeners)
   onFire(d) { this.kick = 1; this.flash = 0.05; this.fired = (this.fired || 0) + 1; }
@@ -275,14 +276,12 @@ class WeaponUnit {
     // label-maker tape with the weapon name
     if (cur) { const name = cur.def.short || cur.def.name, t = pxText(name, C.ink, 'QuestSquare', 15), tw = t.width + 5;
       g.fillStyle = C.void; g.fillRect(4, 3, tw + 2, 11); g.fillStyle = C.tape; g.fillRect(5, 4, tw, 9); g.fillStyle = '#f6f1df'; g.fillRect(5, 4, tw, 1); g.fillStyle = C.tape2; g.fillRect(5, 12, tw, 1);
-      g.fillStyle = C.tape2; g.fillRect(5 + tw - 1, 5, 1, 7); g.drawImage(t, 7, 5 + Math.max(0, Math.floor((7 - t.height) / 2))); cur.tapeDirty = false;
-      // fire-mode stencil under the lamp
-      const md = pxText({ auto: 'AUTO', semi: 'SEMI', pump: 'PUMP' }[cur.def.fire] || 'SEMI', '#8d9396', 'RuneMono', 12); g.drawImage(md, HW - 4 - md.width, 12); }
+      g.fillStyle = C.tape2; g.fillRect(5 + tw - 1, 5, 1, 7); g.drawImage(t, 7, 5 + Math.max(0, Math.floor((7 - t.height) / 2))); if (cur.tapeDirty) this.paintReceiver(); cur.tapeDirty = false; }
     const col = this._tone === 'red' ? '#e86a5a' : this._tone === 'amber' ? C.amber : '#e6e1d3';
     this.drum(g, 4, 15, 16, 12, this.drumM, DIG6, col, 1);
-    drawDigits(g, '/', 22, 19, '#8d9396', DIG4);
-    if (this.inf) { g.fillStyle = C.void; g.fillRect(28, 18, 17, 9); g.fillStyle = '#131416'; g.fillRect(29, 19, 15, 7); const s = SPRITES.inf; if (s) g.drawImage(s, 29 + Math.floor((15 - s.width) / 2), 19 + Math.floor((7 - s.height) / 2)); g.fillStyle = '#5f656a'; g.fillRect(28, 27, 17, 1); }
-    else this.drum(g, 28, 18, 17, 9, this.drumR, DIG4, out ? '#e86a5a' : '#b4ae9e', 1);
+    drawDigits(g, '/', 21, 19, '#8d9396', DIG4);
+    if (this.inf) { g.fillStyle = C.void; g.fillRect(26, 18, 17, 9); g.fillStyle = '#131416'; g.fillRect(27, 19, 15, 7); const s = SPRITES.inf; if (s) g.drawImage(s, 27 + Math.floor((15 - s.width) / 2), 19 + Math.floor((7 - s.height) / 2)); g.fillStyle = '#5f656a'; g.fillRect(26, 27, 17, 1); }
+    else this.drum(g, 26, 18, 17, 9, this.drumR, DIG4, out ? '#e86a5a' : '#b4ae9e', 1);
     this.dirty = false; f.done();
   }
   paintSec(id) {
@@ -347,7 +346,7 @@ class Vitals {
     for (let k = 0; k <= 10; k++) { const a = (-50 + k * 10) * Math.PI / 180, x = Math.round(px + Math.sin(a) * R), y = Math.round(py - Math.cos(a) * R); g.fillStyle = k < 3 ? C.alarm : C.ink; g.fillRect(x, y, 1, 1); if (k % 5 === 0) { const x2 = Math.round(px + Math.sin(a) * (R - 2)), y2 = Math.round(py - Math.cos(a) * (R - 2)); g.fillRect(x2, y2, 1, 1); } }
     for (let s = -48; s <= 48; s += 3) { const a = s * Math.PI / 180, x = Math.round(px + Math.sin(a) * (R + 1)), y = Math.round(py - Math.cos(a) * (R + 1)); g.fillStyle = s < -22 ? '#b04030' : '#55524a'; g.fillRect(x, y, 1, 1); }
     // cover strip with stencil
-    g.fillStyle = C.void; g.fillRect(2, H - 6, W - 4, 1); const t = pxText('SHLD', '#b4ae9e', 'RuneMono', 12); g.drawImage(t, 4, H - 5 + Math.floor((4 - t.height) / 2) + 0);
+    g.fillStyle = C.void; g.fillRect(2, H - 6, W - 4, 1); drawDigits(g, 'SHLD', 4, H - 5, '#9ba1a4', DIG3, 1);
     return c;
   }
   paintVu(P) {
@@ -399,11 +398,11 @@ class Vitals {
   paintLed(on) { const f = this.ledF, g = f.g; g.fillStyle = C.void; g.fillRect(0, 0, 5, 4); g.fillStyle = on ? '#e04034' : '#3a1a16'; g.fillRect(1, 1, 3, 2); if (on) { g.fillStyle = '#ff9a88'; g.fillRect(1, 1, 1, 1); } f.done(); }
   paintLv(lit) {
     const f = this.lvF, g = f.g, W = 30; g.clearRect(0, 0, W, 12); g.drawImage(this.lvBase, 0, 0);
-    const t = pxText('LV', '#1d1c18', 'RuneMono', 12); g.drawImage(t, 3, 2); drawDigits(g, String(S.level).padStart(2, '0'), 3 + t.width + 2, 2, '#1d1c18', DIG4);
+    drawDigits(g, 'LV', 3, 2, '#1d1c18', DIG3, 1); drawDigits(g, String(S.level).padStart(2, '0'), 12, 2, '#1d1c18', DIG3, 1); drawDigits(g, 'XP', W - 3 - digitsW(2, DIG3, 1), 2, '#43484d', DIG3, 1);
     // EXP lamps (10)
     const fl = this.lvFlash > 0 && Math.floor(this.lvFlash * 8) % 2;
     for (let i = 0; i < 10; i++) { const x = 3 + i * 2 + Math.floor(i / 5); g.fillStyle = C.void; g.fillRect(x, 8, 2, 2); g.fillStyle = fl ? '#ffe0a0' : i < lit ? C.amber : '#3a3326'; g.fillRect(x, 8, 1, 1); }
-    const st = pxText('EXP', '#2e3236', 'RuneMono', 12); g.drawImage(st, W - 3 - st.width, 2); f.done();
+    f.done();
   }
   paintGlu() {
     const f = this.gluF, g = f.g, W = 30; g.clearRect(0, 0, W, 11); g.drawImage(this.gluBase, 0, 0);

@@ -1,16 +1,18 @@
-// BIO-OPS menus: title (unit patch + 3D pixel logo), panels (organelle-membrane frames), settings (system / field manual /
-// save data, incl. Pixel Size), medals, credits, pause (with operator file + loadout), confirm, nurse. Pixel arrow cursor.
+// Menus — lab console. Title = an equipment console bolted over the vista: cast nameplate, status CRT, push buttons with
+// indicator lamps and label-maker tape. Panels = steel equipment housings (pix.js skin) with a recessed well; settings use
+// mixing-desk faders, a bat-handle toggle and interlocked selector buttons; manual / credits on a phosphor CRT; medals as
+// engraved plaques; pause = button bank + operator dossier (manila). Pixel arrow cursor.
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
 import { getIconArt, ICONS } from './icons3d.js';
-import { S, settings, saveSettings, hasSave, save, load, newGame, allTrophies } from '../game/state.js';
+import { S, bus, settings, saveSettings, hasSave, save, load, newGame, allTrophies } from '../game/state.js';
 import { TROPHIES } from '../game/data.js';
 import { WEAPONS, loadoutIds, ammoOf } from '../game/arsenal.js';
 import { ROOMS } from '../world/rooms.js';
 import { MenuScene } from './menuScene.js';
 import { keyify, iconArt } from './hud.js';
 import { gunSprite } from './hud3d.js';
-import { C, cv, t3dVars, hex, artPx } from './pix.js';
+import { C, cv, hex, artPx, skin, paintPlate, pxText, fontsReady } from './pix.js';
 import { particles } from '../gfx/particles.js';
 import { rand, pick } from '../core/math.js';
 import audio from '../audio/audio.js';
@@ -18,47 +20,35 @@ import audio from '../audio/audio.js';
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const sfx = (n, o) => { try { audio.play(n, o); } catch {} };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 const fmtTime = (s) => { s = Math.floor(s || 0); const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60); return hh ? `${hh}H ${String(mm).padStart(2, '0')}M` : `${mm}M ${String(s % 60).padStart(2, '0')}S`; };
 const serial = (t) => { let n = 11; for (const ch of String(t)) n = (n * 31 + ch.charCodeAt(0)) % 9973; return String(n).padStart(4, '0'); };
 const saveData = () => { try { return JSON.parse(localStorage.getItem('phagoo_save_v1')) || null; } catch { return null; } };
 const iconScale = () => (artPx() >= 4 ? 2 : 1);
-const LOGO_COLS = ['#ff4fa3', '#ff7a2f', '#ffd23f', '#9dff5a', '#36e6ff', '#9b5cff'];
 const PIXEL = [['crisp', 'CRISP', 'Fine pixels, sharpest detail'], ['retro', 'RETRO', 'Classic 16-bit chunk'], ['chunky', 'CHUNKY', 'Big bold pixels, fastest']];
-// field manual (new control scheme). keys: kbd labels; '/' = alternative
+// field manual. keys: kbd labels; '/' = alternative
 const MANUAL = [
   ['MOVEMENT', [[['W', 'A', 'S', 'D'], 'Swim'], [['SHIFT'], 'Sprint'], [['SPACE'], 'Spin push', 'hold to dash']]],
   ['COMBAT', [[['LMB'], 'Fire', 'hold for full auto'], [['RMB'], 'Punch', 'hold to charge'], [['R'], 'Reload'], [['X', '/', 'WHEEL'], 'Swap weapon'], [['F'], 'Shield', 'hold'], [['E'], 'Engulf', 'mash on weakened germs'], [['Q', '2', '3'], 'Mutation abilities']]],
   ['OPERATIONS', [[['L'], 'Loadout', 'or click your own cell'], [['TAB'], 'Genome'], [['M'], 'Map'], [['E'], 'Talk'], [['ESC'], 'Pause']]],
 ];
-const manualHTML = () => `<div class="keys">${MANUAL.map(([sec, rows]) => `<h4>${sec}</h4>${rows.map(([ks, a, b]) => `<div><span class="kk">${ks.map((k) => (k === '/' ? '<em>/</em>' : `<kbd>${k}</kbd>`)).join('')}</span><span>${a}${b ? `<small>${b}</small>` : ''}</span></div>`).join('')}`).join('')}</div>`;
+const manualHTML = () => `<div class="keys">${MANUAL.map(([sec, rows]) => `<section><h4>${sec}</h4>${rows.map(([ks, a, b]) => `<div><span class="kk">${ks.map((k) => (k === '/' ? '<em>/</em>' : `<kbd>${k}</kbd>`)).join('')}</span><span class="kd">${a}${b ? `<small>${b}</small>` : ''}</span></div>`).join('')}</section>`).join('')}</div>`;
+// console push button: square cap (number / key legend), indicator lamp, tape label
+const pushBtn = (legend, label, sub, cls = '') => h('button', 'cbtn ' + cls, `<i class="cap"><b>${legend}</b></i><i class="lamp"></i><span class="tl"><b>${label}</b>${sub ? `<small>${sub}</small>` : ''}</span>`);
+const canvasAt = (src, px = artPx(), k = 1) => { const c = h('canvas'); c.width = src.width; c.height = src.height; c.getContext('2d').drawImage(src, 0, 0); c.style.width = src.width * px * k + 'px'; c.style.height = src.height * px * k + 'px'; return c; };
 
-// ---------------------------------------------------------------- unit patch (title emblem): olive shield, nucleus, chevrons
-function unitPatch() {
-  const W = 38, H = 44, c = cv(W, H), g = c.getContext('2d'), id = g.createImageData(W, H), d = id.data;
-  const hw = (y) => (y < H * 0.6 ? W / 2 : (W / 2) * (1 - (y - H * 0.6) / (H * 0.4 + 0.5)));
-  const inS = (x, y) => { if (x < 0 || y < 0 || x >= W || y >= H) return false; if (y < 3 && (x < 3 - y || x > W - 4 + y)) return false; return Math.abs(x + 0.5 - W / 2) <= hw(y + 0.5); };
-  // ring index by BFS from outside (4-neighbour)
-  const R = new Int16Array(W * H).fill(-1), q = [];
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (inS(x, y) && (!inS(x - 1, y) || !inS(x + 1, y) || !inS(x, y - 1) || !inS(x, y + 1))) { R[y * W + x] = 0; q.push([x, y]); }
-  for (let i = 0; i < q.length; i++) { const [x, y] = q[i], r = R[y * W + x]; for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const X = x + dx, Y = y + dy; if (inS(X, Y) && R[Y * W + X] < 0) { R[Y * W + X] = r + 1; q.push([X, Y]); } } }
-  const put = (x, y, col) => { const [r, gg, b] = [1, 3, 5].map((k) => parseInt(col.slice(k, k + 2), 16)), o = (y * W + x) * 4; d[o] = r; d[o + 1] = gg; d[o + 2] = b; d[o + 3] = 255; };
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const r = R[y * W + x]; if (r < 0) continue; const lit = R[y * W + x - 1] < r || (y > 0 && R[(y - 1) * W + x] < r);
-    put(x, y, r === 0 ? C.void : r === 1 ? (lit ? '#f0e2b0' : '#8a7a48') : r === 2 ? (lit ? '#c8b47a' : '#6a5a30') : r === 3 ? C.void : (x + y) % 2 && y > H * 0.55 ? '#2a3212' : y < 8 ? '#4a5620' : '#3a4418');
+// ---------------------------------------------------------------- cast nameplate: raised enamel letters on a dark plate
+function nameplate() {
+  const word = pxText('PHAGOO', '#fff', 'Superwide', 10, { ls: 1 }), S2 = 2, lw = word.width * S2, lh = word.height * S2, W = lw + 22, H = lh + 14;
+  const c = paintPlate(W, H, 'dark', 77, { screws: 'auto', inset: 3, wear: 0.6 }), g = c.getContext('2d');
+  const m = cv(lw, lh), mg = m.getContext('2d', { willReadFrequently: true }); mg.imageSmoothingEnabled = false; mg.drawImage(word, 0, 0, lw, lh);
+  const d = mg.getImageData(0, 0, lw, lh).data, on = (x, y) => x >= 0 && y >= 0 && x < lw && y < lh && d[(y * lw + x) * 4 + 3] > 128, ox = 11, oy = 7;
+  const put = (x, y, col) => { g.fillStyle = col; g.fillRect(ox + x, oy + y, 1, 1); };
+  for (let y = -1; y < lh + 2; y++) for (let x = -1; x < lw + 2; x++) {
+    if (on(x, y)) { const top = !on(x, y - 1) || !on(x - 1, y), bot = !on(x, y + 1) || !on(x + 1, y), n = ((x * 7 + y * 13) % 11 === 0); put(x, y, top && !bot ? '#f2eee3' : bot && !top ? '#8c8676' : n ? '#cfc8b6' : '#d8d2c2'); }
+    else if (on(x - 1, y - 1) || on(x - 1, y) || on(x, y - 1)) put(x, y, C.void);
+    else if (on(x - 2, y - 2)) put(x, y, '#16181a');
   }
-  g.putImageData(id, 0, 0);
-  // tri-lobed nucleus
-  const lobes = [[12.5, 16, 5.6], [19, 12.5, 6], [25.5, 16.5, 5.2]], ins = (x, y, gr = 0) => lobes.some(([cx, cy, rr]) => (x - cx) ** 2 + (y - cy) ** 2 <= (rr + gr) ** 2);
-  for (let y = 6; y < 26; y++) for (let x = 6; x < 32; x++) {
-    const a = ins(x + 0.5, y + 0.5); if (!a) { if (ins(x + 0.5, y + 0.5, 1.1)) { g.fillStyle = C.void; g.fillRect(x, y, 1, 1); } continue; }
-    const top = !ins(x + 0.5, y - 0.5), bot = !ins(x + 0.5, y + 1.5), n = (x * 7 + y * 13) % 17;
-    g.fillStyle = top ? '#efe2ff' : bot ? '#3a1a7a' : n === 0 ? '#ff8fc8' : n === 5 ? '#5a2aa8' : y < 14 ? '#b88aff' : '#8a4af0'; g.fillRect(x, y, 1, 1);
-  }
-  // star + chevrons
-  const star = ['..w..', '.www.', 'wwwww', '.www.', '.w.w.']; star.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === 'w') { g.fillStyle = C.void; g.fillRect(16 + x - 1, 2 + y, 3, 1); g.fillRect(16 + x, 1 + y, 1, 3); } }));
-  star.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === 'w') { g.fillStyle = y < 2 ? '#fff6a8' : C.atp; g.fillRect(16 + x, 2 + y, 1, 1); } }));
-  const chev = (base, col, lo) => { for (let i = 0; i < 7; i++) { const x = 12 + i * 2, y = base + (i <= 3 ? i : 6 - i); if (col === C.void) { g.fillStyle = C.void; g.fillRect(x - 1, y - 1, 4, 4); } else { g.fillStyle = col; g.fillRect(x, y, 2, 1); g.fillStyle = lo; g.fillRect(x, y + 1, 2, 1); } } };
-  chev(25, C.void); chev(29, C.void); chev(25, '#f0e2b0', '#8a7a48'); chev(29, '#f0e2b0', '#8a7a48');
   return c;
 }
 
@@ -67,7 +57,7 @@ export class UI {
     this.root = root; this.game = null; this.layer = h('div', 'menus'); root.appendChild(this.layer); this.open = null; this.stack = []; this.fr = 0; this.escFr = -1;
     this.cursor = h('div', 'cursor'); root.appendChild(this.cursor);
     addEventListener('mousemove', (e) => { this.cursor.style.transform = `translate(${Math.round(e.clientX)}px,${Math.round(e.clientY)}px)`; });
-    addEventListener('pointerover', (e) => { const b = e.target?.closest?.('button:not(:disabled), input, label.srow'); this.cursor.classList.toggle('hot', !!b); });
+    addEventListener('pointerover', (e) => { const b = e.target?.closest?.('button:not(:disabled), input, label.srow, .tsw'); this.cursor.classList.toggle('hot', !!b); });
     // Esc closes the top panel (pause included); remembers the frame so the game does not instantly re-open pause
     engine.on(() => { this.fr++; if (input.hit('Escape') && this.stack.length) { this.escFr = this.fr; this.stack[this.stack.length - 1].close(); } });
     this.applySettings();
@@ -84,25 +74,28 @@ export class UI {
     this.closeAll(); if (this.game) { this.game.teardown?.(); }
     this.menuScene = new MenuScene(); try { audio.music('menu', { fade: 3 }); audio.ambience('deep', { fade: 2 }); } catch {}
     const el = (this.titleEl = h('div', 'screen title')); this.layer.appendChild(el);
-    const col = h('div', 'tleft'); el.appendChild(col);
-    const logo = h('div', 'logo'); col.appendChild(logo);
-    logo.appendChild(h('div', 'lk', '<i></i><span>IMMUNE CORPS // 4TH PHAGOCYTE DIVISION</span>'));
-    const row = h('div', 'lrow'); logo.appendChild(row); const pc = unitPatch(); pc.className = 'patch'; row.appendChild(pc);
-    row.appendChild(h('h1', '', [...'PHAGOO'].map((c, i) => `<span class="t3d" style="${t3dVars(LOGO_COLS[i])}--i:${i}">${c}</span>`).join('')));
-    logo.appendChild(h('div', 'lsub', '<b class="t3d cyan">BIO-OPS</b><i></i><em>MK.II</em>'));
-    logo.appendChild(h('p', 'ltag', 'One cell. One rifle. Zero chill. Defend the body at all costs.'));
-    const list = h('nav', 'tmenu'); col.appendChild(list); const items = [];
-    const add = (label, fn, sub) => { const n = String(items.length + 1).padStart(2, '0'); const b = h('button', 'titem', `<i class="ti">${n}</i><span>${label}</span>${sub ? `<small>${sub}</small>` : ''}`); b.onmouseenter = () => sel(items.indexOf(b)); b.onclick = () => { sfx('ui_click'); fn(); }; list.appendChild(b); items.push(b); };
+    const con = h('div', 'console'); el.appendChild(con);
+    const badge = h('div', 'cbadge'); con.appendChild(badge);
+    const putPlate = () => { badge.innerHTML = ''; badge.appendChild(canvasAt(nameplate())); }; putPlate(); fontsReady.then(putPlate);
+    con.appendChild(h('div', 'csub', `<span class="tape">IMMUNE RESPONSE UNIT</span><em>MK.II · 4TH PHAGOCYTE DIV.</em>`));
+    const scr = h('div', 'cscreen', '<div class="crtx"></div>'); con.appendChild(scr); const crt = scr.querySelector('.crtx');
+    const list = h('nav', 'tmenu'); con.appendChild(list); const items = [];
+    const add = (label, fn, sub) => { const b = pushBtn(String(items.length + 1).padStart(2, '0'), label, sub); b.onmouseenter = () => sel(items.indexOf(b)); b.onclick = () => { sfx('ui_click'); press(b); fn(); }; list.appendChild(b); items.push(b); };
     const d = hasSave() ? saveData() : null;
-    if (d) add('CONTINUE', () => this.startGame(true), `${(ROOMS[d.room]?.name || 'Bloodstream').toUpperCase()} · LV ${d.level ?? 1} · ${fmtTime(d.playTime)}`);
+    if (d) add('CONTINUE', () => this.startGame(true), `${(ROOMS[d.room]?.name || 'Bloodstream').toUpperCase()} · LV ${d.level ?? 1}`);
     add(d ? 'NEW OPERATION' : 'DEPLOY', () => (d ? this.confirm('Start a new operation? Your current save will be overwritten.', () => this.startGame(false)) : this.startGame(false)));
     add('SETTINGS', () => this.settings()); add('FIELD MANUAL', () => this.manual()); add('MEDALS', () => this.trophies()); add('CREDITS', () => this.credits());
-    el.appendChild(h('div', 'tstamp', `<b>CLASSIFIED</b><span>OP-FILE PHG-${serial(Date.now() >> 20)}</span><span>CLEARANCE: MACROPHAGE</span><i></i>`));
-    el.appendChild(h('footer', '', `<span><b></b>BEST WITH HEADPHONES</span><span class="fk"><kbd>W</kbd><kbd>S</kbd> SELECT <kbd>ENTER</kbd> CONFIRM</span><span>BIO-OPS BUILD 2.0 · CH.I</span>`));
+    con.appendChild(h('footer', 'cfoot', `<i class="hzs"></i><span><kbd>W</kbd><kbd>S</kbd> SELECT <kbd>ENTER</kbd> CONFIRM</span><em>BUILD 2.0</em>`));
+    el.appendChild(h('div', 'tstamp', `<b>OP-FILE</b><span>PHG-${serial(Date.now() >> 20)}</span><span>CLEARANCE MACROPHAGE</span><small>BEST WITH HEADPHONES</small>`));
+    skin(con, 'steel', { seed: 'console', inset: 4 }); skin(scr, 'crt', { seed: 'tcrt', bezel: 4 }); skin(el.querySelector('.tstamp'), 'manila', { seed: 'tag', hole: 'left', screws: false });
+    const press = (b) => { b.classList.remove('press'); void b.offsetWidth; b.classList.add('press'); };
+    // status CRT: typed boot lines
+    const lines = [`PHG-${serial(S.look ? JSON.stringify(S.look) : 'u')} ONLINE`, d ? `LAST SECTOR  ${(ROOMS[d.room]?.name || 'BLOODSTREAM').toUpperCase()}` : 'NO OPERATION ON RECORD', d ? `LV ${String(d.level ?? 1).padStart(2, '0')}   T+${fmtTime(d.playTime)}` : 'HOST BODY  STABLE', 'AWAITING ORDERS'];
+    let ct = 0; const typeCRT = (dt) => { ct += dt; let left = Math.floor(ct * 46), out = ''; for (const L of lines) { if (left <= 0) break; out += '&gt; ' + esc(L.slice(0, left)) + '\n'; left -= L.length + 4; } crt.innerHTML = out.replace(/\n$/, '') + (Math.floor(ct * 2.5) % 2 ? '<i class="crs"></i>' : ''); };
     let cur = -1; const sel = (i) => { if (i === cur) return; items.forEach((b, j) => b.classList.toggle('on', j === i)); if (cur >= 0) sfx('ui_hover'); cur = i; };
     sel(0);
     const off = engine.on((dt, raw) => {
-      if (this.open || this.starting) return;
+      typeCRT(raw); if (this.open || this.starting) return;
       if (input.hit('KeyW') || input.hit('ArrowUp')) sel((cur + items.length - 1) % items.length);
       if (input.hit('KeyS') || input.hit('ArrowDown')) sel((cur + 1) % items.length);
       if (input.hit('Enter') || input.hit('Space')) items[cur].click();
@@ -125,8 +118,8 @@ export class UI {
   // ================= PANELS =================
   panel(title, cls = '', o = {}) {
     const back = h('div', 'panelwrap ' + cls); const p = h('div', 'panel'); back.appendChild(p);
-    p.innerHTML = `<header><h2 class="t3d ${o.color || 'violet'}">${title}</h2><span class="pser">FORM ${o.code || 'BX'}-${serial(title)}</span></header><div class="pbody"></div><button class="pclose"><kbd>ESC</kbd><span>BACK</span></button>`;
-    this.layer.appendChild(back); requestAnimationFrame(() => back.classList.add('on')); sfx('ui_open');
+    p.innerHTML = `<header><span class="ptape">${title}</span><em class="pser">FORM ${o.code || 'BX'}-${serial(title)}</em><button class="pclose"><kbd>ESC</kbd><span>BACK</span></button></header><div class="pbody"></div>`;
+    this.layer.appendChild(back); skin(p, o.kind || 'steel', { seed: 'p' + title, inset: 4 }); requestAnimationFrame(() => back.classList.add('on')); sfx('ui_open');
     const ent = { back };
     const close = () => { if (ent.closed) return; ent.closed = true; back.classList.remove('on'); sfx('ui_close'); setTimeout(() => back.remove(), 250); const i = this.stack.indexOf(ent); if (i >= 0) this.stack.splice(i, 1); this.open = this.stack[this.stack.length - 1] || null; ent.onClose?.(); };
     ent.close = close; p.querySelector('.pclose').onclick = () => ent.close(); back.onclick = (e) => { if (e.target === back) ent.close(); };
@@ -134,70 +127,81 @@ export class UI {
   }
   closeAll() { while (this.stack.length) this.stack[this.stack.length - 1].close(); }
   confirm(text, yes) {
-    const { body, close } = this.panel('CONFIRM', 'small', { color: 'blood', code: 'CF' });
-    body.innerHTML = `<i class="cwarn"></i><p class="ctext">${text}</p><div class="brow"><button class="btn danger">CONFIRM</button><button class="btn">CANCEL</button></div>`;
-    const [a, b] = body.querySelectorAll('button'); a.onclick = () => { close(); yes(); }; b.onclick = close;
+    const { body, close } = this.panel('CONFIRM', 'small confirm', { code: 'CF' });
+    body.innerHTML = `<div class="hzband"></div><p class="ctext"><b>CAUTION</b>${esc(text)}</p><div class="brow"></div>`;
+    const row = body.querySelector('.brow'), a = pushBtn('Y', 'CONFIRM', '', 'danger'), b = pushBtn('N', 'CANCEL', ''); row.append(a, b);
+    a.onclick = () => { sfx('ui_click'); close(); yes(); }; b.onclick = () => { sfx('ui_click'); close(); };
   }
-  manual() { const { body } = this.panel('FIELD MANUAL', 'manual', { color: 'cyan', code: 'FM' }); body.innerHTML = manualHTML(); }
+  manual() { const { body } = this.panel('FIELD MANUAL', 'manual', { code: 'FM' }); const s = h('div', 'crtwell', manualHTML()); body.appendChild(s); skin(s, 'crt', { seed: 'man', bezel: 4 }); }
   settings(tab = 'system') {
     const { body, panel } = this.panel('SETTINGS', 'settings', { code: 'SY' });
     const tabs = h('div', 'ptabs'); panel.insertBefore(tabs, body); const pages = {};
     const show = (k) => { for (const [n, b] of Object.entries(pages)) { b.page.style.display = n === k ? '' : 'none'; b.btn.classList.toggle('on', n === k); } };
-    const page = (k, label) => { const btn = h('button', 'ptab', label), pg = h('div', 'ppage'); btn.onclick = () => { sfx('ui_click'); show(k); }; tabs.appendChild(btn); body.appendChild(pg); pages[k] = { btn, page: pg }; return pg; };
-    // --- system
+    const page = (k, label) => { const btn = h('button', 'ptab', `<i class="lamp"></i><span>${label}</span>`), pg = h('div', 'ppage'); btn.onclick = () => { sfx('ui_click'); show(k); }; tabs.appendChild(btn); body.appendChild(pg); pages[k] = { btn, page: pg }; return pg; };
+    // --- system: faders, selector, toggle
     const sys = page('system', 'SYSTEM'); sys.classList.add('cols');
-    const slider = (key, label) => {
-      const r = h('label', 'srow', `<span>${label}</span><input type="range" min="0" max="1" step="0.05" value="${settings[key]}"><b>${Math.round(settings[key] * 100)}</b>`); const inp = r.querySelector('input');
-      const paint = () => inp.style.setProperty('--v', Math.round(settings[key] * 100) + '%'); paint();
-      inp.oninput = () => { settings[key] = +inp.value; r.querySelector('b').textContent = Math.round(settings[key] * 100); paint(); this.applySettings(); saveSettings(); }; inp.onchange = () => sfx('ui_tick'); return r;
+    const fader = (key, label) => {
+      const r = h('label', 'srow fader', `<span class="sl">${label}</span><span class="ftrack"><input type="range" min="0" max="1" step="0.05" value="${settings[key]}"><i class="ticks"></i></span><b class="lcd"></b>`); const inp = r.querySelector('input'), lcd = r.querySelector('.lcd');
+      const paint = () => { const v = Math.round(settings[key] * 100); inp.style.setProperty('--v', v / 100); lcd.textContent = String(v).padStart(3, '0'); }; paint();
+      inp.oninput = () => { settings[key] = +inp.value; paint(); this.applySettings(); saveSettings(); }; inp.onchange = () => sfx('ui_tick'); return r;
     };
-    const seg = (label, opts, get, set, desc) => {
-      const r = h('div', 'srow wide', `<span>${label}</span><div class="seg"></div>`), s = r.querySelector('.seg'), out = [r];
+    const selector = (label, opts, get, set, desc) => {
+      const r = h('div', 'srow sel', `<span class="sl">${label}</span><div class="seg"></div>`), s = r.querySelector('.seg'), out = [r];
       const dEl = desc ? h('p', 'sdesc') : null; if (dEl) out.push(dEl);
       const upd = () => { s.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.v === String(get()))); if (dEl) dEl.textContent = desc(get()); };
-      for (const [v, t] of opts) { const b = h('button', '', t); b.dataset.v = v; b.onclick = () => { set(v); upd(); this.applySettings(); saveSettings(); sfx('ui_click'); }; s.appendChild(b); }
+      for (const [v, t] of opts) { const b = h('button', '', `<i class="lamp"></i><span>${t}</span>`); b.dataset.v = v; b.onclick = () => { set(v); upd(); this.applySettings(); saveSettings(); sfx('ui_click'); }; s.appendChild(b); }
       upd(); return out;
     };
+    const toggle = (label, [a, b], get, set) => {
+      const r = h('div', 'srow tsw', `<span class="sl">${label}</span><span class="tsl"><em>${a[1]}</em><i class="sw"></i><em>${b[1]}</em></span>`);
+      const upd = () => { r.classList.toggle('down', get() === b[0]); r.querySelectorAll('em').forEach((e, i) => e.classList.toggle('on', (i ? b : a)[0] === get())); };
+      r.onclick = () => { set(get() === a[0] ? b[0] : a[0]); upd(); this.applySettings(); saveSettings(); sfx('ui_tick'); }; upd(); return r;
+    };
     const c1 = h('section', 'scol'), c2 = h('section', 'scol'); sys.append(c1, c2);
-    c1.appendChild(h('h3', '', 'AUDIO')); c1.append(slider('master', 'Master'), slider('music', 'Music'), slider('sfx', 'Effects'));
-    c1.appendChild(h('h3', '', 'FEEL')); c1.append(slider('shake', 'Screen shake'));
+    c1.appendChild(h('h3', '', 'AUDIO MIX')); c1.append(fader('master', 'MASTER'), fader('music', 'MUSIC'), fader('sfx', 'EFFECTS'));
+    c1.appendChild(h('h3', '', 'FEEL')); c1.append(fader('shake', 'SHAKE'));
     c2.appendChild(h('h3', '', 'VIDEO'));
-    c2.append(...seg('Pixel size', PIXEL.map(([v, t]) => [v, t]), () => settings.pixel || 'crisp', (v) => this.setPixel(v), (v) => (PIXEL.find((p) => p[0] === v) || PIXEL[0])[2]));
-    c2.append(...seg('Quality', [['high', 'HIGH'], ['low', 'LOW']], () => settings.quality, (v) => (settings.quality = v)));
+    c2.append(...selector('PIXEL SIZE', PIXEL.map(([v, t]) => [v, t]), () => settings.pixel || 'crisp', (v) => this.setPixel(v), (v) => (PIXEL.find((p) => p[0] === v) || PIXEL[0])[2]));
+    c2.append(toggle('QUALITY', [['high', 'HIGH'], ['low', 'LOW']], () => settings.quality, (v) => (settings.quality = v)));
     // --- field manual
-    page('controls', 'FIELD MANUAL').innerHTML = manualHTML();
+    const mp = page('controls', 'FIELD MANUAL'), mw = h('div', 'crtwell', manualHTML()); mp.appendChild(mw); skin(mw, 'crt', { seed: 'man2', bezel: 4 });
     // --- save data
     const sv = page('save', 'SAVE DATA'); const slot = h('div', 'slotcard'); sv.appendChild(slot); const row = h('div', 'brow'); sv.appendChild(row);
     const drawSlot = () => {
-      const d = saveData(); slot.innerHTML = ''; slot.appendChild(iconArt(d ? 'face_happy' : 'slot_empty', 1 * iconScale()));
+      const d = saveData(); slot.innerHTML = ''; const win = h('div', 'swin'); win.appendChild(iconArt(d ? 'face_happy' : 'slot_empty', iconScale())); slot.appendChild(win);
       const nT = Object.keys(TROPHIES).length, pri = d?.loadout?.primary && WEAPONS[d.loadout.primary];
-      slot.appendChild(h('div', 'sinfo', d ? `<em>SLOT 01 · OPERATOR PHAGOO</em><b>${ROOMS[d.room]?.name || 'Unknown'}</b><span>LEVEL ${d.level ?? 1} · ${d.glucose ?? 0} GLUCOSE · ${Object.keys(d.trophies || {}).length}/${nT} MEDALS</span><span>${pri ? `PRIMARY ${pri.short} · ` : ''}TIME ${fmtTime(d.playTime)}</span>` : '<em>SLOT 01</em><b>EMPTY SLOT</b><span>No operation on record yet.</span>'));
+      slot.appendChild(h('div', 'sinfo', d ? `<em>SLOT 01 · OPERATOR PHAGOO</em><b>${esc(ROOMS[d.room]?.name || 'Unknown')}</b><span>LEVEL ${d.level ?? 1} · ${d.glucose ?? 0} GLUCOSE · ${Object.keys(d.trophies || {}).length}/${nT} MEDALS</span><span>${pri ? `PRIMARY ${pri.short} · ` : ''}TIME ${fmtTime(d.playTime)}</span>` : '<em>SLOT 01</em><b>EMPTY SLOT</b><span>No operation on record yet.</span>'));
+      skin(slot, 'paper', { seed: 'slot', screws: false, hole: 'right' });
       row.innerHTML = '';
-      if (this.game?.player) { const b = h('button', 'btn', 'SAVE NOW'); b.onclick = () => { if (this.game.cutscene) return; S.hp = this.game.player.hp; save(); drawSlot(); sfx('save'); }; row.appendChild(b); }
+      if (this.game?.player) { const b = pushBtn('S', 'SAVE NOW'); b.onclick = () => { if (this.game.cutscene) return; S.hp = this.game.player.hp; save(); drawSlot(); sfx('save'); }; row.appendChild(b); }
       if (d) {
-        const ld = h('button', 'btn', 'LOAD'); ld.onclick = () => this.confirm('Load your saved operation? Unsaved progress will be lost.', () => { this.closeAll(); if (this.game?.player) this.reloadFromSave(); else this.startGame(true); }); row.appendChild(ld);
-        const rs = h('button', 'btn danger', 'ERASE'); rs.onclick = () => this.confirm('Erase your save forever?', () => { try { localStorage.removeItem('phagoo_save_v1'); } catch {} drawSlot(); sfx('glucose_break'); }); row.appendChild(rs);
+        const ld = pushBtn('L', 'LOAD'); ld.onclick = () => this.confirm('Load your saved operation? Unsaved progress will be lost.', () => { this.closeAll(); if (this.game?.player) this.reloadFromSave(); else this.startGame(true); }); row.appendChild(ld);
+        const rs = pushBtn('X', 'ERASE', '', 'danger'); rs.onclick = () => this.confirm('Erase your save forever?', () => { try { localStorage.removeItem('phagoo_save_v1'); } catch {} drawSlot(); sfx('glucose_break'); }); row.appendChild(rs);
       }
     };
     drawSlot(); show(pages[tab] ? tab : 'system');
-    panel.insertBefore(h('div', 'pnote', `<i></i><span>CHANGES ARE SAVED AUTOMATICALLY · BIO-OPS SYS 2.0 · CFG-${serial(JSON.stringify(settings))}</span>`), body.nextSibling);
+    panel.appendChild(h('div', 'pnote', `<span>CHANGES ARE SAVED AUTOMATICALLY</span><em>CFG-${serial(JSON.stringify(settings))}</em>`));
   }
   trophies() {
-    const { body } = this.panel('MEDALS', 'medals', { color: 'gold', code: 'MD' }); const got = allTrophies(); const ids = Object.keys(TROPHIES), n = ids.filter((k) => got[k]).length;
-    body.appendChild(h('p', 'tcount', `<span>${n} / ${ids.length} AWARDED</span><i class="tbar"><i style="width:${Math.round((n / ids.length) * 100)}%"></i></i>`));
-    const grid = h('div', 'tgrid'); body.appendChild(grid); const sc = 2 * iconScale();
-    for (const id of ids) { const T = TROPHIES[id], on = !!got[id], c = h('div', 'medal' + (on ? ' got' : '')); const ic = iconArt('trophy_' + id, sc); c.appendChild(ic); c.appendChild(h('b', '', on ? T.name : '???')); c.appendChild(h('span', '', on ? T.desc : id === 'secret' ? 'A secret...' : T.desc)); grid.appendChild(c); }
+    const { body } = this.panel('MEDALS', 'medals', { code: 'MD' }); const got = allTrophies(); const ids = Object.keys(TROPHIES), n = ids.filter((k) => got[k]).length;
+    body.appendChild(h('div', 'tcount', `<span>COMMENDATIONS</span><b class="lcd">${String(n).padStart(2, '0')}/${String(ids.length).padStart(2, '0')}</b><i class="tbar">${ids.map((k, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</i>`));
+    const grid = h('div', 'tgrid'); body.appendChild(grid);
+    for (const id of ids) {
+      const T = TROPHIES[id], on = !!got[id], c = h('div', 'medal' + (on ? ' got' : '')); const win = h('div', 'mwin'); win.appendChild(iconArt('trophy_' + id, iconScale())); c.appendChild(win);
+      c.appendChild(h('div', 'mtx', `<b>${on ? esc(T.name) : 'UNAWARDED'}</b><span>${on ? esc(T.desc) : id === 'secret' ? 'Classified.' : esc(T.desc)}</span>`)); grid.appendChild(c);
+      skin(c, on ? 'light' : 'dark', { seed: 'md' + id, screws: 'rivets' });
+    }
     let t = 0; const off = engine.on((dt, raw) => { t += raw; if (!grid.isConnected) return off(); grid.querySelectorAll('.got canvas').forEach((c) => { const nm = c.dataset.icon; if (!ICONS[nm]) return; const g = c.getContext('2d'); g.clearRect(0, 0, 40, 40); g.drawImage(getIconArt(nm, Math.floor(t * 8)), 0, 0); }); });
   }
   credits() {
-    const { body } = this.panel('CREDITS', 'credits', { color: 'pink', code: 'CR' }); const roll = h('div', 'roll');
-    roll.innerHTML = `<div class="cl big"><span class="t3d big gold">PHAGOO</span></div><div class="cl">BIO-OPS · A tiny immune odyssey</div><div class="sp"></div>
+    const { body } = this.panel('CREDITS', 'credits', { code: 'CR' }); const well = h('div', 'crtwell roller'); body.appendChild(well); skin(well, 'crt', { seed: 'cred', bezel: 4 }); const roll = h('div', 'roll'); well.appendChild(roll);
+    roll.innerHTML = `<div class="cl big">PHAGOO</div><div class="cl">IMMUNE RESPONSE UNIT MK.II</div><div class="cl dim">a tiny immune odyssey</div><div class="sp"></div>
       <div class="ch">STARRING</div><div class="cl">PHAGOO <em>the bravest little white blood cell</em></div><div class="cl">Papa Phago <em>and his majestic mustache</em></div><div class="cl">Mama Cyta <em>rule three keeper</em></div><div class="cl">Captain Myo <em>Bloodstream Fire Brigade</em></div><div class="cl">Nurse Mari <em>marrow medic · glucose connoisseur</em></div>
       <div class="ch">HOSTILES</div><div class="cl">Gingivore <em>the Plaque Titan</em></div><div class="cl">Malignus <em>the Tumor King</em></div><div class="cl">Carcino-Crabs <em>pinchy</em></div>
-      <div class="ch">BUILT WITH</div><div class="cl">Three.js · postprocessing · Blender · Web Audio</div><div class="cl">Procedural tissue, guns, sound & music</div>
-      <div class="ch">SPECIAL THANKS</div><div class="cl">Every white blood cell working overtime inside you right now.</div><div class="sp"></div><div class="cl big"><span class="t3d big pink">THANK YOU</span></div><div class="cl">for playing</div>`;
-    body.appendChild(roll); try { audio.music('family', { fade: 2 }); } catch {}
-    const t0 = performance.now(); const off = engine.on(() => { if (!roll.isConnected) { off(); try { audio.music(this.game?.room?.def.music ?? 'menu', { fade: 2 }); } catch {} return; } const t = (performance.now() - t0) / 1000, H = body.clientHeight, y = Math.round(H - t * 22 * artPx()); roll.style.transform = `translateY(${Math.max(y, -roll.offsetHeight)}px)`; });
+      <div class="ch">BUILT WITH</div><div class="cl">Three.js · postprocessing · Blender · Web Audio</div><div class="cl">Procedural tissue, guns, sound &amp; music</div>
+      <div class="ch">SPECIAL THANKS</div><div class="cl">Every white blood cell working overtime inside you right now.</div><div class="sp"></div><div class="cl big">THANK YOU</div><div class="cl dim">for playing</div><div class="sp"></div><div class="cl dim">END OF TRANSMISSION</div>`;
+    try { audio.music('family', { fade: 2 }); } catch {}
+    const t0 = performance.now(); const off = engine.on(() => { if (!roll.isConnected) { off(); try { audio.music(this.game?.room?.def.music ?? 'menu', { fade: 2 }); } catch {} return; } const t = (performance.now() - t0) / 1000, px = artPx(), H = well.clientHeight, y = Math.round((H - t * 14 * px) / px) * px; roll.style.transform = `translateY(${Math.max(y, -roll.offsetHeight)}px)`; });
   }
 
   // ================= IN-GAME =================
@@ -205,13 +209,13 @@ export class UI {
     const g = this.game; if (!g || this.open || g.cutscene || this.escFr === this.fr) return; g.paused = true; engine.timeScale = 0; try { audio.setLowpass?.(0.6); } catch {}
     const { body, el, ent } = this.panel('PAUSED', 'pause', { code: 'PZ' }); body.classList.add('pcols');
     const list = h('nav', 'plist'); body.appendChild(list); const items = [];
-    const add = (label, fn, key) => { const b = h('button', 'titem', `<i class="ti">${key ? `<kbd>${key}</kbd>` : ''}</i><span>${label}</span>`); b.onmouseenter = () => sel(items.indexOf(b)); b.onclick = () => { sfx('ui_click'); fn(); }; list.appendChild(b); items.push(b); };
+    const add = (label, fn, key, cls) => { const b = pushBtn(key || '·', label, '', cls); b.onmouseenter = () => sel(items.indexOf(b)); b.onclick = () => { sfx('ui_click'); fn(); }; list.appendChild(b); items.push(b); };
     let cur = -1; const sel = (i) => { if (i === cur) return; items.forEach((b, j) => b.classList.toggle('on', j === i)); if (cur >= 0) sfx('ui_hover'); cur = i; };
-    add('RESUME', () => ent.close(), 'ESC'); add('LOADOUT', () => { ent.close(); setTimeout(() => this.loadout?.(), 0); }, 'L'); add('GENOME', () => { ent.close(); this.openUpgrade(); }, 'TAB'); add('MAP', () => { ent.close(); this.openMap(); }, 'M');
+    add('RESUME', () => ent.close(), 'ESC'); add('LOADOUT', () => { ent.close(); setTimeout(() => bus.emit('loadout:open'), 0); }, 'L'); add('GENOME', () => { ent.close(); setTimeout(() => bus.emit('loadout:open'), 0); }, 'TAB'); add('MAP', () => { ent.close(); this.openMap(); }, 'M');
     add('FIELD MANUAL', () => this.manual()); add('SETTINGS', () => this.settings()); add('MEDALS', () => this.trophies());
-    add('QUIT TO TITLE', () => this.confirm('Return to the title screen? Progress since your last nurse visit will be lost.', () => { this.closeAll(); this.toTitle(); }));
+    add('QUIT TO TITLE', () => this.confirm('Return to the title screen? Progress since your last nurse visit will be lost.', () => { this.closeAll(); this.toTitle(); }), 'Q', 'danger');
     sel(0);
-    body.appendChild(this.operatorFile());
+    const of = this.operatorFile(); body.appendChild(of); skin(of, 'manila', { seed: 'dossier', screws: false });
     ent.onClose = () => { g.paused = false; engine.timeScale = 1; try { audio.setLowpass?.(0); } catch {} };
     const off = engine.on(() => {
       if (!el.isConnected) return off(); if (this.stack[this.stack.length - 1] !== ent) return;
@@ -220,20 +224,21 @@ export class UI {
       if (input.hit('Enter')) items[cur].click();
     });
   }
-  // dossier card in the pause menu: rank, vitals, location, loadout with baked gun sprites
+  // dossier in the pause menu: typed fields, loadout with baked gun sprites in recessed windows
   operatorFile() {
     const P = this.game?.player, f = h('aside', 'opfile'), ids = (() => { try { return loadoutIds(); } catch { return []; } })();
     const room = ROOMS[S.room]?.name || '—', hp = P ? `${Math.ceil(P.hp)}/${Math.round(P.maxHp)}` : '—';
-    f.innerHTML = `<div class="ofh"><span>OPERATOR FILE</span><em>PHG-${serial(S.room + S.level)}</em></div>
-      <div class="ofid"><b class="t3d ink">PHAGOO</b><span class="rank"><i></i><i></i><i></i></span></div>
-      <dl><dt>RANK</dt><dd>LEVEL ${S.level}</dd><dt>MEMBRANE</dt><dd>${hp}</dd><dt>GLUCOSE</dt><dd>${S.glucose ?? 0}</dd><dt>SECTOR</dt><dd>${room}</dd><dt>MISSION TIME</dt><dd>${fmtTime(S.playTime)}</dd></dl>
-      <div class="ofh sub"><span>LOADOUT</span><em>${ids.filter(Boolean).length}/2</em></div><div class="oflo"></div>`;
+    f.innerHTML = `<div class="ofh"><b>OPERATOR FILE</b><em>PHG-${serial(S.room + S.level)}</em></div>
+      <div class="ofid"><span class="tape">PHAGOO</span><i class="stamp">ACTIVE</i></div>
+      <dl><dt>RANK</dt><dd>LEVEL ${S.level}</dd><dt>MEMBRANE</dt><dd>${hp}</dd><dt>GLUCOSE</dt><dd>${S.glucose ?? 0}</dd><dt>SECTOR</dt><dd>${esc(room)}</dd><dt>MISSION TIME</dt><dd>${fmtTime(S.playTime)}</dd></dl>
+      <div class="ofh sub"><b>ISSUED WEAPONS</b><em>${ids.filter(Boolean).length}/2</em></div><div class="oflo"></div>`;
     const lo = f.querySelector('.oflo'), px = artPx();
     ids.forEach((id, i) => {
-      const w = id && WEAPONS[id]; const row = h('div', 'ofw' + (w ? '' : ' none')); row.style.setProperty('--wc', w ? hex(w.color) : C.ink3);
-      if (w) { const sp = gunSprite(id, S.look, { w: 52, h: 19, yaw: 0.36 }), c = h('canvas'); c.width = sp.width; c.height = sp.height; c.style.width = sp.width * px + 'px'; c.style.height = sp.height * px + 'px'; c.getContext('2d').drawImage(sp, 0, 0); row.appendChild(c); }
+      const w = id && WEAPONS[id]; const row = h('div', 'ofw' + (w ? '' : ' none'));
+      const win = h('div', 'ofwin'); row.appendChild(win);
+      if (w) { const sp = gunSprite(id, S.look, { w: 52, h: 19, yaw: 0.36 }); win.appendChild(canvasAt(sp, px)); }
       let a = null; try { a = w ? (this.game?.player?.gun?.ammo?.[id] ?? ammoOf(id)) : null; } catch {}
-      row.appendChild(h('div', 'ofwi', w ? `<small>${i ? 'SEC' : 'PRI'} · ${w.cls}</small><b class="t3d" style="${t3dVars(hex(w.color))}">${w.short}</b><span>${a ? `${a.mag}/${w.mag}${w.reserveMax === Infinity ? '' : ' +' + a.reserve}` : ''}</span>` : `<small>${i ? 'SECONDARY' : 'PRIMARY'}</small><b>EMPTY</b>`));
+      row.appendChild(h('div', 'ofwi', w ? `<small>${i ? 'SECONDARY' : 'PRIMARY'} · ${w.cls}</small><b>${esc(w.short)}</b><span>${a ? `${a.mag}/${w.mag}${w.reserveMax === Infinity ? ' · ∞' : ' · +' + a.reserve}` : ''}</span>` : `<small>${i ? 'SECONDARY' : 'PRIMARY'}</small><b>EMPTY</b>`));
       lo.appendChild(row);
     });
     return f;

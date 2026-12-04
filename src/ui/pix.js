@@ -90,7 +90,8 @@ const FONT_FILES = { NarrowPixel: new URL('./fonts/NarrowPixel.ttf', import.meta
 export const fontsReady = (async () => {
   try { await Promise.all(Object.entries(FONT_FILES).map(async ([fam, u]) => { if (document.fonts.check(`10px "${fam}"`) && [...document.fonts].some((f) => f.family.replace(/"/g, '') === fam && f.status === 'loaded')) return; const f = new FontFace(fam, `url(${u.href})`); await f.load(); document.fonts.add(f); })); } catch (e) { console.warn('fonts', e); }
 })();
-const TXT = new Map();
+const TXT = new Map(); let FONTS_OK = false;
+fontsReady.then(() => { FONTS_OK = true; TXT.clear(); }); // anything rasterised with a fallback face is re-rendered
 /** crisp pixel text: rendered at the font's native size (or a whole multiple), alpha thresholded. o.outline: colour → 1px outline */
 export function pxText(text, col, font = 'Superwide', size = 10, o = {}) {
   const key = `${text}|${col}|${font}|${size}|${o.outline || ''}|${o.ls || 0}`; let c = TXT.get(key); if (c) return c;
@@ -101,7 +102,7 @@ export function pxText(text, col, font = 'Superwide', size = 10, o = {}) {
   // trim empty rows so callers can align by the ink box
   let top = hgt, bot = -1; for (let y = 0; y < hgt; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3]) { if (y < top) top = y; bot = y; break; }
   let out = t; if (bot >= top) { out = cv(w, bot - top + 1); out.getContext('2d').drawImage(t, 0, -top); }
-  c = o.outline ? outline(out, o.outline) : out; TXT.set(key, c); if (TXT.size > 400) TXT.delete(TXT.keys().next().value); return c;
+  c = o.outline ? outline(out, o.outline) : out; if (FONTS_OK) TXT.set(key, c); if (TXT.size > 400) TXT.delete(TXT.keys().next().value); return c;
 }
 
 // hand-drawn counter digits. DIG6: 6×10, 2px strokes (main counters). DIG4: 4×7 (secondary readouts). DIG3: 3×5 (micro)
@@ -134,6 +135,14 @@ const D3 = {
   4: ['#.#', '#.#', '###', '..#', '..#'], 5: ['###', '#..', '##.', '..#', '##.'], 6: ['.##', '#..', '###', '#.#', '###'], 7: ['###', '..#', '.#.', '.#.', '.#.'],
   8: ['###', '#.#', '###', '#.#', '###'], 9: ['###', '#.#', '###', '..#', '##.'], '-': ['...', '...', '###', '...', '...'], ' ': ['...', '...', '...', '...', '...'],
   '/': ['..#', '..#', '.#.', '#..', '#..'], '+': ['...', '.#.', '###', '.#.', '...'], '.': ['...', '...', '...', '...', '.#.'], ':': ['...', '.#.', '...', '.#.', '...'],
+  // micro capitals (hand-drawn 3×5) for stencils on tiny instrument faces
+  A: ['.#.', '#.#', '###', '#.#', '#.#'], B: ['##.', '#.#', '##.', '#.#', '##.'], C: ['.##', '#..', '#..', '#..', '.##'], D: ['##.', '#.#', '#.#', '#.#', '##.'],
+  E: ['###', '#..', '##.', '#..', '###'], F: ['###', '#..', '##.', '#..', '#..'], G: ['.##', '#..', '#.#', '#.#', '.##'], H: ['#.#', '#.#', '###', '#.#', '#.#'],
+  I: ['###', '.#.', '.#.', '.#.', '###'], J: ['..#', '..#', '..#', '#.#', '.#.'], K: ['#.#', '#.#', '##.', '#.#', '#.#'], L: ['#..', '#..', '#..', '#..', '###'],
+  M: ['#.#', '###', '###', '#.#', '#.#'], N: ['##.', '#.#', '#.#', '#.#', '#.#'], O: ['.#.', '#.#', '#.#', '#.#', '.#.'], P: ['##.', '#.#', '##.', '#..', '#..'],
+  Q: ['.#.', '#.#', '#.#', '##.', '.##'], R: ['##.', '#.#', '##.', '#.#', '#.#'], S: ['.##', '#..', '.#.', '..#', '##.'], T: ['###', '.#.', '.#.', '.#.', '.#.'],
+  U: ['#.#', '#.#', '#.#', '#.#', '###'], V: ['#.#', '#.#', '#.#', '#.#', '.#.'], W: ['#.#', '#.#', '###', '###', '#.#'], X: ['#.#', '#.#', '.#.', '#.#', '#.#'],
+  Y: ['#.#', '#.#', '.#.', '.#.', '.#.'], Z: ['###', '..#', '.#.', '#..', '###'],
 };
 export const DIG6 = { w: 6, h: 10, g: D6 }, DIG4 = { w: 4, h: 7, g: D4 }, DIG3 = { w: 3, h: 5, g: D3 };
 /** draw a string of digits (bitmap font) at x,y; returns the width drawn */
@@ -373,6 +382,12 @@ const SPR = {
   'lamp-amber': () => sprite(['KKKKKK', 'KbbbbK', 'KbhabK', 'KbaabK', 'KbbbbK', 'KKKKKK'], { K, b: '#43484d', h: '#ffe0a0', a: '#ffb648' }),
   'lamp-red': () => sprite(['KKKKKK', 'KbbbbK', 'KbhabK', 'KbaabK', 'KbbbbK', 'KKKKKK'], { K, b: '#43484d', h: '#ff9a88', a: '#c42b25' }),
   'lamp-green': () => sprite(['KKKKKK', 'KbbbbK', 'KbhabK', 'KbaabK', 'KbbbbK', 'KKKKKK'], { K, b: '#43484d', h: '#d2f7dc', a: '#6faa3c' }),
+  // mixing-desk fader cap: grip ribs, white index line
+  fader: () => sprite(['.KKKKKKK.', 'KhhhhhhhK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KwwwwwwwK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KdddddddK', '.KKKKKKK.'], { K, h: '#b9bdbd', m: '#8d9396', d: '#43484d', w: '#f2eee3' }),
+  'fader-hot': () => sprite(['.KKKKKKK.', 'KhhhhhhhK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KwwwwwwwK', 'KhKKKKKdK', 'KhmmmmmdK', 'KhKKKKKdK', 'KhmmmmmdK', 'KdddddddK', '.KKKKKKK.'], { K, h: '#dfe1dc', m: '#b9bdbd', d: '#646a6f', w: '#ffb648' }),
+  // bat-handle toggle switch through a hex nut (lever up / lever down), 11×19
+  'toggle-up': () => sprite(['...KKKKK...', '...KhwdK...', '...KhmdK...', '....KmK....', '....KmK....', '....KmK....', '..KKKKKKK..', '.KhhhhhddK.', 'KhhmmmmmddK', 'KhmmKmKmddK', 'KhmmKmKmddK', '.KmmmmmmdK.', '..KKKKKKK..', '...........', '...........', '...........', '...........', '...........', '...........'], { K, h: '#b9bdbd', m: '#8d9396', d: '#43484d', w: '#f2eee3' }),
+  'toggle-down': () => sprite(['...........', '...........', '...........', '...........', '...........', '...........', '..KKKKKKK..', '.KhhhhhddK.', 'KhhmmmmmddK', 'KhmmKmKmddK', 'KhmmKmKmddK', '.KmmKmKmdK.', '..KKKmKKK..', '....KmK....', '....KmK....', '...KhmdK...', '...KhmdK...', '...KhwdK...', '...KKKKK...'], { K, h: '#b9bdbd', m: '#8d9396', d: '#43484d', w: '#f2eee3' }),
 };
 
 // ---------------------------------------------------------------- install CSS vars once

@@ -7,7 +7,6 @@ import { buildIcons, ICONS, getIcon } from './ui/icons3d.js';
 import { UI } from './ui/menus.js';
 import { LoadScene } from './ui/loadScene.js';
 import { HUD } from './ui/hud.js';
-import { GenomeScreen } from './ui/genome.js';
 import { LoadoutScreen } from './ui/loadout.js';
 import { MapView } from './ui/mapview.js';
 import { Game } from './game/game.js';
@@ -23,9 +22,10 @@ engine.onLate(() => input.endFrame());
 engine.start(); window.__engine = engine;
 
 const ui = new UI(root);
-const upg = new GenomeScreen(ui), map = new MapView(ui);
+const map = new MapView(ui);
 const loadout = new LoadoutScreen(ui);
-ui.upgrade = () => upg.toggle(); ui.map = () => map.toggle(); ui.loadout = (o) => loadout.toggle(o);
+// Tab / pause-menu GENOME / LOADOUT all open the one GENE EXPRESSION RIG screen (skill tree first; ARSENAL + KIT tabs)
+ui.upgrade = () => loadout.toggle({ tab: 'tree' }); ui.map = () => map.toggle(); ui.loadout = (o) => loadout.toggle(o);
 // LOADOUT: COMBAT emits 'loadout:open' (L key / clicking your own cell out of combat); the screen emits 'loadout:close'
 bus.on('loadout:open', (o) => { if (!loadout.isOpen) loadout.open(o || {}); }); window.__loadout = loadout;
 const qp = new URLSearchParams(location.search);

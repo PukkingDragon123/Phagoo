@@ -1,16 +1,17 @@
-// Floating in-world dialogue: letter-pop text anchored to characters in 3D, timed choice bubbles, barks, damage numbers.
-// BIO-OPS look: cream pixel bubbles with stepped corners + a speaker plate in 3D pixel text, colourful 3D damage numbers.
+// Floating in-world dialogue: letter-pop text anchored to characters in 3D, timed choice panels, barks, damage numbers.
+// Lab-industrial look: speech on a small phosphor CRT (steel bezel) with the speaker's name on label-maker tape; choices are
+// push buttons with keycaps and a draining lamp row; damage numbers / barks are crisp outlined pixel text, muted colours.
 import * as THREE from 'three';
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
 import { clamp } from '../core/math.js';
-import { t3dVars } from '../ui/pix.js';
+import { mute } from '../ui/pix.js';
 
 const v = new THREE.Vector3();
-const NAMECOL = { phagoo: '#ffffff', dad: '#ffd36b', mom: '#ffb0d8', firefighter: '#ff7a4a', nurse: '#ff9ac8', boss: '#c8e060', crab: '#ff6ac0', npc: '#9fe0ff' };
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
-// map any css colour the game passes to a readable 3D text ramp (hex in → ramp; names/rgb fall back to ink)
-const tint = (col) => (/^#[0-9a-f]{6}$/i.test(col || '') ? t3dVars(col) : /^#[0-9a-f]{3}$/i.test(col || '') ? t3dVars('#' + [...col.slice(1)].map((c) => c + c).join('')) : '');
+// any colour the game passes → a muted, readable tone (hex only; names / rgb pass through)
+const tone = (col, k = 0.22) => { if (!col) return ''; let c = String(col); if (/^#[0-9a-f]{3}$/i.test(c)) c = '#' + [...c.slice(1)].map((x) => x + x).join(''); return /^#[0-9a-f]{6}$/i.test(c) ? mute(c, k) : c; };
+const LAMPS = 12;
 
 export class Dialogue {
   constructor(root, game) {
@@ -23,11 +24,12 @@ export class Dialogue {
   say(sp, text, o = {}) {
     return new Promise((resolve) => {
       const el = document.createElement('div'); el.className = 'wt wt-say' + (o.big ? ' big' : '') + (o.shake ? ' shake' : '') + (o.whisper ? ' whisper' : '');
-      const voice = o.voice ?? sp?.voice ?? 'npc';
-      if (sp?.name && !o.noName) { const n = document.createElement('div'); n.className = 'wt-name'; n.innerHTML = `<i></i><b class="t3d" style="${tint(NAMECOL[voice] || '#ffffff')}">${esc(String(sp.name).toUpperCase())}</b>`; el.appendChild(n); el.classList.add('named'); }
+      const voice = o.voice ?? sp?.voice ?? 'npc'; el.dataset.voice = voice;
+      if (sp?.name && !o.noName) { const n = document.createElement('div'); n.className = 'wt-name'; n.innerHTML = `<b>${esc(String(sp.name).toUpperCase())}</b>`; el.appendChild(n); el.classList.add('named'); }
       const body = document.createElement('div'); body.className = 'wt-text'; el.appendChild(body);
       const tail = document.createElement('i'); tail.className = 'wt-tail'; el.appendChild(tail);
-      const chars = [...text]; const spans = chars.map((c) => { const s = document.createElement('span'); s.textContent = c === ' ' ? ' ' : c; if (o.color) s.style.color = o.color; body.appendChild(s); return s; });
+      const chars = [...text]; const col = tone(o.color, 0.15); const spans = chars.map((c) => { const s = document.createElement('span'); s.textContent = c === ' ' ? ' ' : c; if (col) s.style.color = col; body.appendChild(s); return s; });
+      const cur = document.createElement('i'); cur.className = 'wt-cur'; body.appendChild(cur);
       this.el.appendChild(el);
       const face = sp?.face ?? sp?.faceObj ?? sp?.model?.face;
       if (o.expr && face) face.set(o.expr, o.hold ?? 0);
@@ -54,32 +56,33 @@ export class Dialogue {
   choose(sp, options, o = {}) {
     return new Promise((resolve) => {
       const el = document.createElement('div'); el.className = 'wt wt-choices'; this.choosing++;
-      const head = document.createElement('div'); head.className = 'wt-chead'; head.innerHTML = '<i></i>RESPOND<i></i>'; el.appendChild(head);
-      const timer = document.createElement('div'); timer.className = 'wt-timer'; const bar = document.createElement('i'); timer.appendChild(bar);
-      const btns = options.map((op, i) => { const b = document.createElement('button'); b.className = 'wt-choice'; b.innerHTML = `<kbd>${i + 1}</kbd><span>${op.text}</span>`; b.style.animationDelay = i * 0.06 + 's'; b.onmouseenter = () => this.game.sfx('ui_hover'); b.onclick = () => pickI(i); el.appendChild(b); return b; });
-      el.appendChild(timer); this.el.appendChild(el);
+      const head = document.createElement('div'); head.className = 'wt-chead'; head.innerHTML = '<span>RESPOND</span>'; el.appendChild(head);
+      const timer = document.createElement('div'); timer.className = 'wt-timer'; timer.innerHTML = '<i></i>'.repeat(LAMPS); const lamps = [...timer.children]; head.appendChild(timer);
+      const btns = options.map((op, i) => { const b = document.createElement('button'); b.className = 'wt-choice'; b.innerHTML = `<kbd>${i + 1}</kbd><span>${esc(op.text)}</span>`; b.style.animationDelay = i * 0.05 + 's'; b.onmouseenter = () => this.game.sfx('ui_hover'); b.onclick = () => pickI(i); el.appendChild(b); return b; });
+      this.el.appendChild(el);
       const item = { el, anchor: o.at ? () => o.at : () => { const p = sp ?? this.game.player; return [p.x + (o.side ?? 0), p.y + (p.headH ?? 1) + 1.2, 0.5]; }, t: 0 };
       this.items.add(item);
-      const T = o.timeout ?? 7; let t = 0, done = false;
+      const T = o.timeout ?? 7; let t = 0, done = false, lit = -1;
       const pickI = (i) => { if (done) return; done = true; this.choosing = Math.max(0, this.choosing - 1); btns[i].classList.add('picked'); this.game.sfx('ui_click'); setTimeout(() => this.close(item), 250); off(); resolve(options[i].value ?? i); };
       const off = engine.on((dt, raw) => {
-        t += raw; bar.style.width = (clamp(1 - t / T) * 100).toFixed(1) + '%'; if (t / T > 0.7) timer.classList.add('hurry');
+        t += raw; const n = Math.ceil(clamp(1 - t / T) * LAMPS); if (n !== lit) { lit = n; lamps.forEach((l, k) => l.classList.toggle('on', k < n)); }
+        if (t / T > 0.7) timer.classList.add('hurry');
         for (let i = 0; i < options.length; i++) if (input.pressed.has('Digit' + (i + 1))) pickI(i);
         if (t >= T && !done) pickI(o.def ?? 0);
       });
     });
   }
-  // short floating bark that drifts up and fades (colourful 3D pixel text)
+  // short floating bark that drifts up and fades (outlined pixel text)
   float(x, y, text, color = '#fff', o = {}) {
-    const el = document.createElement('div'); el.className = 'wt wt-float' + (o.big ? ' big' : ''); el.innerHTML = `<b class="t3d ink" style="${tint(color)}">${esc(text)}</b>`; this.el.appendChild(el);
+    const el = document.createElement('div'); el.className = 'wt wt-float' + (o.big ? ' big' : ''); el.innerHTML = `<b style="color:${tone(color)}">${esc(text)}</b>`; this.el.appendChild(el);
     const item = { el, anchor: () => [x, y + item.t * 0.8, 0.8], t: 0 }; this.items.add(item);
     setTimeout(() => this.close(item), (o.life ?? 1.3) * 1000);
   }
-  bark(sp, text, o = {}) { const el = document.createElement('div'); el.className = 'wt wt-bark'; el.innerHTML = `<span>${esc(text)}</span><i class="wt-tail"></i>`; if (o.color) el.style.color = o.color; this.el.appendChild(el); const item = { el, anchor: this.anchorOf(sp), t: 0 }; this.items.add(item); const face = sp?.face ?? sp?.model?.face; if (face && o.expr) face.set(o.expr, 1); if (face) face.talk = 0.4; this.game.voice?.(sp?.voice ?? 'npc', text); setTimeout(() => this.close(item), (o.life ?? 1.6) * 1000); }
-  // damage numbers: heavy → big gold, o.crit → huge pink with a bang, o.color overrides
+  bark(sp, text, o = {}) { const el = document.createElement('div'); el.className = 'wt wt-bark'; el.innerHTML = `<span>${esc(text)}</span><i class="wt-tail"></i>`; if (o.color) el.style.color = tone(o.color, 0.15); this.el.appendChild(el); const item = { el, anchor: this.anchorOf(sp), t: 0 }; this.items.add(item); const face = sp?.face ?? sp?.model?.face; if (face && o.expr) face.set(o.expr, 1); if (face) face.talk = 0.4; this.game.voice?.(sp?.voice ?? 'npc', text); setTimeout(() => this.close(item), (o.life ?? 1.6) * 1000); }
+  // damage numbers: plain → ink, heavy → amber, crit → alarm red with '!', o.color overrides (muted)
   number(x, y, n, heavy, o = {}) {
-    const crit = !!(o.crit || heavy === 'crit'), cls = crit ? 'crit' : heavy ? 'heavy' : '', col = o.color || (crit ? '#ff4fa3' : heavy ? '#ffd23f' : '');
-    const el = document.createElement('div'); el.className = 'wt wt-num ' + cls; el.innerHTML = `<b class="t3d ink" style="${tint(col)}">${Math.round(n)}${crit ? '!' : ''}</b>`; this.el.appendChild(el);
+    const crit = !!(o.crit || heavy === 'crit'), cls = crit ? 'crit' : heavy ? 'heavy' : '', col = o.color ? tone(o.color) : '';
+    const el = document.createElement('div'); el.className = 'wt wt-num ' + cls; el.innerHTML = `<b${col ? ` style="color:${col}"` : ''}>${Math.round(n)}${crit ? '!' : ''}</b>`; this.el.appendChild(el);
     const dx = (Math.random() - 0.5) * 0.8; const item = { el, anchor: () => [x + dx * item.t * 2, y + 0.4 + item.t * 1.6 - item.t * item.t * 1.5, 1], t: 0 }; this.items.add(item); setTimeout(() => this.close(item, true), crit ? 900 : 700);
   }
   update(dt) {

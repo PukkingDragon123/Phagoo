@@ -1,6 +1,5 @@
 // Arsenal (arsenal.js WEAPONS), side view, muzzle right. Gunmetal receivers, olive polymer furniture,
 // one accent per gun = its bio-ammo strip (rifle teal, pistol brass, SMG eosin, shotgun amber, marksman violet, launcher green).
-const SHINE = 'sSmMtTyYaAfFpPgG';
 export default {
   wpn_ab_rifle: { g: 'weapon', glint: { on: 'sm', start: 3, steps: 4 }, px: [
     '....................',

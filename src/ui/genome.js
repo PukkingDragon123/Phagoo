@@ -29,15 +29,16 @@ export const BAYS = [
 ].filter((b) => PARTS[b.pk]);
 export const BAY = Object.fromEntries(BAYS.map((b) => [b.pk, b]));
 const ROWS = [2.25, 0.75, -0.75, -2.25];
-const JX = 2.2, TX0 = 2.95, TDX = 0.9, FORK = 0.36, BAY_X1 = 5.05, LAB_X = 5.12;
+const JX = 2.2, TX0 = 2.95, TDX = 0.9, FORK = 0.37, BAY_X1 = 5.05, LAB_X = 5.12;
 const Z_BOARD = -1.7, Z_MOD = -1.05, Z_CON = -1.08, RING_R = 1.32;
+const VIAL_H = 0.38, CAP_Y = 0.24;
 const SOCK_Y = -4.35, NUC_Y0 = -2.45, NUC_DY = 0.8, NUC_DX = 0.85;
 export const SOCK_KEYS = { active: ['Q', '2', '3'], passive: ['I', 'II', 'III'] };
 const SOCK_X = { active: [-1.6, -1.05, -0.5], passive: [0.5, 1.05, 1.6] };
 export const MUT_ORDER = { active: Object.keys(MUTATIONS).filter((id) => MUTATIONS[id].type === 'active'), passive: Object.keys(MUTATIONS).filter((id) => MUTATIONS[id].type === 'passive') };
 const RACK_X = { active: -4.45, passive: 2.55 }, RACK_COLS = 4, RACK_DX = 0.6, RACK_Y = [-4.08, -4.62];
 // overview framing (what the camera fits) and the hatch cabinet
-export const RIG_BOX = { x0: -6.9, x1: 6.9, y0: -5.0, y1: 3.15 };
+export const RIG_BOX = { x0: -7.2, x1: 7.2, y0: -5.62, y1: 3.3 };
 const HATCH = { x0: 1.88, x1: 5.16, y0: -3.02, y1: 1.52 };
 export const ch2Open = () => !!(S.flags?.ch2 || S.flags?.boss1 || (S.chapter || 0) >= 2);
 export const ch2Seen = () => BAYS.some((b) => b.ch2 && (PARTS[b.pk]?.nodes || []).some((n) => S.nodes?.[n.id]));
@@ -80,15 +81,24 @@ function iconCanvas(name) { // icons3d native sprite (20 px) when present, else 
 const hasIcon = (n) => !!(n && IC.ICONS?.[n]);
 const _itex = new Map();
 function iconTex(name) { if (_itex.has(name)) return _itex.get(name); const c = hasIcon(name) ? iconCanvas(name) : null; const t = c ? tex(c) : null; _itex.set(name, t); return t; }
+// hand-drawn 5x7 stencil letters (with the bridges a cut stencil needs); canvas fonts alias into mush at this size
+const GLYPH = {
+  A: ['.###.', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'], C: ['.####', '#....', '#....', '.....', '#....', '#....', '.####'],
+  D: ['###..', '#..#.', '#...#', '#...#', '#...#', '#..#.', '###..'], E: ['#####', '#....', '#....', '###..', '#....', '#....', '#####'],
+  H: ['#...#', '#...#', '#...#', '#####', '#...#', '#...#', '#...#'], I: ['###', '.#.', '.#.', '...', '.#.', '.#.', '###'],
+  L: ['#....', '#....', '#....', '#....', '.....', '#....', '#####'], N: ['#...#', '##..#', '##..#', '#.#.#', '#..##', '#..##', '#...#'],
+  R: ['####.', '#...#', '#...#', '####.', '#.#..', '#..#.', '#...#'], S: ['.####', '#....', '#....', '.###.', '....#', '....#', '####.'],
+  '-': ['...', '...', '...', '###', '...', '...', '...'], ' ': ['..', '..', '..', '..', '..', '..', '..'],
+};
+const glyphW = (t, k) => [...t].reduce((w, ch) => w + ((GLYPH[ch] || GLYPH[' '])[0].length + 1) * k, -k);
 function stencilCanvas(lines, { w = 96, h = 32, bg = '#d6cfba', ink = '#1d1c18', border = true } = {}) {
-  const c = cvs(w, h), g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, w, h);
-  if (border) { g.fillStyle = ink; g.fillRect(1, 1, w - 2, 1); g.fillRect(1, h - 2, w - 2, 1); g.fillRect(1, 1, 1, h - 2); g.fillRect(w - 2, 1, 1, h - 2); }
-  g.fillStyle = ink; g.textBaseline = 'alphabetic'; g.textAlign = 'center';
-  for (const L of lines) { g.font = L.f; g.fillText(L.t, Math.round(w / 2), L.y); }
-  // binarise the antialiased glyph edges so the stencil stays pixel-crisp
-  const d = g.getImageData(0, 0, w, h), a = d.data, I = new THREE.Color(ink), Bg = new THREE.Color(bg);
-  for (let i = 0; i < a.length; i += 4) { const l = (a[i] + a[i + 1] + a[i + 2]) / 765, li = (I.r + I.g + I.b) / 3, lb = (Bg.r + Bg.g + Bg.b) / 3, k = Math.abs(l - li) < Math.abs(l - lb); const C = k ? ink : bg; const q = new THREE.Color(C); a[i] = Math.round(q.r * 255); a[i + 1] = Math.round(q.g * 255); a[i + 2] = Math.round(q.b * 255); a[i + 3] = 255; }
-  g.putImageData(d, 0, 0); return c;
+  const c = cvs(w, h), g = c.getContext('2d'); g.fillStyle = bg; g.fillRect(0, 0, w, h); g.fillStyle = ink;
+  if (border) { g.fillRect(1, 1, w - 2, 1); g.fillRect(1, h - 2, w - 2, 1); g.fillRect(1, 1, 1, h - 2); g.fillRect(w - 2, 1, 1, h - 2); }
+  for (const L of lines) {
+    const k = L.k || 1; let x = Math.round((w - glyphW(L.t, k)) / 2);
+    for (const ch of L.t) { const G = GLYPH[ch] || GLYPH[' ']; G.forEach((row, r) => [...row].forEach((b, q) => { if (b === '#') g.fillRect(x + q * k, L.y + r * k, k, k); })); x += (G[0].length + 1) * k; }
+  }
+  return c;
 }
 
 // ---------------------------------------------------------------- shared materials + geometry
@@ -98,9 +108,9 @@ function mats() {
   const st = (col, seed, o) => { const t = tex(steelCanvas(col, seed, o), true); return toon('#ffffff', { map: t }); };
   M.board = st('#3a3f43', 7); M.panel = st('#454a4f', 19, { rivet: true }); M.bay = st('#4d5257', 31); M.bayLock = st('#2d3033', 43);
   M.door = st('#5c6166', 57, { scratches: 6 }); M.hazard = toon('#ffffff', { map: tex(hazardCanvas(), true) });
-  M.vc = toon('#ffffff', { vertexColors: true });
+  M.vc = toon('#ffffff', { vertexColors: true }); M.capLock = toon('#c99a2a');
   M.steel = toon('#676e74'); M.steelD = toon('#32373b'); M.steelL = toon('#9ba1a3'); M.rubber = toon('#202224');
-  M.enamel = toon('#d4ccb6'); M.enamelPoor = toon('#b3ab95'); M.enamelLock = toon('#57544a'); M.enamelHot = toon('#f2c552'); M.enamelSel = toon('#eaf2df');
+  M.enamel = toon('#d4ccb6'); M.enamelPoor = toon('#b3ab95'); M.enamelLock = toon('#57544a'); M.enamelHot = toon('#ebdfae'); M.enamelSel = toon('#eaf2df');
   M.glass = toon('#25312f'); M.glassLock = toon('#171a19'); M.cap = toon('#7a8186'); M.capOwn = toon('#a7adaf');
   M.lampOff = basic('#2a2925'); M.lampG = basic('#8ff0a1'); M.lampA = basic('#ffb546'); M.lampAd = basic('#6a4614'); M.lampR = basic('#e2492f'); M.lampRd = basic('#4a1912');
   M.hover = basic('#f2c552'); M.select = basic('#e8f2dc'); M.bad = basic('#d8452e');
@@ -115,19 +125,19 @@ const G = {};
 function geos() {
   if (G.ok) return G; G.ok = true;
   // gene cartridge module — origin: plate front face; +z toward the camera. Plate 0.46 x 0.62.
-  G.plate = box(0.46, 0.62, 0.05, 0, 0, -0.025);
+  G.plate = box(0.5, 0.68, 0.05, 0, 0, -0.025);
   const s = '#666d73', sd = '#353a3e', sl = '#a0a6a8', gl = '#cfe1dc';
   G.body = merged([
-    [box(0.06, 0.06, 0.66, -0.15, 0.18, -0.38), sd], [box(0.06, 0.06, 0.66, 0.15, -0.18, -0.38), sd],            // standoffs to the board
-    [box(0.4, 0.12, 0.28, 0, -0.23, 0.14), s], [box(0.42, 0.03, 0.3, 0, -0.165, 0.14), sl],                    // holder block + lip
-    [box(0.08, 0.44, 0.06, 0, 0.02, 0.03), sd],                                                               // back bracket
-    [box(0.27, 0.045, 0.04, 0, 0.04, 0.275), s], [box(0.04, 0.045, 0.2, -0.13, 0.04, 0.17), s], [box(0.04, 0.045, 0.2, 0.13, 0.04, 0.17), s], // clamp strap
-    [box(0.02, 0.24, 0.012, -0.055, 0.02, 0.262), gl],                                                       // glass glint
-    ...[[-0.18, 0.26], [0.18, 0.26], [-0.18, -0.26], [0.18, -0.26]].map(([x, y]) => [box(0.04, 0.04, 0.025, x, y, 0.012), sl]),
+    [box(0.06, 0.06, 0.66, -0.16, 0.2, -0.38), sd], [box(0.06, 0.06, 0.66, 0.16, -0.2, -0.38), sd],              // standoffs to the board
+    [box(0.44, 0.13, 0.3, 0, -0.25, 0.15), s], [box(0.46, 0.03, 0.32, 0, -0.183, 0.15), sl],                   // holder block + lip
+    [box(0.09, 0.48, 0.06, 0, 0.02, 0.03), sd],                                                               // back bracket
+    [box(0.33, 0.05, 0.04, 0, 0.05, 0.31), s], [box(0.04, 0.05, 0.22, -0.16, 0.05, 0.2), s], [box(0.04, 0.05, 0.22, 0.16, 0.05, 0.2), s], // clamp strap
+    [box(0.03, 0.24, 0.012, -0.07, 0.0, 0.29), gl],                                                          // glass glint
+    ...[[-0.2, 0.29], [0.2, 0.29], [-0.2, -0.29], [0.2, -0.29]].map(([x, y]) => [box(0.045, 0.045, 0.025, x, y, 0.012), sl]),
   ]);
-  G.vial = hexY(0.095, 1, 0, 0, 0.16); G.cap = hexY(0.118, 0.075, 0, 0, 0.16); G.lamp = box(0.075, 0.05, 0.03, 0.12, -0.23, 0.295);
-  G.tape = planarUV(box(0.64, 0.085, 0.012), 2.6); G.proxy = box(0.52, 0.7, 0.5, 0, 0, 0.12);
-  G.frame = mergeGeometries([box(0.58, 0.035, 0.02, 0, 0.345), box(0.58, 0.035, 0.02, 0, -0.345), box(0.035, 0.725, 0.02, -0.29, 0), box(0.035, 0.725, 0.02, 0.29, 0)].map((g) => g.toNonIndexed()));
+  G.vial = hexY(0.125, 1, 0, 0, 0.17); G.cap = hexY(0.15, 0.08, 0, 0, 0.17); G.lamp = box(0.11, 0.065, 0.03, 0.13, -0.25, 0.315);
+  G.tape = planarUV(box(0.34, 0.11, 0.012), 1.6); G.proxy = box(0.56, 0.76, 0.5, 0, 0, 0.12);
+  G.frame = mergeGeometries([box(0.62, 0.04, 0.02, 0, 0.38), box(0.62, 0.04, 0.02, 0, -0.38), box(0.04, 0.8, 0.02, -0.31, 0), box(0.04, 0.8, 0.02, 0.31, 0)].map((g) => g.toNonIndexed()));
   G.unit = new THREE.BoxGeometry(1, 1, 1);
   // socket (origin: face plane) + cover, cartridge (origin: centre)
   G.sock = merged([[box(0.46, 0.5, 0.6, 0, 0, -0.3), '#596066'], [box(0.32, 0.36, 0.02, 0, -0.02, 0.0), '#121415'], [box(0.36, 0.04, 0.03, 0, 0.18, 0.005), '#8a9194'],
@@ -210,7 +220,7 @@ class PixFx {
 }
 
 // ---------------------------------------------------------------- the rig
-const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = V3(), _p = V3(), _a = V3(), _b = V3(), _zAxis = V3(0, 0, 1), _c = new THREE.Color();
+const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = V3(), _p = V3(), _a = V3(), _b = V3(), _zAxis = V3(0, 0, 1), _c = new THREE.Color(), _c2 = V3();
 const stepE = (k, n = 5) => Math.round(clamp(k) * n) / n; // stepped easing: mechanical, frame-by-frame
 export class GeneRig {
   constructor() { this.built = false; this.cue = () => {}; }
@@ -229,7 +239,7 @@ export class GeneRig {
 
   // ---------------- board + specimen mount
   buildBoard() {
-    const R = this.root, B = RIG_BOX, W = B.x1 - B.x0 + 1.0, H = B.y1 - B.y0 + 0.5, cy = (B.y0 + B.y1) / 2;
+    const R = this.root, B = RIG_BOX, W = B.x1 - B.x0 + 0.2, H = B.y1 - B.y0 + 0.2, cy = (B.y0 + B.y1) / 2;
     // two halves that slide in behind the specimen like shutter doors
     for (const s of [-1, 1]) {
       const g = new THREE.Group(); R.add(g); g.position.set(s * W / 4, cy, Z_BOARD - 0.06);
@@ -310,7 +320,7 @@ export class GeneRig {
     const g = new THREE.Group(); g.position.set(p.x, p.y, Z_MOD); this.root.add(g);
     const nd = { id: n.id, pk: bay.pk, n, bay, p, g, t: p.t, fill: 0, state: null, kick: 0, hov: 0, fx: null, lock: 0, z: 0 };
     nd.plate = mesh(G.plate, M.enamel); nd.body = mesh(G.body, M.vc); nd.fluid = mesh(G.vial, M.fluid[bay.pk]); nd.glass = mesh(G.vial, M.glass);
-    nd.cap = mesh(G.cap, M.cap); nd.cap.position.y = 0.215; nd.lamp = mesh(G.lamp, M.lampOff, { cast: false }); nd.tape = mesh(G.tape, M.hazard); nd.tape.position.set(0, 0.0, 0.33); nd.tape.rotation.z = -0.5;
+    nd.cap = mesh(G.cap, M.cap); nd.cap.position.y = CAP_Y; nd.lamp = mesh(G.lamp, M.lampOff, { cast: false }); nd.tape = mesh(G.tape, M.hazard, { cast: false }); nd.tape.position.set(0, -0.075, 0.31);
     g.add(nd.plate, nd.body, nd.fluid, nd.glass, nd.cap, nd.lamp, nd.tape);
     const px = mesh(G.proxy, basic(0, { visible: false }), { cast: false }); px.userData.hit = { kind: 'node', id: n.id, pk: bay.pk }; g.add(px); this.proxies.push(px);
     this.setFill(nd, 0);
@@ -318,7 +328,7 @@ export class GeneRig {
     return nd;
   }
   setFill(nd, k) { // the vial is two stacked hex prisms: fluid (bottom k) + empty glass (top 1-k)
-    const H = 0.34, y0 = 0.01 - H / 2; nd.fill = k;
+    const H = VIAL_H, y0 = -0.18; nd.fill = k;
     nd.fluid.visible = k > 0.001; nd.fluid.scale.set(1, Math.max(1e-3, H * k), 1); nd.fluid.position.y = y0 + (H * k) / 2;
     nd.glass.visible = k < 0.999; nd.glass.scale.set(1, Math.max(1e-3, H * (1 - k)), 1); nd.glass.position.y = y0 + H * k + (H * (1 - k)) / 2;
   }
@@ -352,7 +362,7 @@ export class GeneRig {
 
   // ---------------- mutation bay: six sockets + two cartridge racks
   buildMutationBay() {
-    const R = this.root, y0 = -4.86, y1 = -3.86;
+    const R = this.root, y0 = -5.5, y1 = -3.86;
     const plate = mesh(planarUV(box(9.8, y1 - y0, 0.03, 0, (y0 + y1) / 2, Z_BOARD + 0.015), 1), M.bay, { cast: false, recv: true }); R.add(plate); this.piece(plate, 0.5, 0.2, 'grow');
     this.mutBox = { x0: -4.9, x1: 4.9, y0, y1 };
     // the socket bank housing + a feed from the nucleus junction
@@ -372,12 +382,11 @@ export class GeneRig {
       for (const x of [x0, x1]) parts.push([box(0.06, 1.05, 0.38, x, (RACK_Y[0] + RACK_Y[1]) / 2 - 0.02, Z_BOARD + 0.19), '#4a5055']);
       for (let i = 0; i < RACK_COLS * 2; i++) { const x = RACK_X[kind] + (i % RACK_COLS) * RACK_DX, y = RACK_Y[(i / RACK_COLS) | 0]; parts.push([box(0.28, 0.02, 0.24, x, y - 0.17, Z_BOARD + 0.22), '#2c3034']); }
       const m = mesh(merged(parts), M.vc); R.add(m); this.piece(m, 0.58, 0.16, 'push');
-      this.labels['rack_' + kind] = V3((x0 + x1) / 2, RACK_Y[1] - 0.32, Z_BOARD + 0.4);
+      this.labels['rack_' + kind] = V3((x0 + x1) / 2, -5.24, Z_BOARD + 0.1);
     }
     for (const kind of ['active', 'passive']) MUT_ORDER[kind].forEach((id, i) => {
       const d = MUTATIONS[id], g = new THREE.Group(); R.add(g); g.visible = false;
-      const body = new THREE.Mesh(G.cart, M.vc.clone()); body.castShadow = true; g.add(body);
-      body.material = toon('#ffffff', { vertexColors: true }); // per-type band colour via vertex colour white → tinted below
+      const body = mesh(G.cart, M.vc); g.add(body);
       const band = mesh(box(0.272, 0.072, 0.212, 0, 0.12), M.cart[kind]); g.add(band);
       const it = iconTex(d.icon); if (it) { const f = new THREE.Mesh(G.cartFace, toon('#ffffff', { map: it, transparent: true, alphaTest: 0.5 })); g.add(f); }
       const pips = []; for (let k = 0; k < 3; k++) { const p = mesh(G.pip, M.lampOff, { cast: false }); p.position.set(-0.07 + k * 0.07, 0.185, 0.03); g.add(p); pips.push(p); }
@@ -400,13 +409,13 @@ export class GeneRig {
     this.bolts = []; const bp = [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, 0.5], [1, -0.5]];
     for (const [ux, uy] of bp) { const b = mesh(hexZ(0.065, 0.06, 0, 0, 0), M.steelL); b.position.set(ux * (w / 2 - 0.3), uy * (h / 2 - 0.3), 0.1); door.add(b); this.bolts.push({ m: b, p0: b.position.clone(), d: rand(0, 0.25) }); }
     // stencil plate
-    this.stencilC = null; const st = (this.stencil = new THREE.Mesh(new THREE.PlaneGeometry(2.0, 0.84).translate(0, 0.35, 0.065), toon('#ffffff'))); door.add(st); this.drawStencil();
+    const st = (this.stencil = new THREE.Mesh(new THREE.PlaneGeometry(2.88, 1.4).translate(0, 0.3, 0.065), toon('#ffffff'))); door.add(st); this.drawStencil();
     const hp = mesh(box(w, h, 0.3, 0, 0, 0), basic(0, { visible: false }), { cast: false }); hp.userData.hit = { kind: 'hatch' }; door.add(hp); this.proxies.push(hp); this.hatchProxy = hp;
-    this.hatchState = 'shut'; this.hatchT = 0; this.piece(g, 0.4, 0.22, 'drop'); this.piece(cab, 0.38, 0.2, 'push');
+    this.hatchState = 'shut'; this.hatchT = 0; const cond = () => this.hatchState !== 'open'; this.piece(g, 0.4, 0.22, 'drop', { cond }); this.piece(cab, 0.38, 0.2, 'push', { cond });
     this.labels.hatch = V3(cx, cy - 0.2, zf + 0.1);
   }
   drawStencil() {
-    const c = stencilCanvas([{ t: 'SEALED', f: "20px 'Superwide'", y: 15 }, { t: 'CLEARANCE  II', f: "10px 'Superwide'", y: 28 }, { t: 'CLEAR CHAPTER I', f: "10px 'Superwide'", y: 39 }], { w: 100, h: 44, bg: '#d6cfba' });
+    const c = stencilCanvas([{ t: 'SEALED', k: 2, y: 4 }, { t: 'CH-II', k: 2, y: 21 }], { w: 80, h: 39, bg: '#d6cfba' });
     const t = tex(c); const m = this.stencil.material; m.map?.dispose?.(); m.map = t; m.needsUpdate = true;
   }
   // ---------------- electrode leads (dynamic): ring port → the part's anchor on the cell
@@ -424,15 +433,15 @@ export class GeneRig {
   // ================================================================ attach / state
   attach(scene, P, model) { this.build(); this.P = P; this.m = model; scene.add(this.root); this.place(); this.sync(true); }
   detach() { this.root?.parent?.remove(this.root); this.P = null; this.m = null; }
-  place() { const P = this.P; if (!P) return; this.U = (P.R || 0.55) / 0.55; this.root.position.set(P.x, P.y, 0); this.root.scale.setScalar(this.U); this.root.updateMatrixWorld(true); }
+  place() { const P = this.P; if (!P) return; const U = (P.R || 0.55) / 0.55; if (U !== this.U) { this.U = U; if (this.pfxH) this.pfxScale(this.pfxH, this.pfxFov); } this.root.position.set(P.x, P.y, 0); this.root.scale.setScalar(U); this.root.updateMatrixWorld(true); }
   nodeState(nd) { if (S.nodes?.[nd.id]) return 'own'; if ((nd.n.req || []).some((r) => !S.nodes?.[r])) return 'lock'; return canAfford(nd.n.cost || {}) ? 'ready' : 'poor'; }
   sync(force) { // S → visuals (states, fills, strips, sockets, cartridges, hatch)
-    if (!this.built) return; const shut = hatchShut();
+    if (!this.built) return; const shut = hatchShut() || !!this.pendingHatch;
     for (const nd of this.nodes.values()) {
-      const st = this.nodeState(nd), sealed = !!nd.bay.ch2 && shut; nd.sealed = sealed;
+      const st = this.nodeState(nd), sealed = !!nd.bay.ch2 && shut && this.hatchState !== 'open'; nd.sealed = sealed;
       if (st === nd.state && !force) continue; const was = nd.state; nd.state = st;
       if (!nd.fx) this.setFill(nd, st === 'own' ? 1 : 0);
-      nd.cap.material = st === 'lock' ? M.hazard : st === 'own' ? M.capOwn : M.cap; nd.tape.visible = st === 'lock';
+      nd.cap.material = st === 'lock' ? M.capLock : st === 'own' ? M.capOwn : M.cap; nd.tape.visible = st === 'lock';
       nd.glass.material = st === 'lock' ? M.glassLock : M.glass;
       if (was && was !== st && st === 'ready') { nd.kick = 0.6; this.cue('ready', nd); }
     }
@@ -444,15 +453,15 @@ export class GeneRig {
     this.paintStrips();
     // sockets: unlocked by slots(); cartridges: owned → rack or socket
     const sl = slots();
-    for (const k of this.socks) { const open = k.i < (sl[k.kind] || 0); if (open !== !k.lock && !force && k.lock === 0 && !open) k.anim = 0; k.wantOpen = open; if (force) { k.lock = open ? 0 : 1; k.cover.visible = !open; k.cover.position.set(0, 0, 0); k.cover.rotation.set(0, 0, 0); } }
+    for (const k of this.socks) { const open = k.i < (sl[k.kind] || 0); if (open && !k.wantOpen) k.anim = 0; k.wantOpen = open; if (force) { k.lock = open ? 0 : 1; k.cover.visible = !open; k.cover.position.set(0, 0, 0); k.cover.rotation.set(0, 0, 0); } }
     for (const c of this.carts.values()) {
       const lv = S.mutations?.[c.id]?.lv || 0; c.owned = lv > 0; c.lv = lv; c.g.visible = c.owned && this.assembled !== false;
       c.pips.forEach((p, i) => (p.material = i < lv ? (c.kind === 'active' ? M.lampA : M.lampG) : M.lampOff));
       const eq = S.equipped?.[c.kind]?.indexOf(c.id) ?? -1; c.eq = eq;
       if (!c.drag) { const sk = eq >= 0 ? this.socks.find((k) => k.kind === c.kind && k.i === eq) : null; c.tgt.copy(sk ? sk.seat : c.slot); if (force) c.cur.copy(c.tgt); }
     }
-    if (force) { this.hatchState = shut ? 'shut' : 'open'; this.hatch.visible = this.cabinet.visible = shut; this.hatchT = 0; }
-    for (const rec of this.bays.values()) if (rec.bay.ch2) rec.plate.material = shut ? M.bayLock : M.bay;
+    if (force) { this.hatchState = shut ? 'shut' : 'open'; this.hatch.visible = this.cabinet.visible = shut; this.hatchT = 0; this.hatchCued = false; this.door.rotation.set(0, 0, 0); this.door.position.set(0, (HATCH.y1 - HATCH.y0) / 2, -0.5); this.cabinet.scale.set(1, 1, 1); for (const b of this.bolts) { b.out = false; b.m.position.copy(b.p0); b.m.rotation.set(0, 0, 0); } for (const nd of this.nodes.values()) nd.sealed = !!nd.bay.ch2 && shut; }
+    for (const rec of this.bays.values()) if (rec.bay.ch2) rec.plate.material = shut && this.hatchState !== 'open' ? M.bayLock : M.bay;
     const tot = [...this.nodes.values()].length, own = [...this.nodes.values()].filter((x) => S.nodes?.[x.id]).length; this.needleT = -2.36 + (tot ? own / tot : 0) * 4.72;
   }
   paintStrips() {
@@ -487,7 +496,7 @@ export class GeneRig {
     if (Math.abs(d.z) < 1e-6) return null; const t = (zLocal - o.z) / d.z; return out.copy(o).addScaledVector(d, t);
   }
   toWorld(v, out = V3()) { return this.root.localToWorld(out.copy(v)); }
-  nodeTag(id, out) { const nd = this.nodes.get(id); return nd ? this.toWorld(_a.set(nd.p.x, nd.p.y - 0.4, Z_MOD + 0.1), out) : null; }
+  nodeTag(id, out) { const nd = this.nodes.get(id); return nd ? this.toWorld(_a.set(nd.p.x, nd.p.y - 0.44, Z_MOD + 0.1), out) : null; }
   nodeCentre(id, out) { const nd = this.nodes.get(id); return nd ? this.toWorld(_a.set(nd.p.x, nd.p.y + 0.02, Z_MOD + 0.25), out) : null; }
   socketTag(kind, i, out) { const k = this.socks.find((x) => x.kind === kind && x.i === i); return k ? this.toWorld(_a.set(k.g.position.x, k.g.position.y - 0.34, k.g.position.z), out) : null; }
   socketCentre(kind, i, out) { const k = this.socks.find((x) => x.kind === kind && x.i === i); return k ? this.toWorld(_a.copy(k.g.position), out) : null; }
@@ -503,7 +512,7 @@ export class GeneRig {
     // assembly: every piece eases in from its delay; stepped motion so it reads as machinery, not tweening
     if (A < 1 || this.lastA !== A) {
       for (const p of this.pieces) {
-        const k = clamp((A - p.d) / p.l), e = stepE(k, 6), o = p.o; o.visible = k > 0;
+        const k = clamp((A - p.d) / p.l), e = stepE(k, 6), o = p.o; o.visible = k > 0 && (!p.cond || p.cond());
         if (p.mode === 'slide') o.position.copy(p.p0).addScaledVector(p.off, 1 - ease.out(e));
         else if (p.mode === 'ring') { o.scale.copy(p.s0).multiplyScalar(lerp(0.2, 1, ease.outBack(e))); o.rotation.z = (1 - e) * 0.8; }
         else if (p.mode === 'grow') o.scale.set(p.s0.x, Math.max(1e-3, p.s0.y * e), p.s0.z);
@@ -529,7 +538,7 @@ export class GeneRig {
         if (f.stage === 2 && T >= 0.8) { f.stage = 3; this.setFill(nd, 1); nd.kick = 1; this.cue('lit', nd); this.burstAt(nd, true); for (const ed of this.bays.get(nd.pk).edges) if (ed.to === nd) ed.lit = true; this.paintStrips(); }
         if (T >= 1.1) { nd.fx = null; capR = 0; }
       }
-      nd.g.position.set(nd.p.x, nd.p.y, z); nd.g.scale.set(sc, sc, sc); nd.cap.rotation.y = capR; nd.cap.position.y = 0.215 + capY;
+      nd.g.position.set(nd.p.x, nd.p.y, z); nd.g.scale.set(sc, sc, sc); nd.cap.rotation.y = capR; nd.cap.position.y = CAP_Y + capY;
       // lamp: green = expressed, amber blink = ready, red slow blink = can't pay, dark = locked / sealed
       const st = nd.fx && nd.fx.stage < 3 ? 'ready' : nd.state, blink = Math.floor(t * 2.6 + nd.p.x * 0.7) % 2 === 0, slow = Math.floor(t * 1.2 + nd.p.y) % 2 === 0;
       nd.lamp.material = nd.sealed ? M.lampOff : st === 'own' ? M.lampG : st === 'ready' ? (blink ? M.lampA : M.lampAd) : st === 'poor' ? (slow ? M.lampR : M.lampRd) : M.lampOff;
@@ -556,7 +565,7 @@ export class GeneRig {
       const s = (c.drag ? 1.25 : hv ? 1.1 : 1) * (1 + Math.sin(c.kick * Math.PI) * 0.1); c.g.scale.setScalar(s);
     }
     // hatch: bolts back out one by one, the door tips forward and drops away
-    if (this.hatchState === 'shut') { this.hatchLamp.material = Math.floor(t * 1.5) % 2 ? M.lampR : M.lampRd; }
+    if (this.hatchState === 'shut') { this.hatchLamp.material = Math.floor(t * 1.5) % 2 ? M.lampR : M.lampRd; if (this.hatchKick > 0) { this.hatchKick = Math.max(0, this.hatchKick - dt * 3); this.door.rotation.x = Math.sin(t * 70) * 0.02 * this.hatchKick; } }
     if (this.hatchState === 'opening') {
       this.hatchT += dt; const T = this.hatchT; this.hatchLamp.material = Math.floor(T * 8) % 2 ? M.lampA : M.lampAd;
       for (const b of this.bolts) { const u = clamp((T - b.d) / 0.45); b.m.rotation.z = u * 9; b.m.position.z = b.p0.z + stepE(u, 6) * 0.22; if (u >= 1 && !b.out) { b.out = true; this.cue('bolt', b); } if (T > 0.95) { b.m.position.y = b.p0.y - (T - 0.95) * (T - 0.95) * 14; } }
@@ -572,7 +581,7 @@ export class GeneRig {
   tickLeads(A) {
     const m = this.m, N = this.leadN; if (!m) return; const k = clamp((A - 0.5) / 0.2);
     BAYS.forEach((b, i) => {
-      const port = this.ports[b.pk], anc = this.anchorLocal(b.pk, _b); let ok = !!anc && k > 0;
+      const port = this.ports[b.pk], anc = this.rimLocal(port, _b); let ok = !!anc && k > 0;
       for (let j = 0; j < N; j++) {
         if (!ok) { this.leads.setMatrixAt(i * N + j, _m.makeScale(0, 0, 0)); continue; }
         const u0 = j / N, u1 = (j + 1) / N, P0 = this.bez(port, anc, u0 * k, _p), P1 = this.bez(port, anc, u1 * k, V3()), L = P0.distanceTo(P1);
@@ -582,7 +591,12 @@ export class GeneRig {
     });
     this.leads.instanceMatrix.needsUpdate = this.clips.instanceMatrix.needsUpdate = true; if (this.leads.instanceColor) this.leads.instanceColor.needsUpdate = false;
   }
-  bez(a, b, u, out) { const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 0.12, mz = Math.max(a.z, b.z) + 0.38, v = 1 - u; return out.set(v * v * a.x + 2 * v * u * mx + u * u * b.x, v * v * a.y + 2 * v * u * my + u * u * b.y, v * v * a.z + 2 * v * u * mz + u * u * b.z); }
+  bez(a, b, u, out) { const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 0.1, mz = Math.max(a.z, b.z) + 0.1, v = 1 - u; return out.set(v * v * a.x + 2 * v * u * mx + u * u * b.x, v * v * a.y + 2 * v * u * my + u * u * b.y, v * v * a.z + 2 * v * u * mz + u * u * b.z); }
+  rimLocal(port, out) { // where a radial electrode from this ring port meets the membrane
+    const m = this.m; if (!m || !port) return null; const c = this.root.worldToLocal(_c2.copy(m.root?.getWorldPosition?.(_c2) || _c2.set(this.P.x, this.P.y, 0)));
+    const dx = port.x - c.x, dy = port.y - c.y, l = Math.hypot(dx, dy) || 1, r = (this.P?.R || 0.55) / (this.U || 1);
+    return out.set(c.x + (dx / l) * r * 0.94, c.y + (dy / l) * r * 0.94, c.z + r * 0.3);
+  }
   anchorLocal(pk, out) {
     const m = this.m; if (!m) return null; const A = m.partAnchors?.[pk];
     let o = A?.isObject3D ? A : pk === 'nucleus' ? m.nucleus : pk === 'arms' ? m.arms?.[0]?.handPivot : null; if (!o?.isObject3D) return null;
@@ -610,7 +624,7 @@ export class GeneRig {
     this.fx.burst(V3(nd.p.x, nd.p.y + 0.27, Z_MOD + 0.18), 8, ['#c9ccc8', '#9ea3a0'], { speed: 0.6, life: 0.9, size: 0.09, grav: 0.9, up: 0.7, dir: Math.PI / 2, spread: 1.2, drag: 2 });
   }
   refuse(id) { this.badId = id; this.badT = 0.5; const nd = this.nodes.get(id); if (nd) nd.kick = 0.35; }
-  pfxScale(h, fov) { if (this.fx) this.fx.mat.uniforms.uScale.value = h / (2 * Math.tan((fov * Math.PI) / 360)) / (this.U || 1); }
+  pfxScale(h, fov) { this.pfxH = h; this.pfxFov = fov; if (this.fx) this.fx.mat.uniforms.uScale.value = (h / (2 * Math.tan((fov * Math.PI) / 360))) * (this.U || 1); }
 }
 export { Z_MOD, Z_BOARD, LAB_X };
 if (typeof window !== 'undefined') window.__GeneRig = GeneRig;

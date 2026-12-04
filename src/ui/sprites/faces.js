@@ -24,8 +24,6 @@ const HEAD = [
   '......########......',
 ];
 const face = (rows, extra = {}) => ({ g: 'face', px: HEAD.map((r, i) => rows[i] ?? r), ...extra });
-// blink: eyes (cols 6 & 13, rows 10-11) close to a line on one frame of a 16-frame loop
-const blink = (y = 10, xs = [6, 13], skin = 'w') => (f) => (f === 13 ? xs.flatMap((x) => [[x, y, [skin]], [x - 1, y + 1, ['###'.slice(0, 1) + '#']]]) : []);
 
 export default {
   face_happy: face({
@@ -71,9 +69,9 @@ export default {
     9: '.#WW#wwwwwwwwww#vv#.',
     10: '.#Www##wwwwww##wwv#.',
     11: '.#wwww#wwwwww#wwvv#.',
-    13: '.#wwww########wwvvV#'.slice(0, 20),
-    14: '.#wwww#WWWWWW#wwvvV#'.slice(0, 20),
-    15: '..#www########wvvV#.'.slice(0, 20),
+    13: '.#wwww########wwvvV#',
+    14: '.#wwww#WWWWWW#wwvvV#',
+    15: '..#www########wvvV#.',
   }),
 
   face_eating: face({
@@ -93,7 +91,7 @@ export default {
     12: '.#wwww#wwwwww#wwvv#.',
     13: '.#wwwwbwwwwwwwwwvv#.',
     14: '.#wwwwbwww##wwwvvV#.',
-    15: '..#wwwww##ww##wvvV#..'.slice(0, 20),
+    15: '..#wwwww##ww##wvvV#.',
   }, { anim: seq(8, (f) => [[6, 13 + Math.min(3, f >> 1), ['b']]]) }),
 
   face_bulk: face({
@@ -101,8 +99,8 @@ export default {
     10: '.#Www##wwwwww##wwv#.',
     11: '.#wwww#wwwwww#wwvv#.',
     12: '.#ww###wwwwww###vv#.',
-    13: '.#wwww########wwvvV#'.slice(0, 20),
-    14: '.#wwww#WW##WW#wwvvV#'.slice(0, 20),
-    15: '..#wwww######wwvvV#.'.slice(0, 20),
+    13: '.#wwww########wwvvV#',
+    14: '.#wwww#WW##WW#wwvvV#',
+    15: '..#wwww######wwvvV#.',
   }),
 };

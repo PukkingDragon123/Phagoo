@@ -1,5 +1,5 @@
 // Loading screen: a real-time 3D vignette on a pure black void — PHAGOO boxing germs that wander in from both sides —
-// plus a plain white loading bar. Uses the game renderer/post stack, so it already looks like the game.
+// plus a lab boot terminal (typed log + segmented progress bar). Uses the game renderer/post stack.
 import * as THREE from 'three';
 import { engine } from '../core/engine.js';
 import { CellModel } from '../entities/cellModel.js';
@@ -11,6 +11,9 @@ import { Face, faceDecal } from '../gfx/face.js';
 import { clamp, damp, rand, TAU } from '../core/math.js';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+const SEGS = 24;
+const BOOT = [[0, 'PHG-OS 2.0  IMMUNE RESPONSE UNIT MK.II'], [0, 'MEMBRANE INTEGRITY ......... OK'], [0.15, 'NUCLEUS / GENOME MAP ....... OK'], [0.3, 'ATP RESERVES ............... OK'],
+  [0.45, 'ARSENAL / MAGAZINES ........ OK'], [0.6, 'TISSUE GEOMETRY ............ OK'], [0.75, 'PATHOGEN DATABASE .......... OK'], [0.9, 'HOST BODY LINK ............. OK']];
 function withFace(g, r, z, expr = 'angry') { const f = new Face({ size: 384 }); f.set(expr); const d = faceDecal(f, r, 1.5); d.position.z = z; g.add(d); return f; }
 // enemy-army headgear (unit-sphere gear scaled to the germ)
 function hat(g, kind, r, color, at = [0, 0, 0]) { const h = enemyHat(kind, matSet(), { color }); h.scale.setScalar(r); h.position.set(...at); g.add(h); return h; }
@@ -50,9 +53,10 @@ export class LoadScene {
     const shadow = new THREE.Mesh(new THREE.CircleGeometry(0.9, 10), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45, depthWrite: false })); shadow.rotation.x = -Math.PI / 2; shadow.position.y = -1.24; this.add(shadow); this.shadow = shadow;
     this.germs = []; this.bits = []; this.spawnT = 0.6; this.n = 0; this.punch = null; this.happyT = 0;
     engine.rig.follow = null; engine.rig.bounds = null; engine.rig.override = { x: 0, y: 0.5, z: 8.5, lx: 0, ly: 0.1, lz: 0, focus: V(0, 0, 0) }; engine.snapCamera?.(); engine.focusZ = 0;
-    // plain bar
+    // boot terminal: log lines appear as loading advances, segmented bar + percent counter
     const el = (this.el = document.createElement('div')); el.className = 'loadbar';
-    el.innerHTML = '<div class="lbtxt">0%</div><div class="lbtrack"><i></i></div>'; document.body.appendChild(el); this.txt = el.querySelector('.lbtxt'); this.fill = el.querySelector('i');
+    el.innerHTML = `<pre class="lblog"></pre><div class="lbrow"><span class="lbtrack">${'<i></i>'.repeat(SEGS)}</span><b class="lbtxt">000</b></div>`; document.body.appendChild(el);
+    this.log = el.querySelector('.lblog'); this.txt = el.querySelector('.lbtxt'); this.segs = [...el.querySelectorAll('.lbtrack i')]; this.lit = -1; this.lines = -1;
     this.cover = document.createElement('div'); this.cover.className = 'loadcover'; document.body.appendChild(this.cover);
     this.off = engine.on((dt, raw) => this.update(Math.min(raw, 1 / 20)));
   }
@@ -70,7 +74,9 @@ export class LoadScene {
   update(dt) {
     this.t += dt; const t = this.t, H = this.hero; shared.time.value += dt;
     this.shown = damp(this.shown, this.p, 5, dt); if (this.p >= 1) this.shown = Math.min(1, this.shown + dt * 0.8);
-    this.txt.textContent = this.shown > 0.995 ? 'Ready' : Math.floor(this.shown * 100) + '%'; this.fill.style.transform = `scaleX(${this.shown})`;
+    const pc = Math.floor(this.shown * 100 + 1e-6), lit = Math.floor(this.shown * SEGS + 1e-6); this.txt.textContent = String(pc).padStart(3, '0');
+    if (lit !== this.lit) { this.lit = lit; this.segs.forEach((s, i) => s.classList.toggle('on', i < lit)); }
+    const nl = BOOT.filter(([at]) => this.shown >= at).length, cur = Math.floor(t * 2.5) % 2 ? '_' : ' '; if (nl !== this.lines || this.curC !== cur) { this.lines = nl; this.curC = cur; this.log.textContent = BOOT.slice(0, nl).map(([, l]) => l).join('\n') + (this.shown > 0.995 ? '\n> READY ' : '\n> ') + cur; }
     if ((this.spawnT -= dt) < 0) { this.spawnT = rand(1.3, 1.9); this.spawn(); }
     // soldier AI: shoot germs at range, punch the ones that get close (hand flies out, gun stays in the other hand)
     const arms = [null, null]; let tgt = null;
@@ -133,4 +139,4 @@ export class LoadScene {
   kill() { this.dispose(); this.cover.remove(); }
 }
 let _rad;
-function radial() { if (_rad) return _rad; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(120,70,110,0.55)'); r.addColorStop(0.5, 'rgba(60,25,55,0.25)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); _rad = new THREE.CanvasTexture(c); _rad.colorSpace = THREE.SRGBColorSpace; return _rad; }
+function radial() { if (_rad) return _rad; const c = document.createElement('canvas'); c.width = c.height = 128; const g = c.getContext('2d'), r = g.createRadialGradient(64, 64, 0, 64, 64, 64); r.addColorStop(0, 'rgba(96,102,106,0.5)'); r.addColorStop(0.5, 'rgba(46,50,54,0.22)'); r.addColorStop(1, 'rgba(0,0,0,0)'); g.fillStyle = r; g.fillRect(0, 0, 128, 128); _rad = new THREE.CanvasTexture(c); _rad.colorSpace = THREE.SRGBColorSpace; return _rad; }
