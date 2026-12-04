@@ -33,7 +33,7 @@ const PIXEL = [['crisp', 'Crisp', 'Fine pixels, sharpest detail'], ['retro', 'Re
 const MANUAL = [
   ['Movement', [[['W', 'A', 'S', 'D'], 'Swim'], [['Shift'], 'Sprint', 'tap to dash once learned'], [['Space'], 'Spin push', 'hold to drill']]],
   ['Combat', [[['LMB'], 'Fire AB-47', 'hold for full auto'], [['R'], 'Reload'], [['RMB'], 'Punch', 'hold to charge'], [['F'], 'Shield', 'hold'], [['E'], 'Engulf', 'mash on weakened germs'], [['C'], 'Focus', 'hold still: vessel → mask'], [['Q', '2', '3'], 'Mutations']]],
-  ['Operations', [[['L'], 'Loadout', 'or click your own cell'], [['Tab'], 'Genome'], [['M'], 'Map'], [['E'], 'Talk · rest at a nurse'], [['Esc'], 'Pause']]],
+  ['Operations', [[['L', 'Tab'], 'Genome', 'or click your own cell'], [['M'], 'Map'], [['E'], 'Talk · rest at a nurse'], [['Esc'], 'Pause']]],
 ];
 const manualHTML = () => `<div class="keys">${MANUAL.map(([sec, rows]) => `<section><h4>${sec}</h4>${rows.map(([ks, a, b]) => `<div><span class="kk">${ks.map((k) => (k === '/' ? '<em>/</em>' : `<kbd>${k}</kbd>`)).join('')}</span><span class="kd">${a}${b ? `<small>${b}</small>` : ''}</span></div>`).join('')}</section>`).join('')}</div>`;
 // panel push button: small key cap + label
@@ -218,7 +218,7 @@ export class UI {
     const room = ROOMS[S.room]; col.appendChild(h('div', 'phead', `<small>${esc(regionName(room?.region))}</small><span>${esc(room?.name || '')}</span>`));
     const nav = h('nav', 'tmenu'); col.appendChild(nav); const L = this.makeList(nav);
     const ent = this.pushLayer(back, () => { g.paused = false; engine.timeScale = 1; try { audio.setLowpass?.(0); } catch {} });
-    L.add('Resume', () => ent.close()); L.add('Loadout', () => { ent.close(); setTimeout(() => bus.emit('loadout:open'), 0); }, 'L'); L.add('Map', () => { ent.close(); this.openMap(); }, 'M');
+    L.add('Resume', () => ent.close()); L.add('Genome', () => { ent.close(); setTimeout(() => bus.emit('loadout:open'), 0); }, 'L'); L.add('Map', () => { ent.close(); this.openMap(); }, 'M');
     L.add('Settings', () => this.settings()); L.add('Field Manual', () => this.manual()); L.add('Medals', () => this.trophies());
     L.add('Quit to Title', () => this.confirm('Return to the title screen? Progress since your last nurse rest will be lost.', () => { this.closeAll(); this.toTitle(); }), '', 'danger');
     L.sel(0, true);
