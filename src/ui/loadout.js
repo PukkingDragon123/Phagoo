@@ -187,7 +187,7 @@ export class LoadoutScreen {
     if (f.level === 2) {
       // the room is framed into the screen between the deck's section plate and the rack (or the right edge)
       const [xL, xR] = l2Gap(f.pk === 'nucleus'), frac = (xR - xL) / innerWidth, cxo = (xL + xR) / innerWidth - 1;
-      const w = sec.W + 1.2, h = sec.H + 0.8, dist = Math.max(h / 2 / (vf * 0.78), w / 2 / (vf * asp * frac * 0.95));
+      const w = sec.W + 1.2, h = sec.H + 0.8, dist = Math.max(h / 2 / (vf * 0.9), w / 2 / (vf * asp * frac * 0.97)); // the frame may tuck under the deck; the sockets may not
       const look = sec.center.clone().addScaledVector(sec.up, sec.room ? -0.2 : -0.3).addScaledVector(sec.right, -cxo * dist * vf * asp);
       return { pos: look.clone().addScaledVector(sec.normal, dist).addScaledVector(sec.up, dist * 0.05), look };
     }
@@ -364,7 +364,7 @@ export class LoadoutScreen {
       const s = W.sections.get(this.pk), a = s && proj(s.frame.localToWorld(_w.set(0, 0, s.mz))), b = s && proj(s.frame.localToWorld(_w.set(SP, 0, s.mz)));
       if (a && b) { const lw = Math.max(48, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) * 0.24) * 4); /* 4px steps: no relayout churn from parallax */ if (lw + this.pk !== this.lw) {
         // label type follows the room: the biggest Alagard multiple (<= text tier) at which every name fits a pitch in three lines and its longest word in one
-        const { mw, ww } = this.nameW(this.pk), pad = 12 * u; let k = 1; while (k < tier() && ww * (k + 1) + pad <= lw && mw * (k + 1) + 3 * pad <= 3 * lw) k++;
+        const { mw, ww } = this.nameW(this.pk), pad = 12 * u; let k = 1; while (k < tier() && ww * (k + 1) + pad <= lw * 1.12 && mw * (k + 1) + 3 * pad <= 3 * lw) k++;
         this.lw = lw + this.pk; this.dom.style.setProperty('--lw', lw + 'px'); this.dom.style.setProperty('--f-lab', 16 * k + 'px'); this.dom.style.setProperty('--lab-ol', k > 1 ? 'var(--ol2)' : 'var(--ol)'); this.pinGen = (this.pinGen || 0) + 1;
       } }
     }

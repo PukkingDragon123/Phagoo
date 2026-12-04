@@ -297,6 +297,8 @@ body:has(.bossbar.on) .radio { bottom: calc(var(--px) * 62); }
 .panelwrap.manual .panel { width: calc(var(--px) * 280); }
 .panelwrap.credits .panel { width: calc(var(--px) * 240); }
 .panelwrap.medals .panel { width: calc(var(--px) * 310); }
+/* settings: Alagard at t2 is relatively larger at the 3x step; widen the case so the fader slot never collapses */
+@media (min-height: 900px) and (max-height: 1399px) { .panelwrap.settings .panel { width: calc(var(--px) * 345); } }
 .ptabs { display: flex; gap: calc(var(--px) * 2); padding: 0 calc(var(--px) * 3) calc(var(--px) * 3); }
 .ptab { padding: calc(var(--px) * 2) calc(var(--px) * 6) calc(var(--px) * 3); border-style: solid; border-width: calc(var(--px) * 4); border-image: var(--frs-btn) / calc(var(--px) * 4) stretch;
   font: var(--t2) / 1.25 var(--f-ui); color: var(--dim-t); text-shadow: var(--sh); }
@@ -308,7 +310,7 @@ body:has(.bossbar.on) .radio { bottom: calc(var(--px) * 62); }
 .srow { display: flex; align-items: center; gap: calc(var(--px) * 4); min-height: calc(var(--px) * 16); margin-bottom: calc(var(--px) * 3); }
 .sl { width: calc(var(--px) * 40); flex: none; font: var(--t2) / 1.25 var(--f-ui); color: var(--bone-t); }
 /* fader: a slot cut into the lining, a bakelite cap */
-.ftrack { position: relative; flex: 1; height: calc(var(--px) * 13); }
+.ftrack { position: relative; flex: 1; min-width: calc(var(--px) * 36); height: calc(var(--px) * 13); }
 .ftrack::before { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: calc(var(--px) * 3); margin-top: calc(var(--px) * -2); background: #0e0606; box-shadow: 0 var(--px) 0 #6a2a30, inset 0 var(--px) 0 #000; }
 .ftrack::after { content: ''; position: absolute; left: 0; top: 50%; height: var(--px); width: calc(var(--v, 0) * 100%); background: var(--haz-t); pointer-events: none; }
 .ftrack input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 1; background: none; -webkit-appearance: none; appearance: none; z-index: 1; }

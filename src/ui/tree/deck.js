@@ -245,7 +245,7 @@ export class Deck {
       const w = (u > 1 ? 300 : 330) * u, x = W - m - w, ph = inspHeight(d.insp.plate, w), avail = bot - topR - 10 * u;
       const portH = Math.max(0, Math.min(200 * u, avail - ph)); P.port.layout(x, topR, w, portH); P.port.visibleOk = portH >= 90 * u;
       P.insp.layout(x, P.port.visibleOk ? topR + portH + 10 * u : topR, w, ph);
-      const pw = 124 * u, phh = 58 * u; P.plunger.layout(x - 16 * u - pw, Math.min(bot, P.insp.y + P.insp.h) - phh, pw, phh);
+      const pw = 124 * u, phh = 37 * u + b + s; // label well + key line + hazard foot P.plunger.layout(x - 16 * u - pw, Math.min(bot, P.insp.y + P.insp.h) - phh, pw, phh);
     }
     const on = (p, v, dl = 0) => p.show(v && this.open, dl);
     on(P.back, true, 0); on(P.head, true, 0.05); on(P.res, true, 0.1); on(P.rail, true, 0.08);

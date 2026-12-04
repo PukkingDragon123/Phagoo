@@ -65,7 +65,7 @@ export const KINDS = {
     rivetRow(R, x + ch + 3, x + w - ch - 4, ry0, 44); { const rx0 = o.hazard ? x + w * 0.42 : x + ch + 3; if (rx1 > rx0 + 8) rivetRow(R, rx0, rx1, ry1, 44); }
     if (h > 60) { rivetCol(R, x + F / 2, y + ch + 3, y + h - ch - 4, 44); rivetCol(R, x + w - 1 - F / 2, y + ch + 3, y + h - ch - 4, 44); }
     if (o.hazard) chevrons(R, R.and(m, R.rect(x + ch + 2, y + h - F + 1, Math.min(w * 0.34, 120), F - 3)), { seed: s, off: 0 });
-    if (o.serial) stencil(R, o.serial, x + w - ch - 8, y + h - F - 2, { font: 'RuneMono', size: 12, col: '#e8ac1c', align: 'right', seed: s, overspray: false, wear: 0.2 });
+    if (o.serial) stencil(R, o.serial, x + w - ch - 8, y + h - F - 2, { font: 'RuneMono', size: 9, col: '#e8ac1c', align: 'right', seed: s, overspray: false, wear: 0.2 });
     if (o.vein) { const t = R.draw((g) => { g.lineWidth = 4; g.beginPath(); g.moveTo(x + ch, y + 2); g.bezierCurveTo(x + w * 0.3, y + F + 3, x + w * 0.55, y - 2, x + w - ch, y + F / 2 + 1); g.stroke(); }); R.solid(R.and(t, R.grow(m, 1)), { z: 3.6, h: 2.6, mat: 'vein', col: '#6a1c3a', bevel: 2, profile: 'round', seed: s }); for (const u of [0.2, 0.5, 0.8]) { const cx = Math.round(x + w * u); R.solid(R.rect(cx - 3, y, 7, F, { r: 1 }), { z: 5.6, h: 1.6, mat: 'steel', bevel: 1 }); R.chips(R.rect(cx - 3, y, 7, F), { seed: cx, amt: 1, ...CHIP }); R.rivet(cx + 0.5, y + F / 2 + 0.5, 1.6, { mat: 'brass', z: 7.4 }); } }
   },
   // plain plate (cards, tags, buttons): o.mat (black|gunmetal|steel), o.cham, o.r, o.rivets, o.stripe (left band colour), o.hazard
