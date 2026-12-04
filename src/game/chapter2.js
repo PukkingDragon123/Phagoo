@@ -74,7 +74,7 @@ export async function tonsilGate(g, first) {
   await say(phagoo(), 'A shadow... MALIGNUS! Mama and Papa must be chasing him!', { expr: 'determined' });
   await say(W, 'Then go get \'em. Nurse Mari set up shop here too. Talk to me if you need directions.', { expr: 'happy' });
   S.flags.ch2 = true; cam.release(17); await cut(false); if (N) g.setCheckpoint(N); save();
-  g.hud?.chapterCard('CHAPTER II', 'The Crossroads'); g.music('explore');
+  g.hud?.chapterCard('II', 'The Crossroads'); g.music('explore');
   g.hud?.objective('Find the source of the smog: lungs (RIGHT) or stomach (DOWN)', 8);
 }
 
@@ -284,5 +284,5 @@ async function smogDefeated(g, room) {
   await say(phagoo(), 'Hang on, Mama. Papa. I\'m coming!', { expr: 'determined', big: true });
   save(); await cut(false); W.talkable = true; g.music('victory');
   if (!hasSkill('dash')) { grantSkill('dash'); save(); }
-  setTimeout(() => { if (g.room === room) { g.hud?.chapterCard('CHAPTER II CLEARED', 'The airways breathe again'); g.hud?.objective('Follow the tar trail RIGHT, into the lymphatics', 12); } }, 5200);
+  setTimeout(() => { if (g.room === room) { g.hud?.chapterCard('II CLEARED', 'The airways breathe again'); g.hud?.objective('Follow the tar trail RIGHT, into the lymphatics', 12); } }, 5200);
 }

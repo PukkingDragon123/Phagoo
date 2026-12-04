@@ -58,7 +58,7 @@ const iconScale = () => (artPx() >= 4 ? 2 : 1);
 const XA = 97, XC = 48;
 class Crosshair {
   constructor(hud, root) {
-    this.hud = hud; const el = (this.el = h('div', 'xhair')); el.innerHTML = `<canvas></canvas><div class="xlab"><span>RELOAD</span><kbd>R</kbd></div><div class="xself"><span>GENOME</span><kbd>L</kbd></div>`; root.appendChild(el);
+    this.hud = hud; const el = (this.el = h('div', 'xhair')); el.innerHTML = `<canvas></canvas><div class="xlab"><span>Reload</span><kbd>R</kbd></div><div class="xself"><span>Genome</span><kbd>L</kbd></div>`; root.appendChild(el);
     this.c = el.querySelector('canvas'); this.c.width = this.c.height = XA; this.g = this.c.getContext('2d'); this.lab = el.querySelector('.xlab'); this.self = el.querySelector('.xself');
     this.gap = 4; this.hitT = 0; this.kind = 'hit'; this.dryT = 0; this.selfK = 0; this.t = 0; this.fireT = 0; this.reloadedT = 0;
     this.unsub = [bus.on('gun:hit', (d) => this.hit(d)), bus.on('gun:fire', () => { this.gap += 2.5; this.fireT = 0.06; }), bus.on('gun:dry', () => this.dry()), bus.on('gun:reloaded', () => { this.reloadedT = 0.3; })];
@@ -346,7 +346,7 @@ export class HUD {
   // death: the screen frosts to bone, the trace goes flat in ink, "MEMBRANE RUPTURED"
   async deathScreen() {
     const c = this.center; c.className = 'centercard death'; const shade = !!(this.shade || S.shade);
-    c.innerHTML = `<canvas class="ekg"></canvas><b>MEMBRANE RUPTURED</b><i class="crule"></i><small>${shade ? 'YOUR GLUCOSE DRIFTS WHERE YOU FELL · RECLAIM IT' : 'THE NURSE IS ON HER WAY'}</small><div class="dbar"><i></i></div>`;
+    c.innerHTML = `<canvas class="ekg"></canvas><b>Membrane Ruptured</b><i class="crule"></i><small>${shade ? 'Your glucose drifts where you fell · reclaim it' : 'The nurse is on her way'}</small><div class="dbar"><i></i></div>`;
     const cvs = c.querySelector('.ekg'), W = 140, H = 26; cvs.width = W; cvs.height = H; cvs.style.width = W * this.px + 'px'; cvs.style.height = H * this.px + 'px'; const g = cvs.getContext('2d'), dbar = c.querySelector('.dbar');
     this.show(false); void c.offsetWidth; c.classList.add('on'); this.game.sfx?.('death_sting');
     let t = 0; const off = engine.on((dt, raw) => {

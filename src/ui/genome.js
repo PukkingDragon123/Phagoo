@@ -28,7 +28,7 @@ const PLATE = 0.92, COL = 1.4, ROW = 1.3, HB = 0.95, SPINE = 2.05, BGAP = 0.6, R
 const VOX = 1 / TEX;                          // one icon pixel = one board texel
 const Z_PIPE = Z_BOARD + 0.075;               // conduit centre
 export const READ_K = 2;                      // the reader's screens are pixel-exact at this zoom
-export const HEAD = { w: 2.8, h: 3.5, scrW: 2.4, scrH: 1.8, scrY: 0.71, roW: 2.4, roH: 0.88, roY: -0.79, z: Z_BOARD + 1.0, d: 0.3 };
+export const HEAD = { w: 2.8, h: 3.5, scrW: 2.4, scrH: 1.8, scrY: 0.71, roW: 2.4, roH: 0.875, roY: -0.79, z: Z_BOARD + 1.0, d: 0.3 };
 export const RO_PX = [Math.round(HEAD.roW * TEX * READ_K), Math.round(HEAD.roH * TEX * READ_K)]; // readout canvas (192 x 70)
 export const SCR_PX = [Math.round(HEAD.scrW * TEX * READ_K), Math.round(HEAD.scrH * TEX * READ_K)]; // demo screen (192 x 144)
 
@@ -213,8 +213,8 @@ function layoutLattice() {
     });
   }
   // the centre column: specimen well at 0,0, the gene sockets below, the nameplate above
-  const sock = []; for (const [kind, y] of [['active', -2.2], ['passive', -3.35]]) for (let i = 0; i < 3; i++) sock.push({ kind, i, x: (i - 1) * 1.08, y });
-  let x0 = -SPINE - 0.4, x1 = SPINE + 0.4, y0 = -4.4, y1 = 3.4;
+  const sock = []; for (const [kind, y] of [['active', -2.36], ['passive', -3.51]]) for (let i = 0; i < 3; i++) sock.push({ kind, i, x: (i - 1) * 1.08, y });
+  let x0 = -SPINE - 0.4, x1 = SPINE + 0.4, y0 = -4.56, y1 = 3.4;
   for (const b of blocks) { x0 = Math.min(x0, b.box.x0); x1 = Math.max(x1, b.box.x1); y0 = Math.min(y0, b.box.y0); y1 = Math.max(y1, b.box.y1); }
   return { blocks, pos, sock, rows: best.bins.filter((b) => b.list.length), tree: { x0, x1, y0, y1 } };
 }
@@ -404,7 +404,7 @@ export class GeneRig {
   buildSockets() {
     const M = this.M, st = this.st, R = this.root, z0 = Z_BOARD;
     // a steel deck under both rows
-    st('steelD', box(3.55, 2.45, 0.04, 0, -2.77, z0 + 0.02));
+    st('steelD', box(3.55, 2.45, 0.04, 0, -2.93, z0 + 0.02)); // top edge -1.705: clear of the ACTIVE GENES stencil
     for (const s of this.lay.sock) {
       const { x, y } = s;
       st('plate', box(PLATE, PLATE, 0.06, x, y, z0 + 0.05));
@@ -424,7 +424,7 @@ export class GeneRig {
   buildBoard() {
     const T = this.tree, m = 1.1; this.boardBox = { x0: Math.floor((T.x0 - m) * 2) / 2, x1: Math.ceil((T.x1 + m) * 2) / 2, y0: Math.floor((T.y0 - m) * 2) / 2, y1: Math.ceil((T.y1 + m * 1.4) * 2) / 2 };
     const B = this.boardBox, w = Math.round((B.x1 - B.x0) * TEX), h = Math.round((B.y1 - B.y0) * TEX);
-    this.boardC = cvs(w, h); this.boardT = tex(this.boardC);
+    this.boardC = cvs(w, h); this.boardT = tex(this.boardC); this.boardT.minFilter = THREE.LinearMipmapLinearFilter; this.boardT.generateMipmaps = true; // crisp at k >= 1, legible (not aliased) in the overview
     const geo = new THREE.PlaneGeometry(B.x1 - B.x0, B.y1 - B.y0).translate((B.x0 + B.x1) / 2, (B.y0 + B.y1) / 2, Z_BOARD);
     this.board = mesh(geo, basic('#ffffff', { map: this.boardT })); this.board.renderOrder = -1; this.root.add(this.board);
     this.paintBoard(); onFonts(() => this.paintBoard());
@@ -460,7 +460,7 @@ export class GeneRig {
     g.fillStyle = PALX.grid2; g.fillRect(X(-1.4), Y(2.3), X(1.4) - X(-1.4), 1);
     const WR = Math.round(1.32 * TEX); for (let yy = -WR; yy <= WR; yy++) for (let xx = -WR; xx <= WR; xx++) { const r = Math.hypot(xx, yy); if (r > WR) continue; g.fillStyle = r > WR - 2 ? '#9cc4ad' : r < WR * 0.8 && Math.round(r) % 9 === 0 ? '#c9e2d3' : '#d6eadc'; g.fillRect(cx + xx, Y(0) + yy, 1, 1); }
     pixText(g, 'ACTIVE GENES', cx, Y(-1.42), FONT_S, PALX.ink2, { align: 'center' });
-    pixText(g, 'PASSIVE GENES', cx, Y(-4.04), FONT_S, PALX.ink2, { align: 'center' });
+    pixText(g, 'PASSIVE GENES', cx, Y(-4.2), FONT_S, PALX.ink2, { align: 'center' });
     this.boardT.needsUpdate = true; this.boardSealed = shut;
   }
   sealedNow() { return this.hatchState !== 'open'; }
@@ -473,20 +473,21 @@ export class GeneRig {
     for (const [x, y] of [[B.x0 - t / 2, B.y0 - t / 2], [B.x1 + t / 2, B.y0 - t / 2], [B.x0 - t / 2, B.y1 + t / 2], [B.x1 + t / 2, B.y1 + t / 2]]) st('dark', box(0.62, 0.62, 0.06, x, y, z + d / 2 + 0.03));
     for (let x = Math.ceil(B.x0); x <= B.x1; x += 1.5) for (const y of [B.y0 - t / 2, B.y1 + t / 2]) st('chrome', cylZ(0.04, 0.04, 6, x, y, z + d / 2 + 0.02));
     for (let y = Math.ceil(B.y0); y <= B.y1; y += 1.5) for (const x of [B.x0 - t / 2, B.x1 + t / 2]) st('chrome', cylZ(0.04, 0.04, 6, x, y, z + d / 2 + 0.02));
-    // gantry rails (I-beams on brackets)
+    // the gantry rail along the top member (an I-beam on brackets): the reader's trolley runs on it
     this.railY = [B.y0 - t / 2, B.y1 + t / 2]; const rz = Z_BOARD + 0.78;
-    for (const y of this.railY) { st('steel', box(W, 0.1, 0.08, cx, y, rz)); st('dark', box(W, 0.04, 0.16, cx, y, rz)); for (let x = Math.ceil(B.x0); x <= B.x1; x += 3) st('dark', box(0.1, 0.1, rz - z, x, y, (rz + z) / 2)); }
+    for (const y of [this.railY[1]]) { st('steel', box(W, 0.1, 0.08, cx, y, rz)); st('dark', box(W, 0.04, 0.16, cx, y, rz)); for (let x = Math.ceil(B.x0); x <= B.x1; x += 3) st('dark', box(0.1, 0.1, rz - z, x, y, (rz + z) / 2)); }
   }
 
   // ---------------- the reader gantry: truss beam + head (CRT demo screen, LCD readout, lever)
   buildReader() {
     const M = this.M, R = this.root, B = this.boardBox;
     const gx = new THREE.Group(); R.add(gx); this.gantry = gx; // x only
-    const span = this.railY[1] - this.railY[0], cy = (this.railY[0] + this.railY[1]) / 2, bz = Z_BOARD + 0.86;
-    const beam = []; beam.push(box(0.07, span, 0.07, -0.12, cy, bz), box(0.07, span, 0.07, 0.12, cy, bz));
-    for (let y = this.railY[0], k = 0; y < this.railY[1] - 0.3; y += 0.3, k++) { const g = box(0.035, 0.42, 0.035).rotateZ(k % 2 ? 0.95 : -0.95).translate(0, y + 0.15, bz); beam.push(g); }
-    gx.add(mesh(merge(beam), M.steelD));
-    for (const y of this.railY) { gx.add(mesh(box(0.6, 0.3, 0.24, 0, y, Z_BOARD + 0.86), M.dark)); for (const dx of [-0.18, 0.18]) gx.add(mesh(cylZ(0.08, 0.1, 8, dx, y + (y > cy ? -0.12 : 0.12), Z_BOARD + 0.98), M.rubber)); }
+    // an overhead trolley on the top rail lowers the head on a truss hoist (chords scale with the drop; braces are instanced)
+    const top = this.railY[1], span = top - this.railY[0], bz = Z_BOARD + 0.86; this.hoistTop = top;
+    const chords = mesh(merge([box(0.07, 1, 0.07, -0.12, -0.5, bz), box(0.07, 1, 0.07, 0.12, -0.5, bz)]), M.steelD); chords.position.y = top; gx.add(chords); this.chords = chords;
+    const nB = Math.ceil(span / 0.3) + 1, braces = new THREE.InstancedMesh(box(0.035, 0.42, 0.035), M.steelD, nB); braces.frustumCulled = false;
+    for (let k = 0; k < nB; k++) { _m.makeRotationZ(k % 2 ? 0.95 : -0.95).setPosition(0, top - 0.15 - k * 0.3, bz); braces.setMatrixAt(k, _m); } braces.instanceMatrix.needsUpdate = true; gx.add(braces); this.braces = braces;
+    gx.add(mesh(box(0.6, 0.3, 0.24, 0, top, Z_BOARD + 0.86), M.dark)); for (const dx of [-0.18, 0.18]) gx.add(mesh(cylZ(0.08, 0.1, 8, dx, top - 0.12, Z_BOARD + 0.98), M.rubber));
     // the head rides the beam
     const head = new THREE.Group(); gx.add(head); this.head = head; const H = HEAD;
     const k = this.headScale(); head.scale.setScalar(k); head.position.z = H.z;
@@ -516,8 +517,8 @@ export class GeneRig {
     const lp = mesh(box(0.6, 1.3, 0.5, 0, 0.6, 0.1), M.hit); lp.userData.hit = { kind: 'lever' }; lv.add(lp); this.proxies.push(lp);
     const hp = mesh(box(H.w + 0.2, H.h + 0.2, 0.4, 0, 0, 0), M.hit); hp.userData.hit = { kind: 'head' }; head.add(hp); this.proxies.push(hp);
     this.leverA = 0.35; this.leverT = 0.35; this.leverV = 0;
-    // park: the emptiest upper corner of the frame
-    this.park = { x: B.x1 - H.w * k / 2 - 0.4, y: B.y1 - H.h * k / 2 - 0.25 };
+    // park: hung over the specimen, in the clear column above the GENOME nameplate (the overview always shows it)
+    this.park = { x: 0, y: this.tree.y1 - H.h * k / 2 - 0.05 };
     this.rd = { x: this.park.x, y: this.park.y, vx: 0, vy: 0 }; this.rdGoal = { ...this.park }; this.inspecting = null;
     gx.position.x = this.rd.x; head.position.y = this.rd.y;
     this.drawReadout(null);
@@ -527,7 +528,6 @@ export class GeneRig {
     const g = c.getContext('2d'), W = c.width, H = c.height; const s = steelCanvas(W, H, { base: [236, 230, 214], wear: 0.6, seedK: 9 }); g.drawImage(s, 0, 0);
     seed = 77; for (let i = 0; i < 18; i++) { const x = rnd() < 0.5 ? (rnd() * 8) | 0 : W - 1 - ((rnd() * 8) | 0), y = (rnd() * H) | 0, w = 1 + ((rnd() * 3) | 0); g.fillStyle = '#9aa3a5'; g.fillRect(x, y, w, 1 + ((rnd() * 2) | 0)); } // chips at the edges
     g.fillStyle = '#c9c1aa'; g.fillRect(3, (H * 0.5) | 0, W - 6, 1);
-    pixText(g, 'READER 04', W - 8, H - 15, FONT_S, '#8a8270', { align: 'right' });
   }
   // ---------------- reader: inspect a target, dock beside it
   inspect(t) {
@@ -550,7 +550,7 @@ export class GeneRig {
   // the camera's frame for an inspected target: the socket + the docked head (+ the lever)
   inspectBox(t) {
     const p = this.targetPos(t), d = this.dockFor(t), k = this.headScale(); if (!p) return null;
-    const hw = (HEAD.w / 2 + 0.45) * k, hh = (HEAD.h / 2 + 0.12) * k, T = t.kind === 'socket' ? this.bankBox() : { x0: p.x - PLATE / 2 - 0.12, x1: p.x + PLATE / 2 + 0.12, y0: p.y - PLATE / 2 - 0.12, y1: p.y + PLATE / 2 + 0.12 };
+    const hw = (HEAD.w / 2 + 0.45) * k, hh = (HEAD.h / 2 + 0.12) * k, sx = p.sx ?? p.x, sy = p.sy ?? p.y, T = { x0: sx - PLATE / 2 - 0.12, x1: sx + PLATE / 2 + 0.12, y0: sy - PLATE / 2 - 0.12, y1: sy + PLATE / 2 + 0.12 }; // the target + the docked head: fits at READ_K
     return { x0: Math.min(d.x - hw, T.x0), x1: Math.max(d.x + hw, T.x1), y0: Math.min(d.y - hh, T.y0), y1: Math.max(d.y + hh, T.y1) };
   }
   pullLever() { this.leverKick = 1; this.leverPull = 0; this.cue('lever', null); }
@@ -566,7 +566,7 @@ export class GeneRig {
     let sw = 0; if (info.state) sw = textW(info.state, FONT_S); if (info.state) pixText(g, info.state, W - 4, 4, FONT_S, tone, { align: 'right' });
     pixText(g, info.title || '', 4, 0, FONT_T, ink, { maxW: W - sw - 14 });
     const lines = wrap(info.body || '', W - 8, FONT_S).slice(0, 3); lines.forEach((l, i) => pixText(g, l, 4, 18 + i * 11, FONT_S, ink));
-    if (info.cost?.length) { let x = 4; for (const q of info.cost) { const ic = IC.getIconSprite?.(q.k, 0); if (ic?.width) { g.imageSmoothingEnabled = false; g.drawImage(ic, x - 2, H - 21); } x += 17; x += pixText(g, String(q.n), x, H - 18, FONT_T, q.ok ? ink : '#b8322a') + 7; } }
+    if (info.cost?.length) { let x = 4; for (const q of info.cost) { const ic = IC.getIconSprite?.(q.k, 0); if (ic?.width) { g.imageSmoothingEnabled = false; g.drawImage(ic, x - 2, H - 21); } x += 20; x += pixText(g, String(q.n), x, H - 18, FONT_T, q.ok ? ink : '#b8322a') + 7; } }
     else if (info.sub) pixText(g, info.sub, 4, H - 16, FONT_S, dim);
     this.roT.needsUpdate = true;
   }
@@ -647,7 +647,7 @@ export class GeneRig {
   socketLocal(kind, i, out) { const k = this.socks.find((q) => q.kind === kind && q.i === i); return k ? out.set(k.x, k.y, Z_FACE) : null; }
   socketCentre(kind, i, out) { return this.socketLocal(kind, i, out) ? this.toWorld(out, out) : null; }
   bayBox(pk) { return this.bays.get(pk)?.box; }
-  bankBox() { return { x0: -1.8, x1: 1.8, y0: -4.3, y1: -1.4 }; }
+  bankBox() { return { x0: -1.8, x1: 1.8, y0: -4.46, y1: -1.4 }; }
   headPos(out) { return this.toWorld(_a.set(this.gantry.position.x, this.head.position.y, HEAD.z), out); }
 
   // ================================================================ per frame — ctx: { A: assembly 0..1, hover, t }
@@ -691,7 +691,7 @@ export class GeneRig {
       this.hatchT = (this.hatchT || 0) + dt; if (!this.hatchCued) { this.hatchCued = true; this.cue('hatch', null); }
       if ((this.unsealList || []).every((q) => q.unsealing?.done)) { this.hatchState = 'open'; for (const q of this.unsealList || []) q.unsealing = null; this.unsealList = null; this.pendingHatch = false; this.cue('hatchDone', null); this.sync(true); }
     }
-    this.tickCores(t, wave); this.tickBeads(dt, t, wave); this.tickReader(dt, t); this.fx.update(dt);
+    this.tickCores(t, wave); this.tickBeads(dt, t, wave); this.tickReader(dt, t, ctx.snap); this.fx.update(dt);
   }
   tickSeq(nd, dt) {
     const q = nd.seq; q.t += dt; const L = q.path.len, T1 = 0.32, T2 = T1 + clamp(L / 11, 0.35, 1.2);
@@ -750,13 +750,17 @@ export class GeneRig {
     for (let j = i; j < (this.lastBead || N); j++) B.setMatrixAt(j, _m.makeScale(0, 0, 0)); this.lastBead = i;
     B.instanceMatrix.needsUpdate = true; if (B.instanceColor) B.instanceColor.needsUpdate = true;
   }
-  tickReader(dt, t) {
+  tickReader(dt, t, snap) {
     // drives like a plotter: a speed-limited critically damped chase, x on the rails, y on the beam
     const r = this.rd, g = this.rdGoal, w = 7;
     for (const [p, v, goal, vmax] of [['x', 'vx', g.x, 16], ['y', 'vy', g.y, 12]]) { const a = (goal - r[p]) * w * w - r[v] * 2 * w; r[v] = clamp(r[v] + a * dt, -vmax, vmax); r[p] += r[v] * dt; }
     const moving = Math.abs(r.vx) + Math.abs(r.vy) > 0.4;
     if (moving && !this.wasMoving) this.cue('drive', null); if (!moving && this.wasMoving && this.inspecting) this.cue('dock', null); this.wasMoving = moving;
-    this.gantry.position.x = r.x; this.head.position.y = r.y + Math.sin(t * 1.3) * 0.004; this.head.rotation.z = clamp(-r.vx * 0.004, -0.03, 0.03);
+    // at rest the head's screens land on whole screen pixels (snap = the camera's rig-local look point while it rests at READ_K)
+    let hx = r.x, hy = r.y + (moving ? 0 : Math.sin(t * 1.3) * 0.004);
+    if (snap && !moving) { const k = this.headScale(), gp = k / (TEX * READ_K), cy = hy + HEAD.scrY * k; hx = snap.x + Math.round((hx - snap.x) / gp) * gp; hy = snap.y + Math.round((cy - snap.y) / gp) * gp - HEAD.scrY * k; }
+    this.gantry.position.x = hx; this.head.position.y = hy; this.head.rotation.z = moving ? clamp(-r.vx * 0.004, -0.03, 0.03) : 0;
+    { const k = this.headScale(), L = Math.max(0.01, this.hoistTop - (hy + (HEAD.h / 2) * k) + 0.05); this.chords.scale.y = L; this.braces.count = clamp(Math.floor((L - 0.05) / 0.3), 0, this.braces.instanceMatrix.count); }
     // the lever (angle from upright, leaning out to the right): a pull throws it down, a spring brings it back
     if (this.leverKick) { this.leverPull += dt; this.leverT = this.leverPull < 0.16 ? 1.9 : 0.35; if (this.leverPull > 0.5) this.leverKick = 0; }
     else this.leverT = 0.35 + (this.leverReady ? Math.sin(t * 6) * 0.05 : 0);
@@ -769,6 +773,6 @@ export class GeneRig {
 // polyline helpers
 function polyline(pts) { let len = 0; for (let i = 0; i < pts.length - 1; i++) len += pts[i].distanceTo(pts[i + 1]); return { pts, len }; }
 function at(pts, len, d, out) { let acc = 0; for (let i = 0; i < pts.length - 1; i++) { const l = pts[i].distanceTo(pts[i + 1]); if (d <= acc + l || i === pts.length - 2) { const u = l ? clamp((d - acc) / l) : 0; return out.copy(pts[i]).lerp(pts[i + 1], u); } acc += l; } return out.copy(pts[pts.length - 1]); }
-function wrap(s, maxW, font) { const t = cvs(2, 2).getContext('2d'); t.font = font; const out = []; let line = ''; for (const w of String(s).split(/\s+/)) { const tryL = line ? line + ' ' + w : w; if (t.measureText(tryL).width > maxW && line) { out.push(line); line = w; } else line = tryL; } if (line) out.push(line); return out; }
+function wrap(s, maxW, font) { const t = cvs(2, 2).getContext('2d'); t.font = font; const out = []; for (const para of String(s).split('\n')) { let line = ''; for (const w of para.split(/[ \t]+/).filter(Boolean)) { const tryL = line ? line + ' ' + w : w; if (t.measureText(tryL).width > maxW && line) { out.push(line); line = w; } else line = tryL; } if (line) out.push(line); } return out; }
 export { onFonts };
 if (typeof window !== 'undefined') window.__GeneRig = GeneRig;

@@ -86,7 +86,7 @@ const BUILD = {
     inst(g, ridge, beatMat(0x9a4640, 0xc05040), B.map((p) => { const a = (rnd() - 0.5) * 0.9; return { p: [p.x, p.y, p.z - 0.1], dir: [Math.cos(a), Math.sin(a), 0], s: [0.9 + rnd() * 0.4, 0.9 + rnd() * 0.8, 0.45] }; }), true);
     // chordae tendineae: thin white tendon cords angled across the back wall
     const cord = new THREE.CylinderGeometry(0.06, 0.06, 1, 4, 1), C = spots(room, rnd, 'back', 8, { gap: 7 });
-    inst(g, cord, flat(0xd8c8c0, { rough: 0.5 }), C.map((p) => { const a = Math.PI / 2 + (rnd() - 0.5) * 0.8; return { p: [p.x, p.y, p.z + 0.6], dir: [Math.cos(a), Math.sin(a), 0.1], s: [1, 5 + rnd() * 4, 1] }; }));
+    inst(g, cord, flat(0xb4948a, { rough: 0.7 }), C.map((p) => { const a = Math.PI / 2 + (rnd() - 0.5) * 0.8; return { p: [p.x, p.y, p.z + 0.2], dir: [Math.cos(a), Math.sin(a), 0.1], s: [0.8, 3 + rnd() * 2.5, 0.8] }; })); // muted + short: must never read as a projectile
     // papillary muscle cones growing out of the tissue edge
     const cone = new THREE.ConeGeometry(0.5, 1.6, 6, 1), E = spots(room, rnd, 'edge', 20, { gap: 5 });
     inst(g, cone, beatMat(0xd86058, 0xff5040), E.map((e) => ({ p: [e.x + e.nx * 0.4, e.y + e.ny * 0.4, e.z], dir: [e.nx, e.ny, 0.2], s: 0.8 + rnd() * 0.6 })));
@@ -94,7 +94,7 @@ const BUILD = {
   brain(room, g, rnd) {
     // neurons: soma + 4-5 dendrites + one long axon
     const soma = new THREE.IcosahedronGeometry(0.45, 1), den = new THREE.CylinderGeometry(0.03, 0.1, 1, 4, 1), B = spots(room, rnd, 'back', 16, { gap: 6 }), D = [];
-    for (const p of B) { const n = 4 + ((rnd() * 2) | 0); for (let k = 0; k < n; k++) { const a = rnd() * Math.PI * 2, L = 0.8 + rnd() * 1.0; D.push({ p: [p.x + Math.cos(a) * L * 0.5, p.y + Math.sin(a) * L * 0.5, p.z + 0.35], dir: [Math.cos(a), Math.sin(a), 0], s: [1, L, 1] }); } const a = rnd() * Math.PI * 2; D.push({ p: [p.x + Math.cos(a) * 3, p.y + Math.sin(a) * 3, p.z + 0.3], dir: [Math.cos(a), Math.sin(a), 0], s: [0.8, 6, 0.8] }); }
+    for (const p of B) { const n = 4 + ((rnd() * 2) | 0); for (let k = 0; k < n; k++) { const a = rnd() * Math.PI * 2, L = 0.8 + rnd() * 1.0; D.push({ p: [p.x + Math.cos(a) * L * 0.5, p.y + Math.sin(a) * L * 0.5, p.z + 0.35], dir: [Math.cos(a), Math.sin(a), 0], s: [1, L, 1] }); } const a = rnd() * Math.PI * 2; D.push({ p: [p.x + Math.cos(a) * 2.1, p.y + Math.sin(a) * 2.1, p.z + 0.25], dir: [Math.cos(a), Math.sin(a), 0], s: [0.55, 4.2, 0.55] }); }
     inst(g, soma, flat(0xd8d0c8, { rough: 0.8 }), B.map((p) => ({ p: [p.x, p.y, p.z + 0.2], s: [1.1, 0.95, 0.7] })));
     inst(g, den, flat(0xc8c0b8, { rough: 0.8 }), D);
     // myelinated axons: long horizontal fibres beaded with myelin sheaths (gaps = nodes of Ranvier)

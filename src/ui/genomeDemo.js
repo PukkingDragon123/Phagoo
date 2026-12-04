@@ -124,8 +124,8 @@ export class DemoBay {
     const needle = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.11, 0.01), new THREE.MeshBasicMaterial({ color: 0xc8483a })); needle.position.set(2.1, 1.23, -2.25); needle.rotation.z = -0.6; sc.add(needle); this.needle = needle;
     const lamp = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.12, 0.5), dark); lamp.position.set(0.1, 2.05, -0.6); sc.add(lamp);
     const tube = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.05, 0.12), new THREE.MeshBasicMaterial({ color: 0xffffff })); tube.position.set(0.1, 1.98, -0.45); sc.add(tube);
-    const stencil = cvs(64, 16), g = stencil.getContext('2d'); g.fillStyle = '#6f8a7c'; g.font = "11px 'PixelSans', monospace"; g.textBaseline = 'top'; g.fillText('TEST BAY 2', 2, 2);
-    const st = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 0.4), new THREE.MeshBasicMaterial({ map: tex(stencil), transparent: true, alphaTest: 0.5 })); st.position.set(-2.15, 1.05, -2.38); sc.add(st);
+    const stencil = cvs(32, 16), g = stencil.getContext('2d'); g.fillStyle = '#6f8a7c'; g.font = "11px 'PixelSans', monospace"; g.textBaseline = 'top'; g.fillText('BAY 2', 2, 2); // ~1 texel per screen px at the wall
+    const st = new THREE.Mesh(new THREE.PlaneGeometry(1.03, 0.515), new THREE.MeshBasicMaterial({ map: tex(stencil), transparent: true, alphaTest: 0.5 })); st.position.set(-2.25, 1.05, -2.38); sc.add(st);
   }
   // ---------------- play a gene's clip
   play(n) {
@@ -183,7 +183,6 @@ export class DemoBay {
     for (const r of this.rings) { if (r.t >= r.T) { r.m.visible = false; continue; } r.t += dt; const u = clamp(r.t / r.T); r.m.position.set(r.x, r.y, 0.3); r.m.scale.setScalar(Math.max(0.01, r.r * (0.2 + 0.8 * Math.sqrt(u)))); r.m.material.opacity = 1 - u; }
     for (const g of this.glob) { if (!g.live) continue; g.t += dt; g.vy -= 2 * dt; g.x += g.vx * dt; g.y += g.vy * dt; g.m.position.set(g.x, g.y, 0.2); g.m.rotation.z += dt * 8; if (g.t > 2 || Math.abs(g.x) > 4) { g.live = false; g.m.visible = false; } }
     if (this.needle) this.needle.rotation.z = -0.6 + Math.sin(this.t * 3) * 0.15;
-    this.cam.position.x = 0.15 + Math.sin(this.t * 0.5) * 0.04;
   }
   kill(g, dead) { if (!dead || !g.alive) return; g.alive = false; this.spark(g.x, g.y, 16, ['#f2c46a', '#ffe9b0', '#ffffff', '#d98a3a'], { speed: 3, life: 0.45, up: 1 }); this.ring(g.x, g.y, 0.6, 0xffe9b0, 0.25); g.g.visible = false; g.respawn = 0.5; }
   render(renderer) {

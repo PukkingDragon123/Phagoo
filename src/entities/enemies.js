@@ -19,7 +19,7 @@ const tele = (e, end, dur) => { const u = clamp(1 - (end - e.t) / dur); for (con
 const TINT = { glow: 0xfff2a0, rotten: 0x3a2a30 };
 function prep(o, opts = {}) {
   const us = [];
-  o.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { rough: 0.35, wobble: opts.wobble ?? 0.015, color: opts.color, emissive: opts.emissive, emissiveIntensity: opts.ei, sheen: opts.sheen ?? 0xffe0c0 }); c.castShadow = true; c.receiveShadow = true; us.push(c.material.userData.u); } });
+  o.traverse((c) => { if (c.isMesh) { const a = c.material.opacity ?? 1; c.material = upgradeMaterial(c.material, { rough: 0.35, wobble: opts.wobble ?? 0.015, color: opts.color, emissive: opts.emissive, emissiveIntensity: opts.ei, sheen: opts.sheen ?? 0xffe0c0, opacity: a < 1 ? a : 1 }); if (a < 1) { c.material.transparent = true; c.material.depthWrite = false; } c.castShadow = true; c.receiveShadow = true; us.push(c.material.userData.u); } });
   return us;
 }
 function addFace(group, R, opt, z = 1.0) { const f = new Face({ size: 128, ...opt }); const m = faceDecal(f, R * z, 1.2); group.add(m); return f; }

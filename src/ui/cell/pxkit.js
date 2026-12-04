@@ -10,7 +10,9 @@ const OLIVE = [855816, 1711632, 2501656, 3423266, 4410668, 5595450, 7109196, 908
 const OXBL = [918789, 1968649, 3018766, 4200468, 5513242, 6958114, 8667182, 10508866, 12614238, 14460042, 16045252];
 const BRASS = [1182724, 2365448, 3679756, 5125650, 6703128, 8413214, 10254892, 12097088, 13939806, 15388810, 16444608];
 const DARK = [328966, 723982, 1118998, 1514014, 1974823, 2567218, 3291200, 4278610, 5792107, 8029326, 11055288];
-const RAMPS = { steel: GUN, olive: OLIVE, red: OXBL, brass: BRASS, dark: DARK };
+// PHAGOO: the sage steel of the body console and hotbar
+const SAGE = [0x1c2620, 0x2c3a32, 0x3e5046, 0x52685a, 0x66806e, 0x7c9884, 0x92ae98, 0xa8c2ac, 0xbed4c0, 0xd2e4d2, 0xeaf4e8];
+const RAMPS = { steel: GUN, olive: OLIVE, red: OXBL, brass: BRASS, dark: DARK, sage: SAGE };
 function hsh(x, y, s) {
   let h = x * 374761393 + y * 668265263 + s * 974711 | 0;
   h = (h ^ h >>> 13) * 1274126177;
@@ -157,23 +159,30 @@ function pxFrame(el, o = {}) {
   const cv = document.createElement("canvas");
   cv.className = "pxf-cv";
   el.prepend(cv);
-  let lastW = 0, lastH = 0;
+  let lastW = 0, lastH = 0, lastS = 0;
+  // PHAGOO: o.scale = CSS px per art pixel (chunkier plates that match the HUD's art pixel); o.extra(c, x, y, w, h) draws
+  // the housing's own fittings (vents, lamps, hazard lip) over the plate in the same art pixels
   const repaint = () => {
-    const w = Math.round(el.clientWidth), h = Math.round(el.clientHeight);
-    if (w < 8 || h < 8) return;
-    if (w === lastW && h === lastH && cv.width) return;
-    lastW = w;
-    lastH = h;
-    const k = dprK();
+    const W = Math.round(el.clientWidth), H = Math.round(el.clientHeight);
+    if (W < 8 || H < 8) return;
+    const s = Math.max(1, typeof o.scale === "function" ? o.scale() : o.scale ?? 1);
+    if (W === lastW && H === lastH && s === lastS && cv.width) return;
+    lastW = W;
+    lastH = H;
+    lastS = s;
+    const w = Math.ceil(W / s), h = Math.ceil(H / s);
+    const k = s === 1 ? dprK() : 1;
     cv.width = (w + 2) * k;
     cv.height = (h + 2) * k;
-    cv.style.width = w + 2 + "px";
-    cv.style.height = h + 2 + "px";
+    cv.style.width = (w + 2) * s + "px";
+    cv.style.height = (h + 2) * s + "px";
+    cv.style.left = cv.style.top = -s + "px";
     const c = cv.getContext("2d");
     c.imageSmoothingEnabled = false;
     c.setTransform(k, 0, 0, k, 0, 0);
     c.clearRect(0, 0, w + 2, h + 2);
     pxPlate(c, 1, 1, w - 2, h - 2, o);
+    o.extra?.(c, 1, 1, w - 2, h - 2);
   };
   let ro = null;
   try {

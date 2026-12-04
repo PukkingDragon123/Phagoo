@@ -78,7 +78,7 @@ function talkable(g, N, key) { N.onTalk = () => g.bark(N, pick(TALK[key]()), { e
 const SCENES = {
   async ln_afferent(g, first) {
     if (S.flags.boss2 && !hasSkill('dash')) { await wait(0.6); grantSkill('dash'); await wait(3.6); } // safety: older saves that beat Smoggorath before skills existed
-    if (!first || S.flags.ch3) return; S.flags.ch3 = true; save(); await wait(0.6); chapterCard(g, 'lymph');
+    if (!first || S.flags.ch3) return; const r0 = g.room; await wait(4.2); if (!alive(g, r0)) return; S.flags.ch3 = true; save(); chapterCard(g, 'lymph'); /* after the area title clears */
     await wait(4.8); if (!alive(g, g.room)) return;
     g.hud?.radio('Warden Tee', 'Kid! That tar trail drains down the lymphatics to the hilar lymph node. Tumours spread that way: lymph first. Those flaps are one-way VALVES. Wait for them to part, then DASH (SHIFT)!', 8);
     g.hud?.objective('Follow the lymph to the node · DASH through open valves', 10);
@@ -104,7 +104,7 @@ const SCENES = {
     if (first && hasSkill('phase')) { await wait(0.8); g.hud?.hint('PHASE-DASH (SHIFT) through the membrane on the RIGHT!', 5); }
   },
   async mf_sinusoid(g, first) {
-    if (!first || S.flags.ch4) return; S.flags.ch4 = true; save(); await wait(0.6); chapterCard(g, 'marrow'); await wait(4.8); if (!alive(g, g.room)) return;
+    if (!first || S.flags.ch4) return; const r0 = g.room; await wait(4.2); if (!alive(g, r0)) return; S.flags.ch4 = true; save(); chapterCard(g, 'marrow'); /* after the area title clears */ await wait(4.8); if (!alive(g, g.room)) return;
     g.hud?.radio('Sgt. Cee-Dee Four', 'Bone marrow sinusoids. Every blood cell in the body is born here. Parvovirus B19 hunts the baby red cells: watch the swarms!', 7);
   },
   async mf_foundry(g, first) {
@@ -124,7 +124,7 @@ const SCENES = {
   },
   async mf_nutrient(g, first) { if (first) { await wait(0.8); g.hud?.hint(hasSkill('breaker') ? 'Charge a FULL punch (amber glow) and smash the clot on the RIGHT!' : 'A fibrin clot plugs the canal. You need a stronger punch.', 5); } },
   async lv_portal(g, first) {
-    if (!first || S.flags.ch5) return; S.flags.ch5 = true; save(); await wait(0.6); chapterCard(g, 'liver'); await wait(4.8); if (!alive(g, g.room)) return;
+    if (!first || S.flags.ch5) return; const r0 = g.room; await wait(4.2); if (!alive(g, r0)) return; S.flags.ch5 = true; save(); chapterCard(g, 'liver'); /* after the area title clears */ await wait(4.8); if (!alive(g, g.room)) return;
     g.hud?.radio('Matron Stema', 'Portal vein, dear: every drop from the gut passes the liver first. Mosquito-borne sporozoites glide in here and hide in liver cells. Watch the walls!', 7);
   },
   async lv_sinusoid(g, first) {
@@ -145,7 +145,7 @@ const SCENES = {
   },
   async lv_hepatic(g, first) { if (first) { await wait(0.8); g.hud?.hint(hasSkill('acid') ? 'SHOOT the fat plug on the RIGHT: acid rounds melt it!' : 'A fat plug seals the vein. Something corrosive would melt it.', 5); } },
   async ht_ivc(g, first) {
-    if (!first || S.flags.ch6) return; S.flags.ch6 = true; save(); await wait(0.6); chapterCard(g, 'heart'); await wait(4.8); if (!alive(g, g.room)) return;
+    if (!first || S.flags.ch6) return; const r0 = g.room; await wait(4.2); if (!alive(g, r0)) return; S.flags.ch6 = true; save(); chapterCard(g, 'heart'); /* after the area title clears */ await wait(4.8); if (!alive(g, g.room)) return;
     g.hud?.radio('Foreman Kupffer', 'Vena cava, straight into the right atrium. Everything in there moves on the BEAT. Feel it, kid.', 7);
   },
   async ht_atrium(g, first) {
@@ -165,7 +165,7 @@ const SCENES = {
   },
   async ht_aorta(g, first) { if (first) { await wait(0.8); g.hud?.hint(hasSkill('pressure') ? 'PRESSURE GRIP: swim RIGHT, up against the backflow!' : 'The leaking valve drives a brutal BACKFLOW here. You can\'t swim against it... yet.', 5); } },
   async bb_carotid(g, first) {
-    if (!first || S.flags.ch7) return; S.flags.ch7 = true; save(); await wait(0.6); chapterCard(g, 'brain'); await wait(4.8); if (!alive(g, g.room)) return;
+    if (!first || S.flags.ch7) return; const r0 = g.room; await wait(4.2); if (!alive(g, r0)) return; S.flags.ch7 = true; save(); chapterCard(g, 'brain'); /* after the area title clears */ await wait(4.8); if (!alive(g, g.room)) return;
     g.hud?.radio('Captain Myo', 'Internal carotid, straight to the brain! Rabies climbs the nerves to get up here, and some amoebas come in through the NOSE. Gross. Stay sharp!', 7);
   },
   async bb_barrier(g, first) {
@@ -217,7 +217,8 @@ async function bossRoom(g, first) {
   let cage = null; if (id === 'boss_malignus') cage = captives(g, room);
   g.onBossDefeated = (b) => bossDefeated(g, room, b, cage);
   g.onBossPhase = (b, n) => { if (g.room !== room) return; g.music('boss2'); g.hud?.cutIn(n === 2 ? 'PHASE II' : 'FINAL PHASE', 'boss_' + id.slice(5), cfg.name); };
-  await g.waitUntil(() => g.room !== room || (g.player && g.player.x > 7.5 && !g.cutscene)); if (g.room !== room) return;
+  const t0 = engine.time; // let the area-title card finish before the intro dialogue starts
+  await g.waitUntil(() => g.room !== room || (g.player && g.player.x > 7.5 && !g.cutscene && engine.time - t0 > 3.4)); if (g.room !== room) return;
   const P = g.player, I = INTRO[id], spk = (k) => (k === 'B' ? B : phagoo());
   await cut(true); g.music(null, { fade: 0.5 }); S.flags['arena_' + room.id] = false;
   await cam.to(B.x - 4, B.y + 1, 15, 1.4, B.x - 1, B.y); B.roar(0.8); await wait(0.8);

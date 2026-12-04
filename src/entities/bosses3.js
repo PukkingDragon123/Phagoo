@@ -34,7 +34,7 @@ export class Boss3 extends Entity {
     this.K = KINDS[type]; this.K.build(this); game.scene.add(this.obj); this.sync();
   }
   // ---- shared bits ----
-  prep(o, op = {}) { o.traverse((c) => { if (c.isMesh) { c.material = upgradeMaterial(c.material, { rough: op.rough ?? 0.4, wobble: op.wobble ?? 0.02, sheen: op.sheen ?? 0xfff0d8, opacity: c.material.opacity < 1 ? c.material.opacity : 1 }); c.material.flatShading = true; if (c.material.opacity < 1) c.material.transparent = true; c.castShadow = true; this.us.push(c.material.userData.u); } }); return o; }
+  prep(o, op = {}) { o.traverse((c) => { if (c.isMesh) { const a = c.material.opacity; c.material = upgradeMaterial(c.material, { rough: op.rough ?? 0.4, wobble: op.wobble ?? 0.02, sheen: op.sheen ?? 0xfff0d8, opacity: a < 1 ? a : 1 }); c.material.flatShading = true; if (a < 1) { c.material.transparent = true; c.material.depthWrite = false; } /* upgraded mats keep alpha in uOpacity: test the source opacity */ c.castShadow = true; this.us.push(c.material.userData.u); } }); return o; }
   addFace(size, o = {}, pos = [0, 0, 0]) { this.face = new Face({ size: 256, eyeSize: 1.2, eyeGap: 1.2, brows: true, browThick: 1.5, ink: '#120804', ...o }); this.face.set('evil'); const fm = faceDecal(this.face, size, 1.05); fm.position.set(...pos); this.root.add(fm); this.faceMesh = fm; return fm; }
   flash(k = 1) { for (const u of this.us) u.uFlash.value = Math.max(u.uFlash.value, k); }
   lane(x, y, ang, len, w, dur, col = 0xff3a3a) { return telegraph(this, warnRect(this.game.scene, x, y, ang, len, w), dur, col); }

@@ -1,156 +1,66 @@
 /* =====================================================================
-   LOADOUT / GENOME — the DOM around the 3D skill tree (src/ui/genome.js): two enamel plates up top (title + materials),
-   a compact readout card bottom-right, key hints bottom-left, cost chips / branch tags projected onto the rig.
-   Light lab palette scoped to .loadout (bone white, enamel, pale mint, soft steel, dark ink). theme.css fonts and art-pixel
-   sizes (--px, --z*). Square corners, solid px borders, hard offset shadows; no gradients, no glow; steps() motion only.
-   Owner: SKILLTREE agent.
+   LOADOUT / GENOME — the DOM around the 3D gene lattice (src/ui/genome.js). Almost nothing: the rig IS the interface
+   (its board, its reader CRT, its LCD, its lever). What floats on top: BACK top-left, the four stores top-right, and a
+   hover label over the gene under the cursor. Every word in Alagard on its 16px grid (--t1: 16 / 32px), cream on the
+   8-way ink outline (theme.css --text-ink), floating free: no boxes, no cards, no pip rows, no hint lines.
+   steps() motion only; no glow, no gradients. Owner: SKILLTREE agent.
    ===================================================================== */
 .loadout {
-  --lo-bone: #f2efe6; --lo-enamel: #fbfaf5; --lo-mint: #d5e8dc; --lo-mint-2: #b9d8c5; --lo-steel: #c3c9cb; --lo-steel-2: #a2aaad; --lo-steel-3: #7f898c;
-  --lo-ink: #23282a; --lo-ink-2: #4a5356; --lo-ink-3: #6e787b; --lo-amber: #e0a43a; --lo-amber-2: #f2c24a; --lo-ok: #4f9a5c; --lo-bad: #c8483a;
-  --lo-sh: rgba(35, 40, 42, 0.16); --lo-b: var(--px) solid var(--lo-ink);
-  position: absolute; inset: 0; z-index: 4; pointer-events: none; color: var(--lo-ink);
-  font: calc(var(--u-body) * var(--z1)) / 1.3 var(--f-body); letter-spacing: 0; -webkit-font-smoothing: none; text-rendering: optimizeSpeed;
+  --lo-cream: var(--t-cream, #f4efdc); --lo-warm: #ffd27a; --lo-ok: #a9e6b9; --lo-bad: #ff9c88; --lo-lock: #c9d0d2; --lo-bone: #eef1ec;
+  --lo-t: var(--t1, 16px);
+  position: absolute; inset: 0; z-index: 4; pointer-events: none; color: var(--lo-cream);
+  font: var(--lo-t) / 1 var(--font-new, 'Alagard', monospace); letter-spacing: 0.02em; text-shadow: var(--text-ink);
+  -webkit-font-smoothing: none; text-rendering: optimizeSpeed;
 }
 .loadout *, .loadout *::before, .loadout *::after { box-sizing: border-box; cursor: none !important; border-radius: 0 !important; }
-:where(.loadout) button { font: inherit; color: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; pointer-events: auto; outline: none; }
+:where(.loadout) button { font: inherit; color: inherit; text-shadow: inherit; background: none; border: 0; padding: 0; margin: 0; text-align: left; pointer-events: auto; outline: none; }
 .loadout img { image-rendering: pixelated; display: block; pointer-events: none; -webkit-user-drag: none; }
-.loadout h3, .loadout p, .loadout small { margin: 0; font-weight: 400; }
-.loadout b, .loadout em, .loadout i, .loadout strong { font-weight: 400; font-style: normal; }
+.loadout b, .loadout em, .loadout i, .loadout strong, .loadout span { font-weight: 400; font-style: normal; }
 #ui:has(.loadout) .hud, #ui:has(.loadout) > .centercard { visibility: hidden !important; }
-.loadout kbd { display: inline-block; min-width: calc(var(--px) * 7); padding: 0 var(--px); text-align: center; color: var(--lo-enamel); background: var(--lo-ink);
-  font: calc(var(--u-mono) * var(--z1)) / calc(var(--px) * 6) var(--f-mono); }
 
-.lo-ic { flex: none; width: calc(var(--z1) * 20px); height: calc(var(--z1) * 20px); }
-.lo-ic.big { width: calc(var(--z2) * 20px); height: calc(var(--z2) * 20px); }
-.lo-icx { background: var(--lo-steel); box-shadow: inset 0 0 0 var(--px) var(--lo-steel-2); }
-.lo-haz { background: repeating-linear-gradient(45deg, var(--lo-amber) 0 calc(var(--px) * 3), var(--lo-ink) 0 calc(var(--px) * 6)); } /* hard hazard stripes */
+/* material icons sit on the same outline as the words (a drop-shadow per side keeps the sprite's own pixels) */
+.lo-ic { flex: none; width: calc(var(--z1) * 20px); height: calc(var(--z1) * 20px);
+  filter: drop-shadow(1px 0 0 var(--t-ink)) drop-shadow(-1px 0 0 var(--t-ink)) drop-shadow(0 1px 0 var(--t-ink)) drop-shadow(0 -1px 0 var(--t-ink)); }
 
-/* plates: enamel, ink border, hard offset shadow */
-.lo-id, .lo-res, .lo-card, .lo-ret { background: var(--lo-enamel); border: var(--lo-b); box-shadow: calc(var(--px) * 2) calc(var(--px) * 2) 0 var(--lo-sh); }
-
-/* ---------------------------------------------------------------- stage + projected tags */
+/* ---------------------------------------------------------------- the 3D stage (picks, drag-pan, wheel-zoom) */
 .lo-stage { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
-.lo-tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
-.lo-tag { position: absolute; left: 0; top: 0; white-space: nowrap; visibility: hidden; }
-/* branch name plate, hung under its hub */
-.lo-tag.hub { display: flex; align-items: stretch; translate: -50% 0; pointer-events: auto; border: var(--lo-b); background: var(--lo-enamel);
-  font: calc(var(--u-alt) * var(--z1)) / calc(var(--px) * 8) var(--f-alt); box-shadow: var(--px) var(--px) 0 var(--lo-sh); }
-.lo-tag.hub span { padding: 0 calc(var(--px) * 3); }
-.lo-tag.hub em { padding: 0 calc(var(--px) * 2); background: var(--lo-steel); border-left: var(--lo-b); font: calc(var(--u-mono) * var(--z1)) / calc(var(--px) * 8) var(--f-mono); }
-.lo-tag.hub em.sealed { background: var(--lo-amber); }
-.lo-tag.hub.rdy em { background: var(--lo-amber-2); }
-.lo-tag.hub.done em { background: var(--lo-mint-2); }
-.lo-tag.hub.foc span { background: var(--lo-ink); color: var(--lo-enamel); }
-/* cost chip under a module */
-.lo-tag.cost { display: flex; gap: calc(var(--px) * 2); translate: -50% 0; padding: 0 calc(var(--px) * 2) 0 var(--px); background: var(--lo-enamel); border: var(--lo-b);
-  font: calc(var(--u-num) * var(--z1)) / calc(var(--z1) * 20px) var(--f-num); box-shadow: var(--px) var(--px) 0 var(--lo-sh); }
-.lo-tag.cost span { display: flex; align-items: center; }
-.lo-tag.cost .short { color: var(--lo-bad); }
-.lo-tag.cost.s-ready { background: var(--lo-amber-2); }
-.lo-tag.cost.s-lock { background: var(--lo-steel); color: var(--lo-ink-2); border-color: var(--lo-ink-3); }
-.lo-tag.cost.s-lock .short { color: var(--lo-ink-2); }
-.lo-tag.cost.s-lock img { opacity: 0.55; }
-/* socket key label */
-.lo-tag.sock { translate: -50% 0; }
-.lo-tag.sock kbd { background: var(--lo-ink-2); }
-.lo-tag.sock.full kbd { background: var(--lo-ink); }
-.lo-tag.sock.lock kbd { background: var(--lo-steel-2); color: var(--lo-ink); }
 
-/* ---------------------------------------------------------------- header: back + title plate (left), key hints (middle), materials (right) */
-.lo-head { position: absolute; left: calc(var(--px) * 6); right: calc(var(--px) * 6); top: calc(var(--px) * 5); display: flex; align-items: flex-start; gap: calc(var(--px) * 4); }
-.lo-ret { display: flex; align-items: center; gap: calc(var(--px) * 2); height: calc(var(--px) * 13); padding: 0 calc(var(--px) * 3) 0 calc(var(--px) * 2); font: calc(var(--u-alt) * var(--z1)) / 1 var(--f-alt); }
-.lo-ret:hover { background: var(--lo-amber-2); }
-.lo-id { display: flex; align-items: stretch; height: calc(var(--px) * 13); }
-.lo-id > b { display: flex; align-items: center; padding: 0 calc(var(--px) * 4); background: var(--lo-ink); color: var(--lo-enamel); font: calc(var(--u-display) * var(--z1)) / 1 var(--f-display); }
-.lo-ids { display: flex; align-items: center; padding: 0 calc(var(--px) * 4); color: var(--lo-ink-2); font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); }
-.lo-prog { display: flex; align-items: center; gap: var(--px); padding: 0 calc(var(--px) * 4); border-left: var(--lo-b); background: var(--lo-mint); font: calc(var(--u-num) * var(--z1)) / 1 var(--f-num); }
-.lo-prog em { margin-left: calc(var(--px) * 3); padding: var(--px) calc(var(--px) * 2); background: var(--lo-amber-2); border: var(--lo-b); font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); animation: lo-blink 1.2s steps(1) infinite; }
-.lo-keys { flex: 1; display: flex; justify-content: center; flex-wrap: wrap; gap: var(--px) calc(var(--px) * 5); align-self: center; color: var(--lo-ink-2); font: calc(var(--u-mono) * var(--z1)) / calc(var(--px) * 7) var(--f-mono); }
-.lo-keys span { display: flex; align-items: center; gap: calc(var(--px) * 2); }
-.lo-res { display: flex; height: calc(var(--px) * 13); margin-left: auto; }
-.lo-mat { display: flex; align-items: center; gap: calc(var(--px) * 2); padding: 0 calc(var(--px) * 3) 0 var(--px); border-left: var(--lo-b); }
-.lo-mat:first-child { border-left: 0; }
-.lo-mat b { font: calc(var(--u-num) * var(--z1)) / 1 var(--f-num); }
-.lo-mat small { color: var(--lo-ink-3); font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); }
+/* ---------------------------------------------------------------- BACK (top-left) */
+.lo-back { position: absolute; left: calc(var(--px) * 8); top: calc(var(--px) * 7); display: flex; align-items: center; gap: calc(var(--px) * 3);
+  height: calc(var(--px) * 12); visibility: hidden; }
+.lo-back i { width: calc(var(--px) * 6); height: calc(var(--px) * 9); background: var(--sp-chev) center / 100% 100% no-repeat; image-rendering: pixelated; scale: -1 1; }
+.lo-back:hover span { color: var(--lo-warm); }
+.lo-back:hover i { translate: calc(var(--px) * -1) 0; }
+.lo-back:active span { translate: 0 var(--px); }
+
+/* ---------------------------------------------------------------- the stores (top-right) */
+.lo-res { position: absolute; right: calc(var(--px) * 8); top: calc(var(--px) * 7); display: flex; align-items: center; gap: calc(var(--px) * 9);
+  height: calc(var(--px) * 12); visibility: hidden; }
+.lo-mat { display: flex; align-items: center; gap: calc(var(--px) * 3); }
+.lo-mat b { min-width: 2ch; }
 .lo-mat.up b { animation: lo-up 0.5s steps(1); }
 .lo-mat.down b { animation: lo-down 0.5s steps(1); }
 .lo-mat.short { animation: lo-short 0.6s steps(1); }
-@media (max-width: 1180px) { .lo-keys { visibility: hidden; } .lo-ids { display: none; } }
 @keyframes lo-up { 0%, 50% { color: var(--lo-ok); } }
 @keyframes lo-down { 0%, 50% { color: var(--lo-bad); } }
-@keyframes lo-short { 0%, 34%, 67% { background: var(--lo-bad); color: var(--lo-enamel); } 17%, 50%, 84% { background: none; } }
-@keyframes lo-blink { 50% { background: var(--lo-enamel); } }
+@keyframes lo-short { 0%, 34%, 67% { color: var(--lo-bad); translate: calc(var(--px) * 2) 0; } 17%, 50%, 84% { translate: calc(var(--px) * -2) 0; } }
 
-/* ---------------------------------------------------------------- readout card (bottom right) */
-.lo-card { position: absolute; right: calc(var(--px) * 6); bottom: calc(var(--px) * 6); width: calc(var(--px) * 152); pointer-events: auto; }
-.lo-cd { display: flex; flex-direction: column; gap: calc(var(--px) * 3); padding: calc(var(--px) * 4); }
-.lo-cd.swap { animation: lo-swap 0.18s steps(3); }
-@keyframes lo-swap { from { opacity: 0.2; translate: 0 calc(var(--px) * 2); } }
-.cd-top { display: flex; align-items: center; gap: calc(var(--px) * 4); }
-.cd-top > .lo-ic { padding: var(--px); background: var(--lo-mint); border: var(--lo-b); box-sizing: content-box; }
-.cd-tt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: var(--px); }
-.cd-tt small { color: var(--lo-ink-3); font: calc(var(--u-mono) * var(--z1)) / 1.1 var(--f-mono); }
-.cd-tt h3 { font: calc(var(--u-alt) * var(--z1)) / 1.05 var(--f-alt); overflow-wrap: anywhere; }
-.cd-st { flex: none; align-self: flex-start; padding: var(--px) calc(var(--px) * 2); border: var(--lo-b); font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); background: var(--lo-steel); }
-.cd-st.s-own { background: var(--lo-mint-2); }
-.cd-st.s-ready { background: var(--lo-amber-2); }
-.cd-st.s-poor { background: var(--lo-enamel); color: var(--lo-bad); border-color: var(--lo-bad); }
-.cd-st.s-lock { background: var(--lo-steel-2); }
-.cd-st.s-sealed { background: var(--lo-amber); }
-.cd-st.s-info { background: var(--lo-bone); }
-.cd-p { color: var(--lo-ink-2); }
-.cd-p.dim { color: var(--lo-ink-3); }
-.cd-fxs { display: flex; flex-direction: column; border-top: var(--px) dashed var(--lo-steel-2); padding-top: calc(var(--px) * 2); }
-.cd-fxs:empty { display: none; }
-.cd-fx { display: flex; align-items: baseline; gap: calc(var(--px) * 2); font: calc(var(--u-mono) * var(--z1)) / calc(var(--px) * 7) var(--f-mono); }
-.cd-fx span { flex: 1; color: var(--lo-ink-2); }
-.cd-fx i, .cd-fx em { color: var(--lo-ink-3); }
-.cd-fx b { padding: 0 var(--px); background: var(--lo-mint); }
-.cd-fx.own b { background: var(--lo-mint-2); }
-.cd-cost { display: flex; flex-wrap: wrap; gap: calc(var(--px) * 2); }
-.cd-cost span { display: flex; align-items: center; gap: var(--px); padding: 0 calc(var(--px) * 2) 0 0; border: var(--lo-b); background: var(--lo-bone); }
-.cd-cost b { font: calc(var(--u-num) * var(--z1)) / 1 var(--f-num); }
-.cd-cost small { color: var(--lo-ink-3); font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); }
-.cd-cost .short { border-color: var(--lo-bad); }
-.cd-cost .short b, .cd-cost .short small { color: var(--lo-bad); }
-.cd-act { display: flex; gap: calc(var(--px) * 2); }
-.cd-go, .cd-btn { flex: 1; display: flex; align-items: center; justify-content: space-between; gap: calc(var(--px) * 2); padding: calc(var(--px) * 2) calc(var(--px) * 3);
-  border: var(--lo-b); background: var(--lo-amber-2); font: calc(var(--u-alt) * var(--z1)) / 1 var(--f-alt); box-shadow: 0 calc(var(--px) * 2) 0 var(--lo-ink); translate: 0 calc(var(--px) * -1); }
-.cd-btn { background: var(--lo-bone); }
-.cd-go:hover, .cd-btn:hover { background: var(--lo-enamel); }
-.cd-go:active, .cd-btn:active { translate: 0 var(--px); box-shadow: none; }
-.cd-need { display: flex; flex-wrap: wrap; align-items: center; gap: var(--px) calc(var(--px) * 2); padding: calc(var(--px) * 2) calc(var(--px) * 3); background: var(--lo-steel); border: var(--lo-b);
-  font: calc(var(--u-mono) * var(--z1)) / 1.2 var(--f-mono); }
-.cd-need span { color: var(--lo-ink-2); }
-.cd-need i { color: var(--lo-ink-3); }
-.cd-need.bad { background: var(--lo-enamel); border-color: var(--lo-bad); }
-.cd-need.bad b { color: var(--lo-bad); }
-.cd-pips { display: flex; flex-wrap: wrap; gap: var(--px); }
-.cd-pips i { width: calc(var(--px) * 6); height: calc(var(--px) * 4); border: var(--px) solid var(--lo-ink); background: var(--lo-steel); }
-.cd-pips .s-own { background: var(--lo-ok); }
-.cd-pips .s-ready { background: var(--lo-amber-2); }
-.cd-pips .s-poor { background: var(--lo-enamel); }
-.cd-pips .s-sealed { background: var(--lo-amber); }
-.cd-bar { display: flex; gap: var(--px); }
-.cd-bar i { flex: 1; height: calc(var(--px) * 4); background: var(--lo-steel); }
-.cd-bar i.on { background: var(--lo-ok); }
-.cd-socks { display: flex; gap: calc(var(--px) * 4); }
-.cd-socks > div { display: flex; align-items: center; gap: var(--px); }
-.cd-socks small { margin-right: var(--px); color: var(--lo-ink-3); font: calc(var(--u-mono) * var(--z1)) / 1 var(--f-mono); }
-.cd-sock, .cd-cart { display: grid; place-items: center; width: calc(var(--z1) * 20px + var(--px) * 4); height: calc(var(--z1) * 20px + var(--px) * 4); border: var(--lo-b); background: var(--lo-bone); }
-.cd-sock.lock { background: var(--lo-steel-2); }
-.cd-sock.full { background: var(--lo-mint); }
-.cd-sock:hover, .cd-cart:hover { background: var(--lo-enamel); outline: var(--px) solid var(--lo-amber); }
-.cd-rack { display: flex; flex-wrap: wrap; gap: calc(var(--px) * 2); }
-.cd-cart.on { background: var(--lo-mint-2); box-shadow: inset 0 calc(var(--px) * -2) 0 var(--lo-ok); }
+/* ---------------------------------------------------------------- hover label: name over cost, floating above the gene */
+.lo-tip { position: absolute; left: 0; top: 0; display: none; flex-direction: column; align-items: center; gap: calc(var(--px) * 2); white-space: nowrap; visibility: hidden; }
+.lo-tip.on { display: flex; }
+.lo-tip span { display: flex; align-items: center; gap: calc(var(--px) * 6); }
+.lo-tip span i { display: flex; align-items: center; gap: calc(var(--px) * 2); }
+.lo-tip span i.short { color: var(--lo-bad); }
+.lo-tip em { color: var(--lo-lock); }
+.lo-tip em.own { color: var(--lo-ok); }
+.lo-tip em.rdy { color: var(--lo-warm); }
+.lo-tip em.bad, .lo-tip em.lock { color: var(--lo-bad); }
 
-/* ---------------------------------------------------------------- open / close + feed blink */
-.lo-head, .lo-card { visibility: hidden; }
-.loadout.ready .lo-head, .loadout.ready .lo-card { visibility: visible; animation: lo-in 0.24s steps(4) both; }
-.loadout.ready .lo-card { animation-delay: 0.08s; }
-@keyframes lo-in { from { opacity: 0; translate: 0 calc(var(--px) * 4); } }
-.loadout.out .lo-head, .loadout.out .lo-card, .loadout.out .lo-tags { visibility: hidden; }
+/* ---------------------------------------------------------------- open / close: a one-frame feed blink, chrome steps in */
+.loadout.ready .lo-back, .loadout.ready .lo-res { visibility: visible; animation: lo-in 0.24s steps(4) both; }
+.loadout.ready .lo-res { animation-delay: 0.06s; }
+@keyframes lo-in { from { opacity: 0; translate: 0 calc(var(--px) * -4); } }
+.loadout.out .lo-back, .loadout.out .lo-res, .loadout.out .lo-tip { visibility: hidden !important; }
 .lo-shut { position: absolute; inset: 0; background: var(--lo-bone); opacity: 0; pointer-events: none; }
 .lo-shut.on { animation: lo-shut 0.22s steps(3); }
 @keyframes lo-shut { 0% { opacity: 0; } 34% { opacity: 1; } 67% { opacity: 0.6; } 100% { opacity: 0; } }

@@ -1,8 +1,7 @@
-// Menus (round 4) — light lab, Hollow-Knight restraint. Title = a living cell membrane (bone cytoplasm, mint edge, ink
-// line, drifting granules) on the left third, a hand-pixeled PHAGOO logotype whose two O's are little cells that watch the
-// cursor and blink, and a plain ink list: a coral pointer slides in, a saffron underline draws, the letters hop once.
-// The 3D vista (menuScene.js) fills the rest. Pause reuses the membrane column over a dimmed game + a paper dossier.
-// Panels (settings / manual / medals / credits / confirm) are pale enamel housings (pix.js skin) with dark ink type.
+// Menus, after Limbo Phobia's: no logo, no boxes. The title is floating Alagard words over the eye-level 3D vista
+// (menuScene.js) between letterbox bars; pause is the same column over the held, vignetted game. Panels (settings /
+// manual / medals / credits / confirm) are riveted sage-steel housings drawn as hi-res pixel art (cell/pxkit.js pxFrame,
+// chips, scratches, screws) round a dark recessed glass well; everything on them is Alagard words, phosphor on glass.
 import { engine } from '../core/engine.js';
 import { input } from '../core/input.js';
 import { getIconArt, getIconSprite, ICONS } from './icons3d.js';
@@ -15,6 +14,7 @@ import { MenuScene } from './menuScene.js';
 import { keyify, iconArt, regionName, SKILL_TEXT } from './hud.js';
 import { gunSprite } from './hud3d.js';
 import { cv, artPx, skin, bayer } from './pix.js';
+import { pxFrame, pxHazard, pxVent, pxLamps, pxWeld } from './cell/pxkit.js';
 import { particles } from '../gfx/particles.js';
 import { rand, pick } from '../core/math.js';
 import audio from '../audio/audio.js';
@@ -28,12 +28,12 @@ const serial = (t) => { let n = 11; for (const ch of String(t)) n = (n * 31 + ch
 const saveData = () => { try { return JSON.parse(localStorage.getItem('phagoo_save_v1')) || null; } catch { return null; } };
 const iconScale = () => (artPx() >= 4 ? 2 : 1);
 const weapon = (id) => { try { return ARS.weaponDef?.(id) || ARS.WEAPONS?.[id] || null; } catch { return null; } };
-const PIXEL = [['crisp', 'CRISP', 'Fine pixels, sharpest detail'], ['retro', 'RETRO', 'Classic 16-bit chunk'], ['chunky', 'CHUNKY', 'Big bold pixels, fastest']];
+const PIXEL = [['crisp', 'Crisp', 'Fine pixels, sharpest detail'], ['retro', 'Retro', 'Classic 16-bit chunk'], ['chunky', 'Chunky', 'Big bold pixels, fastest']];
 // field manual. keys: kbd labels; '/' = alternative
 const MANUAL = [
-  ['MOVEMENT', [[['W', 'A', 'S', 'D'], 'Swim'], [['SHIFT'], 'Sprint', 'tap to dash once learned'], [['SPACE'], 'Spin push', 'hold to drill']]],
-  ['COMBAT', [[['LMB'], 'Fire AB-47', 'hold for full auto'], [['R'], 'Reload'], [['RMB'], 'Punch', 'hold to charge'], [['F'], 'Shield', 'hold'], [['E'], 'Engulf', 'mash on weakened germs'], [['C'], 'Focus', 'hold still: vessel → mask'], [['Q', '2', '3'], 'Mutations']]],
-  ['OPERATIONS', [[['L'], 'Loadout', 'or click your own cell'], [['TAB'], 'Genome'], [['M'], 'Map'], [['E'], 'Talk · rest at a nurse'], [['ESC'], 'Pause']]],
+  ['Movement', [[['W', 'A', 'S', 'D'], 'Swim'], [['Shift'], 'Sprint', 'tap to dash once learned'], [['Space'], 'Spin push', 'hold to drill']]],
+  ['Combat', [[['LMB'], 'Fire AB-47', 'hold for full auto'], [['R'], 'Reload'], [['RMB'], 'Punch', 'hold to charge'], [['F'], 'Shield', 'hold'], [['E'], 'Engulf', 'mash on weakened germs'], [['C'], 'Focus', 'hold still: vessel → mask'], [['Q', '2', '3'], 'Mutations']]],
+  ['Operations', [[['L'], 'Loadout', 'or click your own cell'], [['Tab'], 'Genome'], [['M'], 'Map'], [['E'], 'Talk · rest at a nurse'], [['Esc'], 'Pause']]],
 ];
 const manualHTML = () => `<div class="keys">${MANUAL.map(([sec, rows]) => `<section><h4>${sec}</h4>${rows.map(([ks, a, b]) => `<div><span class="kk">${ks.map((k) => (k === '/' ? '<em>/</em>' : `<kbd>${k}</kbd>`)).join('')}</span><span class="kd">${a}${b ? `<small>${b}</small>` : ''}</span></div>`).join('')}</section>`).join('')}</div>`;
 // panel push button: small key cap + label
@@ -116,28 +116,38 @@ export class UI {
     this.stack.push(ent); this.open = ent; return ent;
   }
   panel(title, cls = '', o = {}) {
-    const back = h('div', 'panelwrap ' + cls); const p = h('div', 'panel'); back.appendChild(p);
-    p.innerHTML = `<header><b class="ptitle">${title}</b><em class="pser"><span>FORM </span>${o.code || 'BX'}-${serial(title)}</em><button class="pclose"><kbd>ESC</kbd><span>BACK</span></button></header><div class="pbody"></div>`;
-    skin(p, o.kind || 'enamel', { seed: 'p' + title, inset: 4, wear: 0.15, grime: 0.1 });
-    const ent = this.pushLayer(back); p.querySelector('.pclose').onclick = () => ent.close(); back.onclick = (e) => { if (e.target === back) ent.close(); };
-    return { body: p.querySelector('.pbody'), close: () => ent.close(), el: back, panel: p, ent };
+    const back = h('div', 'panelwrap fl ' + cls); const p = h('div', 'panel'); back.appendChild(p);
+    const name = String(title).toLowerCase().replace(/(^|\s)\S/g, (c) => c.toUpperCase());
+    p.innerHTML = `<header><b class="ptitle">${esc(name)}</b><em class="pser">${o.code || 'BX'}-${serial(title)}</em><button class="pclose"><kbd>Esc</kbd><span>Back</span></button></header><div class="pwell"><div class="pbody"></div></div>`;
+    // the housing: chamfered sage steel (chips, scratches, grime, four screws); the well: a dark glass screen sunk in a bezel
+    const seed = Number(serial(title)) % 97, well = p.querySelector('.pwell');
+    const fit = (c, x, y, w, ht) => { // the bottom lip's fittings: a vent grille, the hazard strip, three lamps; welds down the sides
+      const by = y + ht - 7; pxVent(c, x + 16, by, Math.min(36, Math.floor(w * 0.12)), 4);
+      if (w > 160) pxHazard(c, x + Math.floor(w * 0.38), by + 1, Math.floor(w * 0.24), 3, seed);
+      pxLamps(c, x + w - 34, by + 2, ['g', 'a', o.alarm ? 'r' : 0]);
+      if (ht > 90) { pxWeld(c, x + 2, y + Math.floor(ht * 0.32), Math.floor(ht * 0.36), false); pxWeld(c, x + w - 5, y + Math.floor(ht * 0.32), Math.floor(ht * 0.36), false); }
+    };
+    const scale = () => Math.max(1, Math.min(3, Math.round(artPx())));
+    const fr = [pxFrame(p, { tone: 'sage', seed, wear: 0.7, chamfer: 7, scale, extra: fit }), pxFrame(well, { tone: 'dark', seed: seed + 3, well: 3, wellTint: 0x0c1411, scan: true, screws: false, wear: 0.2, chamfer: 4, scale })];
+    const ent = this.pushLayer(back, () => fr.forEach((f) => f.dispose())); p.querySelector('.pclose').onclick = () => ent.close(); back.onclick = (e) => { if (e.target === back) ent.close(); };
+    return { body: p.querySelector('.pbody'), well, close: () => ent.close(), el: back, panel: p, ent };
   }
   closeAll() { while (this.stack.length) this.stack[this.stack.length - 1].close(); }
   confirm(text, yes) {
-    const { body, close } = this.panel('CONFIRM', 'small confirm', { code: 'CF' });
-    body.innerHTML = `<div class="hzband"></div><p class="ctext"><b>ARE YOU SURE?</b>${esc(text)}</p><div class="brow"></div>`;
-    const row = body.querySelector('.brow'), a = pushBtn('Y', 'CONFIRM', '', 'danger'), b = pushBtn('N', 'CANCEL', ''); row.append(a, b);
+    const { body, close } = this.panel('CONFIRM', 'small confirm', { code: 'CF', alarm: true });
+    body.innerHTML = `<p class="ctext"><b>Are you sure?</b>${esc(text)}</p><div class="brow"></div>`;
+    const row = body.querySelector('.brow'), a = pushBtn('Y', 'Confirm', '', 'danger'), b = pushBtn('N', 'Cancel', ''); row.append(a, b);
     a.onclick = () => { sfx('ui_click'); close(); yes(); }; b.onclick = () => { sfx('ui_click'); close(); };
     const off = engine.on(() => { if (!row.isConnected) return off(); if (input.hit('KeyY')) a.click(); else if (input.hit('KeyN')) b.click(); });
   }
-  manual() { const { body } = this.panel('FIELD MANUAL', 'manual', { code: 'FM' }); const s = h('div', 'crtwell', manualHTML()); body.appendChild(s); skin(s, 'crt', { seed: 'man', bezel: 4 }); }
+  manual() { const { body } = this.panel('FIELD MANUAL', 'manual', { code: 'FM' }); body.appendChild(h('div', 'crtwell', manualHTML())); }
   settings(tab = 'system') {
-    const { body, panel } = this.panel('SETTINGS', 'settings', { code: 'SY' });
-    const tabs = h('div', 'ptabs'); panel.insertBefore(tabs, body); const pages = {};
+    const { body, panel, well } = this.panel('SETTINGS', 'settings', { code: 'SY' });
+    const tabs = h('div', 'ptabs'); panel.insertBefore(tabs, well); const pages = {};
     const show = (k) => { for (const [n, b] of Object.entries(pages)) { b.page.style.display = n === k ? '' : 'none'; b.btn.classList.toggle('on', n === k); } };
     const page = (k, label) => { const btn = h('button', 'ptab', `<span>${label}</span>`), pg = h('div', 'ppage'); btn.onclick = () => { sfx('ui_click'); show(k); }; tabs.appendChild(btn); body.appendChild(pg); pages[k] = { btn, page: pg }; return pg; };
     // --- system: faders, selector, toggle
-    const sys = page('system', 'SYSTEM'); sys.classList.add('cols');
+    const sys = page('system', 'System'); sys.classList.add('cols');
     const fader = (key, label) => {
       const r = h('label', 'srow fader', `<span class="sl">${label}</span><span class="ftrack"><input type="range" min="0" max="1" step="0.05" value="${settings[key]}"></span><b class="lcd"></b>`); const inp = r.querySelector('input'), lcd = r.querySelector('.lcd');
       const paint = () => { const v = Math.round(settings[key] * 100); inp.style.setProperty('--v', v / 100); lcd.textContent = String(v).padStart(3, '0'); }; paint();
@@ -156,43 +166,41 @@ export class UI {
       r.onclick = () => { set(get() === a[0] ? b[0] : a[0]); upd(); this.applySettings(); saveSettings(); sfx('ui_tick'); }; upd(); return r;
     };
     const c1 = h('section', 'scol'), c2 = h('section', 'scol'); sys.append(c1, c2);
-    c1.appendChild(h('h3', '', 'AUDIO')); c1.append(fader('master', 'MASTER'), fader('music', 'MUSIC'), fader('sfx', 'EFFECTS'));
-    c1.appendChild(h('h3', '', 'FEEL')); c1.append(fader('shake', 'SHAKE'));
-    c2.appendChild(h('h3', '', 'VIDEO'));
-    c2.append(...selector('PIXEL SIZE', PIXEL.map(([v, t]) => [v, t]), () => settings.pixel || 'crisp', (v) => this.setPixel(v), (v) => (PIXEL.find((p) => p[0] === v) || PIXEL[0])[2]));
-    c2.append(toggle('QUALITY', [['high', 'HIGH'], ['low', 'LOW']], () => settings.quality, (v) => (settings.quality = v)));
+    c1.appendChild(h('h3', '', 'Audio')); c1.append(fader('master', 'Master'), fader('music', 'Music'), fader('sfx', 'Effects'));
+    c1.appendChild(h('h3', '', 'Feel')); c1.append(fader('shake', 'Shake'));
+    c2.appendChild(h('h3', '', 'Video'));
+    c2.append(...selector('Pixel Size', PIXEL.map(([v, t]) => [v, t]), () => settings.pixel || 'crisp', (v) => this.setPixel(v), (v) => (PIXEL.find((p) => p[0] === v) || PIXEL[0])[2]));
+    c2.append(toggle('Quality', [['high', 'High'], ['low', 'Low']], () => settings.quality, (v) => (settings.quality = v)));
     // --- field manual
-    const mp = page('controls', 'CONTROLS'), mw = h('div', 'crtwell', manualHTML()); mp.appendChild(mw); skin(mw, 'crt', { seed: 'man2', bezel: 4 });
+    const mp = page('controls', 'Controls'); mp.appendChild(h('div', 'crtwell', manualHTML()));
     // --- save data
-    const sv = page('save', 'SAVE DATA'); const slot = h('div', 'slotcard'); sv.appendChild(slot); const row = h('div', 'brow'); sv.appendChild(row);
+    const sv = page('save', 'Save Data'); const slot = h('div', 'slotcard'); sv.appendChild(slot); const row = h('div', 'brow'); sv.appendChild(row);
     const drawSlot = () => {
       const d = saveData(); slot.innerHTML = ''; const win = h('div', 'swin'); win.appendChild(iconArt(d ? 'face_happy' : 'slot_empty', iconScale())); slot.appendChild(win);
       const nT = Object.keys(TROPHIES).length;
-      slot.appendChild(h('div', 'sinfo', d ? `<em>SLOT 01</em><b>${esc(ROOMS[d.room]?.name || 'Unknown')}</b><span>LEVEL ${d.level ?? 1} · ${d.glucose ?? 0} GLUCOSE · ${Object.keys(d.trophies || {}).length}/${nT} MEDALS</span><span>TIME ${fmtTime(d.playTime)}</span>` : '<em>SLOT 01</em><b>EMPTY SLOT</b><span>No save on record yet.</span>'));
-      skin(slot, 'paper', { seed: 'slot', screws: false, hole: 'right' });
+      slot.appendChild(h('div', 'sinfo', d ? `<em>Slot 01</em><b>${esc(ROOMS[d.room]?.name || 'Unknown')}</b><span>Level ${d.level ?? 1} · ${d.glucose ?? 0} glucose · ${Object.keys(d.trophies || {}).length}/${nT} medals</span><span>Time ${fmtTime(d.playTime)}</span>` : '<em>Slot 01</em><b>Empty Slot</b><span>No save on record yet.</span>'));
       row.innerHTML = '';
-      if (this.game?.player) { const b = pushBtn('S', 'SAVE NOW'); b.onclick = () => { if (this.game.cutscene) return; save(); drawSlot(); sfx('save'); }; row.appendChild(b); }
+      if (this.game?.player) { const b = pushBtn('S', 'Save Now'); b.onclick = () => { if (this.game.cutscene) return; save(); drawSlot(); sfx('save'); }; row.appendChild(b); }
       if (d) {
-        const ld = pushBtn('L', 'LOAD'); ld.onclick = () => this.confirm('Load your save? Unsaved progress will be lost.', () => { this.closeAll(); if (this.game?.player) this.reloadFromSave(); else this.startGame(true); }); row.appendChild(ld);
-        const rs = pushBtn('X', 'ERASE', '', 'danger'); rs.onclick = () => this.confirm('Erase your save forever?', () => { try { localStorage.removeItem('phagoo_save_v1'); } catch {} drawSlot(); sfx('glucose_break'); }); row.appendChild(rs);
+        const ld = pushBtn('L', 'Load'); ld.onclick = () => this.confirm('Load your save? Unsaved progress will be lost.', () => { this.closeAll(); if (this.game?.player) this.reloadFromSave(); else this.startGame(true); }); row.appendChild(ld);
+        const rs = pushBtn('X', 'Erase', '', 'danger'); rs.onclick = () => this.confirm('Erase your save forever?', () => { try { localStorage.removeItem('phagoo_save_v1'); } catch {} drawSlot(); sfx('glucose_break'); }); row.appendChild(rs);
       }
     };
     drawSlot(); show(pages[tab] ? tab : 'system');
-    panel.appendChild(h('div', 'pnote', `<span>CHANGES SAVE AUTOMATICALLY</span><em>CFG-${serial(JSON.stringify(settings))}</em>`));
+    panel.appendChild(h('div', 'pnote', `<span>Changes save automatically</span><em>CFG-${serial(JSON.stringify(settings))}</em>`));
   }
   trophies() {
     const { body } = this.panel('MEDALS', 'medals', { code: 'MD' }); const got = allTrophies(); const ids = Object.keys(TROPHIES), n = ids.filter((k) => got[k]).length;
-    body.appendChild(h('div', 'tcount', `<span>EARNED</span><b class="lcd">${String(n).padStart(2, '0')}/${String(ids.length).padStart(2, '0')}</b><i class="tbar">${ids.map((k, i) => `<i class="${i < n ? 'on' : ''}"></i>`).join('')}</i>`));
+    body.appendChild(h('div', 'tcount', `<span>Earned</span><b>${n} / ${ids.length}</b><i class="tbar" style="--p:${(n / Math.max(1, ids.length)).toFixed(3)}"><i></i></i>`));
     const grid = h('div', 'tgrid'); body.appendChild(grid);
     for (const id of ids) {
       const T = TROPHIES[id], on = !!got[id], c = h('div', 'medal' + (on ? ' got' : '')); const win = h('div', 'mwin'); win.appendChild(iconArt('trophy_' + id, iconScale())); c.appendChild(win);
-      c.appendChild(h('div', 'mtx', `<b>${on ? esc(T.name) : 'LOCKED'}</b><span>${on ? esc(T.desc) : id === 'secret' ? 'Classified.' : esc(T.desc)}</span>`)); grid.appendChild(c);
-      skin(c, on ? 'paper' : 'light', { seed: 'md' + id, screws: false, wear: 0.1 });
+      c.appendChild(h('div', 'mtx', `<b>${on ? esc(T.name) : 'Locked'}</b><span>${on ? esc(T.desc) : id === 'secret' ? 'Classified.' : esc(T.desc)}</span>`)); grid.appendChild(c);
     }
     let t = 0; const off = engine.on((dt, raw) => { t += raw; if (!grid.isConnected) return off(); grid.querySelectorAll('.got canvas').forEach((c) => { const nm = c.dataset.icon; if (!ICONS[nm]) return; const g = c.getContext('2d'); g.clearRect(0, 0, 40, 40); g.drawImage(getIconArt(nm, Math.floor(t * 8)), 0, 0); }); });
   }
   credits() {
-    const { body } = this.panel('CREDITS', 'credits', { code: 'CR' }); const well = h('div', 'crtwell roller'); body.appendChild(well); skin(well, 'crt', { seed: 'cred', bezel: 4 }); const win = h('div', 'rwin'); well.appendChild(win); const roll = h('div', 'roll'); win.appendChild(roll);
+    const { body } = this.panel('CREDITS', 'credits', { code: 'CR' }); const well = h('div', 'crtwell roller'); body.appendChild(well); const win = h('div', 'rwin'); well.appendChild(win); const roll = h('div', 'roll'); win.appendChild(roll);
     roll.innerHTML = `<div class="cl big">PHAGOO</div><div class="cl dim">a tiny immune odyssey</div><div class="sp"></div>
       <div class="ch">STARRING</div><div class="cl">PHAGOO <em>the bravest little white blood cell</em></div><div class="cl">Papa Phago <em>and his majestic mustache</em></div><div class="cl">Mama Cyta <em>rule three keeper</em></div><div class="cl">Captain Myo <em>Bloodstream Fire Brigade</em></div><div class="cl">Nurse Mari <em>marrow medic · glucose connoisseur</em></div>
       <div class="ch">HOSTILES</div><div class="cl">Gingivore <em>the Plaque Titan</em></div><div class="cl">Malignus <em>the Tumor King</em></div><div class="cl">Carcino-Crabs <em>pinchy</em></div>
