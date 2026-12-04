@@ -1,4 +1,5 @@
 // PHAGOO boot: engine → asset load + 3D icon bake (loading screen) → title → game.
+import './ui/theme.css';
 import { engine } from './core/engine.js';
 import { input } from './core/input.js';
 import { loadAssets } from './gfx/assets.js';

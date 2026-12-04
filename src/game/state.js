@@ -13,16 +13,19 @@ export function freshState() {
     glucose: 0, mats: { protein: 0, lipid: 0, enzyme: 0 }, level: 1, exp: 0, size: 1,
     hp: 100, nodes: {}, mutations: {}, equipped: { active: [null, null, null], passive: [null, null, null] },
     flags: {}, visited: {}, eaten: {}, kills: 0, eatCount: 0, collect: {}, trophies: {}, deaths: 0, playTime: 0,
+    // soldier arsenal (see arsenal.js)
+    arsenal: { ab_rifle: true, enz_pistol: true }, loadout: { primary: 'ab_rifle', secondary: 'enz_pistol', slot: 0 }, ammo: {},
+    look: { helmet: 'helmet', camo: 'olive', vest: 'vest', gloves: 'tactical', paint: 'stripes', tint: 'white' },
   };
 }
 export let S = freshState();
-export const settings = Object.assign({ master: 0.8, music: 0.7, sfx: 0.9, quality: 'high', shake: 1, motionBlur: true }, safeParse(lsGet(SKEY)));
+export const settings = Object.assign({ master: 0.8, music: 0.7, sfx: 0.9, quality: 'high', shake: 1, motionBlur: true, pixel: 'crisp' }, safeParse(lsGet(SKEY)));
 function safeParse(s) { try { return s ? JSON.parse(s) : {}; } catch { return {}; } }
 function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 export function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch {} }
 export function hasSave() { try { return !!localStorage.getItem(KEY); } catch { return false; } }
 export function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); bus.emit('saved'); return true; } catch { return false; } }
-export function load() { const d = safeParse(lsGet(KEY)); if (!d || !d.room) return false; S = Object.assign(freshState(), d); bus.emit('loaded'); return true; }
+export function load() { const d = safeParse(lsGet(KEY)); if (!d || !d.room) return false; const f = freshState(); S = Object.assign(freshState(), d); for (const k of ['look', 'loadout', 'arsenal']) S[k] = Object.assign(f[k], d[k]); bus.emit('loaded'); return true; }
 export function resetSave() { try { localStorage.removeItem(KEY); } catch {} S = freshState(); bus.emit('reset'); }
 export function newGame() { S = freshState(); }
 

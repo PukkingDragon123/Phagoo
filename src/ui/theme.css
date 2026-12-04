@@ -1,0 +1,52 @@
+/* BIO-OPS design tokens — shared by every UI file (hud, menus, genome, loadout). Owner: UI agent. Keep names stable. */
+@font-face { font-family: 'Canned'; src: url('./fonts/CannedPixels.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'Superwide'; src: url('./fonts/Superwide.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'Blocky'; src: url('./fonts/BlockyPixelB.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'NanoPlus'; src: url('./fonts/NanoPlus.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'RuneMono'; src: url('./fonts/RuneMono.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'Impactful'; src: url('./fonts/ImpactfulBits.ttf') format('truetype'); font-display: block; }
+@font-face { font-family: 'PixelSans'; src: url('./fonts/PixelSans.ttf') format('truetype'); font-display: block; }
+
+:root {
+  /* type */
+  --f-display: 'Canned', 'Blocky', monospace;   /* logo, big titles, cut-ins */
+  --f-head: 'Superwide', 'NanoPlus', monospace;  /* section heads, weapon class, labels (use small sizes, it is wide) */
+  --f-num: 'Blocky', 'NanoPlus', monospace;      /* ammo counts, stats, damage numbers */
+  --f-body: 'NanoPlus', 'PixelSans', monospace;  /* body copy, dialogue, descriptions */
+  --f-mono: 'RuneMono', 'NanoPlus', monospace;   /* codes, serials, tiny data readouts */
+  --f-alt: 'Impactful', 'NanoPlus', monospace;   /* punchy button labels */
+
+  /* cell-army palette */
+  --void: #0b0614; --plasma: #170d29; --plasma2: #22143b; --plasma3: #2f1d52;
+  --nucleus: #9b5cff; --nucleus-hi: #d4b6ff; --nucleus-lo: #3a1a7a;
+  --dna: #ff4fa3; --dna-lo: #6a1050;
+  --cyto: #36e6ff; --cyto-lo: #12407a;
+  --atp: #ffd23f; --atp-lo: #a03a10;
+  --ox: #ff7a2f; --acid: #9dff5a; --acid-lo: #2a5a14; --blood: #ff3b4f; --blood-lo: #5a0a1a;
+  --olive: #6b7a32; --khaki: #c8b47a; --steel: #8a90a0;
+  --ink: #fff7ec; --ink2: #d8c8f0; --ink3: #8f7cb4;
+
+  /* pixel units */
+  --px: 2px; /* one art pixel at UI scale */
+}
+
+/* ---- 3D colourful pixel text: <span class="t3d gold">TEXT</span> ---- */
+.t3d {
+  --g1: #fff6a8; --g2: #ffb020; --x1: #c25a10; --x2: #5a1a08; --o: #1a0a10;
+  display: inline-block; color: var(--g2);
+  background: linear-gradient(180deg, var(--g1) 0 46%, var(--g2) 54% 100%);
+  -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent;
+  -webkit-text-stroke: 0; paint-order: stroke fill;
+  filter: drop-shadow(1px 0 0 var(--o)) drop-shadow(-1px 0 0 var(--o)) drop-shadow(0 -1px 0 var(--o))
+          drop-shadow(0 2px 0 var(--x1)) drop-shadow(0 2px 0 var(--x2)) drop-shadow(0 1px 0 var(--o)) drop-shadow(0 4px 0 rgba(0, 0, 0, .45));
+  image-rendering: pixelated;
+}
+.t3d.gold { --g1: #fff6a8; --g2: #ffb020; --x1: #c25a10; --x2: #5a1a08; }
+.t3d.cyan { --g1: #e8feff; --g2: #36c8ff; --x1: #1a5ab0; --x2: #0c1e5a; }
+.t3d.pink { --g1: #ffe6f4; --g2: #ff4fa3; --x1: #a01a68; --x2: #4a0830; }
+.t3d.lime { --g1: #f4ffd8; --g2: #7de03a; --x1: #2e7a18; --x2: #12340a; }
+.t3d.violet { --g1: #f4ecff; --g2: #9b5cff; --x1: #4a1ea0; --x2: #1e0a4a; }
+.t3d.blood { --g1: #ffe0e0; --g2: #ff3b4f; --x1: #8a0a1e; --x2: #3a0410; }
+.t3d.steel { --g1: #ffffff; --g2: #a8b0c4; --x1: #4a5068; --x2: #1a1e2c; }
+.t3d.olive { --g1: #eef2c0; --g2: #8fa040; --x1: #46521f; --x2: #1e240c; }
+.t3d.flat { filter: drop-shadow(1px 0 0 var(--o)) drop-shadow(-1px 0 0 var(--o)) drop-shadow(0 -1px 0 var(--o)) drop-shadow(0 1px 0 var(--o)) drop-shadow(0 2px 0 rgba(0, 0, 0, .5)); }
