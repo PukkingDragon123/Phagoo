@@ -51,6 +51,9 @@ const nice = (n) => { n = Math.floor(n || 0); return n >= 100000 ? Math.round(n 
 const hex = (n) => '#' + (n >>> 0).toString(16).padStart(6, '0').slice(-6);
 const lvOf = (id) => S.mutations?.[id]?.lv || 0;
 const code = (id) => String(id).replace(/(\d+)$/, '-$1').toUpperCase();
+// rig log: what the machine actually did this session, newest last (feedback for buys, refusals, socket moves)
+const LOG = []; let logN = 0;
+const logLine = (t, k = '') => { LOG.push({ n: ++logN, t, k }); if (LOG.length > 5) LOG.shift(); };
 const tkey = (x) => (x ? `${x.kind}:${x.id || x.pk || ''}:${x.sk || ''}:${x.i ?? ''}` : '');
 const V3 = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const cv = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w | 0); c.height = Math.max(1, h | 0); return c; };
@@ -170,6 +173,9 @@ class GunBench {
 
 // ================================================================ the screen
 const _v = V3(), _w = V3(), _c = V3(), _r = V3(), _u = V3(), _ndc = new THREE.Vector2();
+// pointerdown is preventDefault'ed (no text selection, no mouse.l leaking into the frozen game), which also mutes the
+// compatibility mousemove while a button is held: forward it so the drawn cursor and input.mouse keep tracking a drag
+const fwdMove = (e) => dispatchEvent(new MouseEvent('mousemove', { clientX: e.clientX, clientY: e.clientY }));
 const LAB = { hemiSky: new THREE.Color(0xdfe2dc), hemiGnd: new THREE.Color(0x2a2c2e), key: new THREE.Color(0xfff3e4), rim: new THREE.Color(0x9fb4c2), fill: new THREE.Color(0xf2efe8), bg: new THREE.Color(0x111314), ink: new THREE.Color(0.04, 0.045, 0.05) };
 export class LoadoutScreen {
   constructor(ui) {
@@ -178,7 +184,7 @@ export class LoadoutScreen {
     this.debug = { // screenshot / test helpers (window.__loadout.debug)
       rich: () => { S.glucose = 9999; for (const k of ['protein', 'lipid', 'enzyme']) S.mats[k] = 99; bus.emit('stats'); return 'ok'; },
       poor: () => { S.glucose = 30; for (const k of ['protein', 'lipid', 'enzyme']) S.mats[k] = 0; bus.emit('stats'); return 'ok'; },
-      ch2: (on = true) => { S.flags.ch2 = !!on; if (!on) delete S.flags.rigHatch; bus.emit('stats'); return 'ok'; },
+      ch2: (on = true) => { S.flags.ch2 = !!on; if (!on) delete S.flags.rigHatch; if (this.rig) { this.rig.pendingHatch = !!on && !S.flags.rigHatch; if (this.rig.pendingHatch && this.phase === 'on') this.hatchT = 0.3; } bus.emit('stats'); return 'ok'; },
       muts: () => { for (const id of Object.keys(MUTATIONS)) S.mutations[id] = { lv: 1 + (id.length % 3), xp: 0 }; bus.emit('mutation'); return 'ok'; },
       nodes: (ids) => { for (const id of ids) S.nodes[id] = true; bus.emit('node'); bus.emit('stats'); return 'ok'; },
       state: () => ({ phase: this.phase, tab: this.tab, focus: this.focus, hover: this.hover, sel: this.sel, A: this.A, hatch: this.rig?.hatchState }),
@@ -302,7 +308,7 @@ export class LoadoutScreen {
     const add = (cls, html, kind, extra = {}) => { const e = document.createElement(extra.btn ? 'button' : 'div'); e.className = 'lo-tag ' + cls; e.innerHTML = html; if (extra.data) Object.assign(e.dataset, extra.data); e.style.visibility = 'hidden'; T.appendChild(e); const t = { e, kind, ...extra, vis: false, x: -1, y: -1 }; this.tagEls.push(t); return t; };
     for (const b of BAYS) add('bay ' + (b.side < 0 ? 'l' : b.side > 0 ? 'r' : 'c'), '', 'bay', { pk: b.pk, btn: true, data: { act: 'bay', pk: b.pk } });
     for (const kind of ['active', 'passive']) for (let i = 0; i < 3; i++) add('sock', `<kbd>${SOCK_KEYS[kind][i]}</kbd>`, 'sock', { sk: kind, i });
-    for (const kind of ['active', 'passive']) add('rack', `<span>${kind.toUpperCase()} CARTRIDGES</span>`, 'rack', { rk: kind });
+    for (const kind of ['active', 'passive']) add('rack', `<span>${kind.toUpperCase()} RACK</span>`, 'rack', { rk: kind });
     add('sockhd', '<span>MUTATION SOCKETS</span>', 'sockhd');
     add('hov', '', 'hov');
   }
@@ -362,6 +368,8 @@ export class LoadoutScreen {
       else if (T.kind === 'mutbay') [html, acts] = this.mutBayHTML();
       else [html, acts] = this.overviewHTML();
     } catch (e) { console.error('[loadout] readout', e); html = '<p class="ro-p">SIGNAL LOST</p>'; }
+    const log = LOG.slice(-3).map((l) => `<p class="${l.k}"><b>${String(l.n).padStart(3, '0')}</b>${esc(l.t)}</p>`).join('');
+    html = `<div class="ro-wrap"><div>${html}</div><div class="ro-log"><div class="ro-sec"><span>RIG LOG</span></div>${log || '<p><b>000</b>RIG ONLINE</p>'}</div></div>`;
     this.side.classList.remove('ars', 'kit'); this.scr.innerHTML = html; this.acts.innerHTML = acts;
     if (swap) { this.scr.classList.remove('swap'); void this.scr.offsetWidth; this.scr.classList.add('swap'); }
   }
@@ -422,7 +430,6 @@ export class LoadoutScreen {
       <div class="ro-bar">${Array.from({ length: seg }, (_, i) => `<i class="${i < on ? 'on' : ''}"></i>`).join('')}</div>
       <p class="ro-p">${c.ready ? `${c.ready} cartridge${c.ready > 1 ? 's' : ''} ready. Amber lamps can be expressed now.` : 'Nothing affordable. Bring back glucose and materials from the field.'}</p>
       <div class="ro-sec"><span>BAYS</span></div><div class="ro-rows">${bays}</div>
-      <div class="ro-sec"><span>SOCKETS</span></div>${this.sockSummary()}
       <div class="ro-sec"><span>VITALS</span></div><div class="ro-vit">${vit.map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join('')}</div>`;
     return [html, ''];
   }
@@ -492,7 +499,7 @@ export class LoadoutScreen {
     this.acts.innerHTML = acts; this.roKey = 'tab:arsenal';
     this.benchC = this.scr.querySelector('.ar-benchc'); this.benchEl = this.scr.querySelector('.ar-bench');
     this.benchEl.addEventListener('pointerdown', (e) => { e.preventDefault(); this.bench.drag = { x: e.clientX, y0: this.bench.yaw }; this.benchEl.setPointerCapture?.(e.pointerId); });
-    this.benchEl.addEventListener('pointermove', (e) => { const d = this.bench.drag; if (!d) return; const ny = d.y0 + (e.clientX - d.x) * 0.012; this.bench.vyaw = (ny - this.bench.yaw) * 30; this.bench.yaw = ny; });
+    this.benchEl.addEventListener('pointermove', (e) => { const d = this.bench.drag; if (!d) return; fwdMove(e); const ny = d.y0 + (e.clientX - d.x) * 0.012; this.bench.vyaw = (ny - this.bench.yaw) * 30; this.bench.yaw = ny; });
     const up = () => { this.bench.drag = null; }; this.benchEl.addEventListener('pointerup', up); this.benchEl.addEventListener('pointercancel', up);
   }
   thumbImg(id) { const u = this.bench.thumb(id, 60, 26); return u ? `<img src="${u}" alt="">` : ''; }
@@ -544,7 +551,7 @@ export class LoadoutScreen {
     const hit = this.tab === 'tree' && this.rig ? this.rig.pick(this.ndc(e.clientX, e.clientY), engine.camera) : null;
     const d = (this.press = { x: e.clientX, y: e.clientY, btn: e.button, hit, moved: false, px: this.view.px, py: this.view.py, yaw: this.view.yaw, pitch: this.view.pitch });
     const mv = (ev) => {
-      this.mx = ev.clientX; this.my = ev.clientY; const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
+      this.mx = ev.clientX; this.my = ev.clientY; fwdMove(ev); const dx = ev.clientX - d.x, dy = ev.clientY - d.y;
       if (!d.moved && Math.hypot(dx, dy) > 5) { d.moved = true; if (d.btn === 0 && hit?.kind === 'cart') this.startCart(hit.id); }
       if (!d.moved) return;
       if (this.drag) { this.dragCart(); return; }
@@ -615,12 +622,12 @@ export class LoadoutScreen {
   express(id) {
     const nd = this.rig?.nodes.get(id); if (!nd || this.phase !== 'on') return false;
     if (this.nodeState(id) !== 'ready' || !buyNode(nd.pk, id)) { this.refuse(id, this.nodeState(id)); return false; }
-    this.rig.express(id); this.sel = { kind: 'node', id }; this.hoverShown = null; this.kick = { id, t: 0 };
+    this.rig.express(id); this.sel = { kind: 'node', id }; this.hoverShown = null; this.kick = { id, t: 0 }; logLine(`${code(id)} ${nd.n.name.toUpperCase()} EXPRESSED`, 'ok');
     sfx('ui_click'); sfx('current_whoosh', { vol: 0.45, pitch: 1.5 }); this.m?.face?.set?.('determined', 1); this.exprT = 1.5;
     this.dirty = true; return true;
   }
   refuse(id, st) {
-    this.rig?.refuse(id); sfx('ui_error', { vol: 0.6 });
+    this.rig?.refuse(id); sfx('ui_error', { vol: 0.6 }); logLine(`${code(id)} REFUSED: ${{ poor: 'MATERIALS SHORT', lock: 'PRIOR GENE MISSING', own: 'ALREADY EXPRESSED', sealed: 'CLEARANCE II' }[st] || 'NO'}`, 'bad'); this.roKey = null;
     if (st === 'poor') this.nope(this.rig?.nodes.get(id)?.n?.cost); else if (st === 'sealed') sfx('wall_bonk', { vol: 0.4 });
   }
   cue(name) { // rig → sound / camera / model, in sync with its mechanics
@@ -631,7 +638,7 @@ export class LoadoutScreen {
     else if (name === 'seat') sfx('gun_shell_in', { vol: 0.45 });
     else if (name === 'bolt') sfx('gun_shell', { vol: 0.35, pitch: 0.8 + Math.random() * 0.4 });
     else if (name === 'hatch') { sfx('door', { vol: 0.8 }); sfx('alarm', { vol: 0.25 }); this.shake = Math.max(this.shake, 0.5); }
-    else if (name === 'hatchDone') { sfx('hammer_smash', { vol: 0.6, pitch: 0.7 }); this.shake = Math.max(this.shake, 0.6); S.flags.rigHatch = true; this.rig.pendingHatch = false; this.renderTags(); this.renderSide(true); }
+    else if (name === 'hatchDone') { sfx('hammer_smash', { vol: 0.6, pitch: 0.7 }); this.shake = Math.max(this.shake, 0.6); logLine('HATCH CH-II UNBOLTED', 'ok'); S.flags.rigHatch = true; this.rig.pendingHatch = false; this.renderTags(); this.renderSide(true); }
   }
   // ---------------- mutation cartridges
   startCart(id) { const c = this.rig?.carts.get(id); if (!c || !c.owned) return; this.drag = { id, kind: c.kind, from: c.eq, over: null }; c.drag = c.cur.clone(); sfx('gun_magout', { vol: 0.5 }); this.select({ kind: 'cart', id }); if (this.focus.kind !== 'mut') this.setFocus({ kind: 'mut' }, true); }
@@ -643,17 +650,17 @@ export class LoadoutScreen {
     const D = this.drag; if (!D) return; this.drag = null; const c = this.rig?.carts.get(D.id); if (c) c.drag = null;
     if (cancel || !c) { this.rig?.sync(); return; }
     const k = D.over, sl = slots();
-    if (k && k.kind === D.kind && k.i < sl[k.kind]) { equip(k.kind, k.i, D.id); sfx('mutation', { vol: 0.6 }); this.m?.squash?.(0.2); this.m?.face?.set?.('smug', 1); this.exprT = 1.3; this.shake = Math.max(this.shake, 0.15); }
+    if (k && k.kind === D.kind && k.i < sl[k.kind]) { equip(k.kind, k.i, D.id); logLine(`SOCKET ${SOCK_KEYS[k.kind][k.i]} < ${(MUTATIONS[D.id]?.name || D.id).toUpperCase()}`); sfx('mutation', { vol: 0.6 }); this.m?.squash?.(0.2); this.m?.face?.set?.('smug', 1); this.exprT = 1.3; this.shake = Math.max(this.shake, 0.15); }
     else if (k) sfx('ui_error', { vol: 0.6 });
-    else if (D.from >= 0) { S.equipped[D.kind][D.from] = null; bus.emit('equip'); sfx('gun_magout', { vol: 0.6, pitch: 0.8 }); }
+    else if (D.from >= 0) { S.equipped[D.kind][D.from] = null; bus.emit('equip'); logLine(`SOCKET ${SOCK_KEYS[D.kind][D.from]} EJECTED`); sfx('gun_magout', { vol: 0.6, pitch: 0.8 }); }
     this.rig.sync(); this.renderSide(true); this.renderTags();
   }
   loadCart(id) {
     const d = MUTATIONS[id], sl = slots(), arr = S.equipped?.[d?.type]; if (!d || !arr) return; let i = arr.slice(0, sl[d.type]).findIndex((x) => !x);
     if (i < 0) i = this.sel?.kind === 'socket' && this.sel.sk === d.type ? this.sel.i : 0;
-    if (i >= sl[d.type]) { this.nope(); return; } equip(d.type, i, id); sfx('mutation', { vol: 0.6 }); this.m?.squash?.(0.2); this.rig?.sync(); this.renderSide(true); this.renderTags();
+    if (i >= sl[d.type]) { this.nope(); return; } equip(d.type, i, id); logLine(`SOCKET ${SOCK_KEYS[d.type][i]} < ${d.name.toUpperCase()}`); sfx('mutation', { vol: 0.6 }); this.m?.squash?.(0.2); this.rig?.sync(); this.renderSide(true); this.renderTags();
   }
-  eject(kind, i) { if (!S.equipped?.[kind]?.[i]) return; S.equipped[kind][i] = null; bus.emit('equip'); sfx('gun_magout', { vol: 0.6 }); this.rig?.sync(); this.renderSide(true); this.renderTags(); }
+  eject(kind, i) { if (!S.equipped?.[kind]?.[i]) return; S.equipped[kind][i] = null; logLine(`SOCKET ${SOCK_KEYS[kind][i]} EJECTED`); bus.emit('equip'); sfx('gun_magout', { vol: 0.6 }); this.rig?.sync(); this.renderSide(true); this.renderTags(); }
 
   // ---------------------------------------------------------------- keyboard (event-driven: input.onKey fires on keydown)
   onKey(code, e) {
@@ -736,7 +743,7 @@ export class LoadoutScreen {
     if (this.phase === 'on' && this.hatchT > 0 && (this.hatchT -= dt) <= 0 && this.rig.openHatch()) this.setFocus({ kind: 'overview' });
     if (this.dirty) { this.dirty = false; this.rig?.sync(); this.renderHead(); this.renderTags(); if (this.phase !== 'out') this.renderSide(true); }
     this.lcdTick(dt); this.hoverTick(dt); this.camTick(dt); this.poseTick(dt);
-    if (this.rig) this.rig.update(dt, { t: this.t, A: this.A, hover: this.hover, sel: this.sel, dragCart: this.drag?.id, dropSock: this.drag?.over || null });
+    if (this.rig) this.rig.update(dt, { t: this.t, A: this.A, dim: this.tab === 'tree' || this.phase === 'out' ? 0 : 1, hover: this.hover, sel: this.sel, dragCart: this.drag?.id, dropSock: this.drag?.over || null });
     if (this.tab === 'arsenal') this.benchTick(dt);
     if (this.phase === 'out') { let err = 0; for (const k of ['fx', 'fy', 'yaw', 'pitch', 'ld', 'nx', 'ny']) err = Math.max(err, Math.abs(this.cam[k] - this.cam0[k])); if ((this.pt > SWAP_OUT + 0.3 && err < 0.004) || this.pt >= OUT_T) this.finish(); }
   }
@@ -770,7 +777,7 @@ export class LoadoutScreen {
     return RIG_BOX;
   }
   focusView() {
-    const f = this.focus; if (f.kind === 'bay') { const s = BAY[f.pk]?.side || 0; return { yaw: s * 0.2, pitch: s ? 0.05 : 0.16 }; }
+    const f = this.focus; if (f.kind === 'bay') { const s = BAY[f.pk]?.side || 0; return { yaw: s * 0.14, pitch: s ? 0.05 : 0.16 }; }
     if (f.kind === 'mut') return { yaw: 0, pitch: 0.2 }; if (f.kind === 'kit') return { yaw: 0.4, pitch: 0.1 }; if (f.kind === 'arsenal') return { yaw: 0.32, pitch: 0.06 }; return { yaw: 0, pitch: 0.06 };
   }
   camTick(dt) {
@@ -779,9 +786,15 @@ export class LoadoutScreen {
     if (out && this.pt >= SWAP_OUT) T = this.cam0;
     else {
       const B = this.focusBox(), V = this.focusView(), A = this.area || { l: 0, r: innerWidth, t: 0, b: innerHeight }, W = innerWidth, H = innerHeight;
-      const cx = (B.x0 + B.x1) / 2 + v.px, cy = (B.y0 + B.y1) / 2 + v.py, bw = (B.x1 - B.x0) * U, bh = (B.y1 - B.y0) * U;
+      let cx = (B.x0 + B.x1) / 2 + v.px, cy = (B.y0 + B.y1) / 2 + v.py; const bw = (B.x1 - B.x0) * U, bh = (B.y1 - B.y0) * U;
       const th = Math.tan((engine.camera.fov * Math.PI) / 360), fw = Math.max(0.2, (A.r - A.l) / W), fh = Math.max(0.2, (A.b - A.t) / H), asp = W / H;
       const dist = Math.max(bw / (2 * th * asp * fw), bh / (2 * th * fh)) * 1.06 + (this.focus.kind === 'overview' ? 0.9 : 0.6), m = input.mouse || {}, t = this.t;
+      if (this.tab === 'tree') { // keep the board filling the free area: never frame the void past its edges
+        const dB = dist * v.zoom + 1.1 * U, vw = (dB * th * asp * fw) / U, vh = (dB * th * fh) / U, R = RIG_BOX, pad = 0.25;
+        const fit = (c, h, lo, hi) => (hi - lo <= 2 * h ? (lo + hi) / 2 : clamp(c, lo + h, hi - h));
+        cx = fit(cx, vw, R.x0 - pad, R.x1 + pad); cy = fit(cy, vh, R.y0 - pad, R.y1 + pad);
+        if (this.phase === 'on') { v.px = cx - (B.x0 + B.x1) / 2; v.py = cy - (B.y0 + B.y1) / 2; } // pan can't wind up past the stop
+      }
       const sway = Math.sin(t * 0.31) * 0.012 + Math.sin(t * 0.13 + 1) * 0.008, mx = this.phase === 'on' ? clamp(m.nx || 0, -1, 1) * 0.018 : 0, my = this.phase === 'on' ? clamp(m.ny || 0, -1, 1) * 0.012 : 0;
       T = { fx: P.x + cx * U, fy: P.y + cy * U, fz: -0.6 * U, yaw: V.yaw + v.yaw + sway + mx, pitch: V.pitch + v.pitch + my, ld: Math.log(dist * v.zoom), nx: (((A.l + A.r) / 2) / W) * 2 - 1, ny: -((((A.t + A.b) / 2) / H) * 2 - 1) };
     }
@@ -826,7 +839,7 @@ export class LoadoutScreen {
         if (t.kind === 'bay') { const r = this.rig.bays.get(t.pk); show = !t.hide; if (show && r) p = proj(this.rig.toWorld(r.label, _v)); }
         else if (t.kind === 'sock') { const f = this.focus; show = f.kind === 'mut' || (f.kind === 'bay' && f.pk === 'nucleus'); if (show) p = proj(this.rig.socketTag(t.sk, t.i, _v)); } // key hints only when zoomed: they crowd the overview
         else if (t.kind === 'rack') { const l = this.rig.labels['rack_' + t.rk]; if (l) p = proj(this.rig.toWorld(l, _v)); }
-        else if (t.kind === 'sockhd') p = proj(this.rig.toWorld(_w.set(0, -5.24, Z_BOARD + 0.1), _v));
+        else if (t.kind === 'sockhd') { const f = this.focus; show = !(f.kind === 'mut' || (f.kind === 'bay' && f.pk === 'nucleus')); if (show) p = proj(this.rig.toWorld(_w.set(0, -5.36, Z_BOARD + 0.1), _v)); } // zoomed: the key hints take this row
         else if (t.kind === 'hov') {
           const h = this.hover?.kind === 'node' ? this.hover : this.sel?.kind === 'node' ? this.sel : null, nd = h && this.rig.nodes.get(h.id);
           show = !!nd && !nd.sealed;

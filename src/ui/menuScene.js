@@ -65,7 +65,7 @@ export class MenuScene {
   add(o) { this.objs.push(o); }
   update(dt) {
     this.t += dt; const t = this.t; shared.time.value += dt; const bt = (t * 66 / 60) % 1; shared.beat.value = Math.pow(1 - bt, 6) + Math.pow(Math.max(0, 1 - Math.abs(bt - 0.22) * 6), 3) * 0.6;
-    const beat = shared.beat.value; this.glow.material.opacity = 0.55 + beat * 0.45; this.glow.scale.setScalar(90 + beat * 8); this.heartLight.intensity = 400 + beat * 600;
+    const beat = shared.beat.value; this.glow.material.opacity = 0.28 + beat * 0.22; this.glow.scale.setScalar(90 + beat * 8); this.heartLight.intensity = 400 + beat * 600;
     this.room.update?.(dt);
     // hero: cape in the wind, chest out, little hat spin
     const m = this.hero, ay = 0.6 + Math.sin(t * 0.5) * 0.06; m.aim(0.8, ay); m.update(dt, { vx: -0.4 + Math.sin(t * 0.5) * 0.3, vy: 0.2 });

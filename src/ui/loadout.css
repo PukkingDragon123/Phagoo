@@ -57,7 +57,7 @@
 /* ---------------------------------------------------------------- header: ID plate, tab push-buttons, LCD counters */
 .lo-head { position: absolute; left: calc(var(--px) * 6); right: calc(var(--px) * 6); top: calc(var(--px) * 5); height: calc(var(--px) * 26); display: flex; align-items: stretch; gap: calc(var(--px) * 5);
   transform: translateY(calc(var(--px) * -40)); transition: transform .3s steps(4) .2s; }
-.lo-id { display: flex; flex-direction: column; justify-content: center; gap: var(--px); padding: 0 calc(var(--px) * 8); color: var(--ink-dark); background-color: var(--enamel); }
+.lo-id { display: flex; flex-direction: column; justify-content: center; gap: var(--px); padding: 0 calc(var(--px) * 12); color: var(--ink-dark); background-color: var(--enamel); }
 .lo-idn { font: calc(var(--u-head) * var(--z1)) / calc(var(--px) * 6) var(--f-head); }
 .lo-ids { font: calc(var(--u-mono) * var(--z1)) / calc(var(--px) * 5) var(--f-mono); color: var(--enamel-4); }
 .lo-tabs { display: flex; gap: calc(var(--px) * 2); align-items: stretch; }
@@ -129,6 +129,13 @@
 .ro-req { display: flex; align-items: center; gap: calc(var(--px) * 3); font: calc(var(--u-mono) * var(--z1)) / calc(var(--px) * 7) var(--f-mono); color: var(--crt-dim); }
 .ro-req b { color: var(--crt-2); }
 .ro-req.ok b { color: var(--crt); }
+.ro-wrap { display: flex; flex-direction: column; min-height: 100%; }
+.ro-log { margin-top: auto; padding-top: calc(var(--px) * 3); font: calc(var(--u-mono) * var(--z1)) / calc(var(--px) * 6) var(--f-mono); color: var(--crt-dim); }
+.ro-log p { display: flex; gap: calc(var(--px) * 3); margin: 0; white-space: nowrap; overflow: hidden; }
+.ro-log p:last-child { color: var(--crt-2); }
+.ro-log p.ok:last-child { color: var(--crt); }
+.ro-log p.bad:last-child { color: #e86a5a; }
+.ro-log b { font-weight: normal; color: var(--crt-dim); }
 .ro-rows { display: flex; flex-direction: column; }
 .ro-row { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: calc(var(--px) * 3); padding: var(--px) calc(var(--px) * 2); margin: 0 calc(var(--px) * -2);
   font: calc(var(--u-mono) * var(--z1)) / calc(var(--px) * 7) var(--f-mono); color: var(--crt-2); }

@@ -77,7 +77,7 @@ export class UI {
     const con = h('div', 'console'); el.appendChild(con);
     const badge = h('div', 'cbadge'); con.appendChild(badge);
     const putPlate = () => { badge.innerHTML = ''; badge.appendChild(canvasAt(nameplate())); }; putPlate(); fontsReady.then(putPlate);
-    con.appendChild(h('div', 'csub', `<span class="tape">IMMUNE RESPONSE UNIT</span><em>MK.II · 4TH PHAGOCYTE DIV.</em>`));
+    con.appendChild(h('div', 'csub', `<span class="tape">IMMUNE RESPONSE UNIT</span><em>MK.II</em>`));
     const scr = h('div', 'cscreen', '<div class="crtx"></div>'); con.appendChild(scr); const crt = scr.querySelector('.crtx');
     const list = h('nav', 'tmenu'); con.appendChild(list); const items = [];
     const add = (label, fn, sub) => { const b = pushBtn(String(items.length + 1).padStart(2, '0'), label, sub); b.onmouseenter = () => sel(items.indexOf(b)); b.onclick = () => { sfx('ui_click'); press(b); fn(); }; list.appendChild(b); items.push(b); };
@@ -85,12 +85,12 @@ export class UI {
     if (d) add('CONTINUE', () => this.startGame(true), `${(ROOMS[d.room]?.name || 'Bloodstream').toUpperCase()} · LV ${d.level ?? 1}`);
     add(d ? 'NEW OPERATION' : 'DEPLOY', () => (d ? this.confirm('Start a new operation? Your current save will be overwritten.', () => this.startGame(false)) : this.startGame(false)));
     add('SETTINGS', () => this.settings()); add('FIELD MANUAL', () => this.manual()); add('MEDALS', () => this.trophies()); add('CREDITS', () => this.credits());
-    con.appendChild(h('footer', 'cfoot', `<i class="hzs"></i><span><kbd>W</kbd><kbd>S</kbd> SELECT <kbd>ENTER</kbd> CONFIRM</span><em>BUILD 2.0</em>`));
+    con.appendChild(h('footer', 'cfoot', `<i class="hzs"></i><div><span><kbd>W</kbd><kbd>S</kbd>SELECT<kbd>ENTER</kbd>CONFIRM</span><em>REV 2.0</em></div>`));
     el.appendChild(h('div', 'tstamp', `<b>OP-FILE</b><span>PHG-${serial(Date.now() >> 20)}</span><span>CLEARANCE MACROPHAGE</span><small>BEST WITH HEADPHONES</small>`));
     skin(con, 'steel', { seed: 'console', inset: 4 }); skin(scr, 'crt', { seed: 'tcrt', bezel: 4 }); skin(el.querySelector('.tstamp'), 'manila', { seed: 'tag', hole: 'left', screws: false });
     const press = (b) => { b.classList.remove('press'); void b.offsetWidth; b.classList.add('press'); };
     // status CRT: typed boot lines
-    const lines = [`PHG-${serial(S.look ? JSON.stringify(S.look) : 'u')} ONLINE`, d ? `LAST SECTOR  ${(ROOMS[d.room]?.name || 'BLOODSTREAM').toUpperCase()}` : 'NO OPERATION ON RECORD', d ? `LV ${String(d.level ?? 1).padStart(2, '0')}   T+${fmtTime(d.playTime)}` : 'HOST BODY  STABLE', 'AWAITING ORDERS'];
+    const lines = [`UNIT PHG-${serial(S.look ? JSON.stringify(S.look) : 'u')} ONLINE`, d ? `SECTOR ${(ROOMS[d.room]?.name || 'BLOODSTREAM').toUpperCase()}`.slice(0, 20) : 'NO SAVE ON RECORD', d ? `LV ${String(d.level ?? 1).padStart(2, '0')}  T+${fmtTime(d.playTime)}` : 'HOST BODY STABLE', 'AWAITING ORDERS'];
     let ct = 0; const typeCRT = (dt) => { ct += dt; let left = Math.floor(ct * 46), out = ''; for (const L of lines) { if (left <= 0) break; out += '&gt; ' + esc(L.slice(0, left)) + '\n'; left -= L.length + 4; } crt.innerHTML = out.replace(/\n$/, '') + (Math.floor(ct * 2.5) % 2 ? '<i class="crs"></i>' : ''); };
     let cur = -1; const sel = (i) => { if (i === cur) return; items.forEach((b, j) => b.classList.toggle('on', j === i)); if (cur >= 0) sfx('ui_hover'); cur = i; };
     sel(0);
@@ -194,14 +194,14 @@ export class UI {
     let t = 0; const off = engine.on((dt, raw) => { t += raw; if (!grid.isConnected) return off(); grid.querySelectorAll('.got canvas').forEach((c) => { const nm = c.dataset.icon; if (!ICONS[nm]) return; const g = c.getContext('2d'); g.clearRect(0, 0, 40, 40); g.drawImage(getIconArt(nm, Math.floor(t * 8)), 0, 0); }); });
   }
   credits() {
-    const { body } = this.panel('CREDITS', 'credits', { code: 'CR' }); const well = h('div', 'crtwell roller'); body.appendChild(well); skin(well, 'crt', { seed: 'cred', bezel: 4 }); const roll = h('div', 'roll'); well.appendChild(roll);
+    const { body } = this.panel('CREDITS', 'credits', { code: 'CR' }); const well = h('div', 'crtwell roller'); body.appendChild(well); skin(well, 'crt', { seed: 'cred', bezel: 4 }); const win = h('div', 'rwin'); well.appendChild(win); const roll = h('div', 'roll'); win.appendChild(roll);
     roll.innerHTML = `<div class="cl big">PHAGOO</div><div class="cl">IMMUNE RESPONSE UNIT MK.II</div><div class="cl dim">a tiny immune odyssey</div><div class="sp"></div>
       <div class="ch">STARRING</div><div class="cl">PHAGOO <em>the bravest little white blood cell</em></div><div class="cl">Papa Phago <em>and his majestic mustache</em></div><div class="cl">Mama Cyta <em>rule three keeper</em></div><div class="cl">Captain Myo <em>Bloodstream Fire Brigade</em></div><div class="cl">Nurse Mari <em>marrow medic · glucose connoisseur</em></div>
       <div class="ch">HOSTILES</div><div class="cl">Gingivore <em>the Plaque Titan</em></div><div class="cl">Malignus <em>the Tumor King</em></div><div class="cl">Carcino-Crabs <em>pinchy</em></div>
       <div class="ch">BUILT WITH</div><div class="cl">Three.js · postprocessing · Blender · Web Audio</div><div class="cl">Procedural tissue, guns, sound &amp; music</div>
       <div class="ch">SPECIAL THANKS</div><div class="cl">Every white blood cell working overtime inside you right now.</div><div class="sp"></div><div class="cl big">THANK YOU</div><div class="cl dim">for playing</div><div class="sp"></div><div class="cl dim">END OF TRANSMISSION</div>`;
     try { audio.music('family', { fade: 2 }); } catch {}
-    const t0 = performance.now(); const off = engine.on(() => { if (!roll.isConnected) { off(); try { audio.music(this.game?.room?.def.music ?? 'menu', { fade: 2 }); } catch {} return; } const t = (performance.now() - t0) / 1000, px = artPx(), H = well.clientHeight, y = Math.round((H - t * 14 * px) / px) * px; roll.style.transform = `translateY(${Math.max(y, -roll.offsetHeight)}px)`; });
+    const t0 = performance.now(); const off = engine.on(() => { if (!roll.isConnected) { off(); try { audio.music(this.game?.room?.def.music ?? 'menu', { fade: 2 }); } catch {} return; } const t = (performance.now() - t0) / 1000, px = artPx(), H = win.clientHeight, y = Math.round((H - t * 14 * px) / px) * px; roll.style.transform = `translateY(${Math.max(y, -roll.offsetHeight)}px)`; });
   }
 
   // ================= IN-GAME =================

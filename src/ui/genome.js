@@ -28,9 +28,9 @@ export const BAYS = [
   { pk: 'mito', side: 1, row: 3, no: '09', fluid: FL.amber, ch2: true },
 ].filter((b) => PARTS[b.pk]);
 export const BAY = Object.fromEntries(BAYS.map((b) => [b.pk, b]));
-const ROWS = [2.25, 0.75, -0.75, -2.25];
-const JX = 2.2, TX0 = 2.95, TDX = 0.9, FORK = 0.37, BAY_X1 = 5.05, LAB_X = 5.12;
-const Z_BOARD = -1.7, Z_MOD = -1.05, Z_CON = -1.08, RING_R = 1.32;
+const ROWS = [2.7, 0.9, -0.9, -2.7]; // 1.8 apart: forked pairs (±FORK) keep a gutter to the next row's pair
+const JX = 2.2, TX0 = 2.95, TDX = 0.9, FORK = 0.45, BAY_X1 = 5.05, LAB_X = 5.12;
+const Z_BOARD = -1.55, Z_MOD = -1.05, Z_CON = -1.08, RING_R = 1.32;
 const VIAL_H = 0.38, CAP_Y = 0.24;
 const SOCK_Y = -4.35, NUC_Y0 = -2.45, NUC_DY = 0.8, NUC_DX = 0.85;
 export const SOCK_KEYS = { active: ['Q', '2', '3'], passive: ['I', 'II', 'III'] };
@@ -38,8 +38,8 @@ const SOCK_X = { active: [-1.6, -1.05, -0.5], passive: [0.5, 1.05, 1.6] };
 export const MUT_ORDER = { active: Object.keys(MUTATIONS).filter((id) => MUTATIONS[id].type === 'active'), passive: Object.keys(MUTATIONS).filter((id) => MUTATIONS[id].type === 'passive') };
 const RACK_X = { active: -4.45, passive: 2.55 }, RACK_COLS = 4, RACK_DX = 0.6, RACK_Y = [-4.08, -4.62];
 // overview framing (what the camera fits) and the hatch cabinet
-export const RIG_BOX = { x0: -7.2, x1: 7.2, y0: -5.62, y1: 3.3 };
-const HATCH = { x0: 1.88, x1: 5.16, y0: -3.02, y1: 1.52 };
+export const RIG_BOX = { x0: -7.2, x1: 7.2, y0: -5.62, y1: 3.78 };
+const HATCH = { x0: 1.88, x1: 5.16, y0: -3.58, y1: 1.79 };
 export const ch2Open = () => !!(S.flags?.ch2 || S.flags?.boss1 || (S.chapter || 0) >= 2);
 export const ch2Seen = () => BAYS.some((b) => b.ch2 && (PARTS[b.pk]?.nodes || []).some((n) => S.nodes?.[n.id]));
 export const hatchShut = () => !ch2Open() && !ch2Seen();
@@ -234,6 +234,9 @@ export class GeneRig {
     this.fx = new PixFx(R); this.packets = []; this.packetMesh = new THREE.InstancedMesh(G.unit, M.packet, 40); this.packetMesh.count = 40; this.packetMesh.frustumCulled = false; this.packetMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     for (let i = 0; i < 40; i++) { this.packetMesh.setMatrixAt(i, _m.makeScale(0, 0, 0)); this.packetMesh.setColorAt(i, _c.set('#ffffff')); } R.add(this.packetMesh);
     this.ray = new THREE.Raycaster();
+    // bench lights: on the ARSENAL / KIT tabs the board behind the specimen drops into shadow so the cell reads first
+    this.dimmer = new THREE.Mesh(new THREE.PlaneGeometry(40, 30).translate(0, 0, -0.34), new THREE.MeshBasicMaterial({ color: 0x050607, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    this.dimmer.visible = false; this.dimmer.renderOrder = 2; this.dimK = 0; R.add(this.dimmer);
   }
   piece(o, d, l, mode, extra = {}) { const p = { o, d, l, mode, p0: o.position.clone(), s0: o.scale.clone(), r0: o.rotation.clone(), ...extra }; this.pieces.push(p); return p; }
 
@@ -280,7 +283,7 @@ export class GeneRig {
   buildBay(bay) {
     const R = this.root, pk = bay.pk, P = PARTS[pk], s = bay.side, pos = layoutBay(bay), rec = { bay, pk, nodes: [], edges: [] }; this.bays.set(pk, rec);
     let jx, jy, bx0, bx1, by0, by1;
-    if (s) { const rowY = ROWS[bay.row]; jx = s * JX; jy = rowY; bx0 = Math.min(s * 1.95, s * BAY_X1); bx1 = Math.max(s * 1.95, s * BAY_X1); by0 = rowY - 0.72; by1 = rowY + 0.72; rec.label = V3(s * LAB_X, rowY, Z_MOD); }
+    if (s) { const rowY = ROWS[bay.row]; jx = s * JX; jy = rowY; bx0 = Math.min(s * 1.95, s * BAY_X1); bx1 = Math.max(s * 1.95, s * BAY_X1); by0 = rowY - 0.87; by1 = rowY + 0.87; rec.label = V3(s * LAB_X, rowY, Z_MOD); }
     else { jx = 0; jy = -1.72; bx0 = -1.3; bx1 = 1.3; by0 = -3.58; by1 = -1.5; rec.label = V3(0, -3.68, Z_MOD); }
     rec.box = { x0: bx0, x1: bx1, y0: by0, y1: by1 }; rec.j = V3(jx, jy, Z_CON);
     // painted bay plate on the board
@@ -382,7 +385,7 @@ export class GeneRig {
       for (const x of [x0, x1]) parts.push([box(0.06, 1.05, 0.38, x, (RACK_Y[0] + RACK_Y[1]) / 2 - 0.02, Z_BOARD + 0.19), '#4a5055']);
       for (let i = 0; i < RACK_COLS * 2; i++) { const x = RACK_X[kind] + (i % RACK_COLS) * RACK_DX, y = RACK_Y[(i / RACK_COLS) | 0]; parts.push([box(0.28, 0.02, 0.24, x, y - 0.17, Z_BOARD + 0.22), '#2c3034']); }
       const m = mesh(merged(parts), M.vc); R.add(m); this.piece(m, 0.58, 0.16, 'push');
-      this.labels['rack_' + kind] = V3((x0 + x1) / 2, -5.24, Z_BOARD + 0.1);
+      this.labels['rack_' + kind] = V3((x0 + x1) / 2, -5.36, Z_BOARD + 0.1);
     }
     for (const kind of ['active', 'passive']) MUT_ORDER[kind].forEach((id, i) => {
       const d = MUTATIONS[id], g = new THREE.Group(); R.add(g); g.visible = false;
@@ -509,6 +512,8 @@ export class GeneRig {
   update(dt, ctx) {
     if (!this.built) return; const t = ctx.t, A = ctx.A ?? 1; this.assembled = A >= 1;
     if (this.P) this.place();
+    this.dimK = clamp(this.dimK + Math.sign((ctx.dim || 0) - this.dimK) * dt * 4); const dq = Math.round(this.dimK * 4) / 4; // stepped, like banks of lamps going out
+    this.dimmer.visible = dq > 0; this.dimmer.material.opacity = dq * 0.8 * A;
     // assembly: every piece eases in from its delay; stepped motion so it reads as machinery, not tweening
     if (A < 1 || this.lastA !== A) {
       for (const p of this.pieces) {
