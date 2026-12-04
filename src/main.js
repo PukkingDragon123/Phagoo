@@ -17,7 +17,7 @@ import audio from './audio/audio.js';
 
 const root = document.getElementById('ui');
 engine.init(document.getElementById('gl'));
-try { engine.setPixelMode?.(settings.pixel || 'crisp'); } catch (e) { console.warn('pixel mode', e); }
+try { engine.setPixelMode?.(settings.pixel || 'hd'); } catch (e) { console.warn('pixel mode', e); }
 engine.onLate(() => input.endFrame());
 engine.start(); window.__engine = engine;
 

@@ -23,7 +23,8 @@ export function freshState() {
   };
 }
 export let S = freshState();
-export const settings = Object.assign({ master: 0.8, music: 0.7, sfx: 0.9, quality: 'high', shake: 1, motionBlur: true, pixel: 'crisp' }, safeParse(lsGet(SKEY)));
+export const settings = Object.assign({ master: 0.8, music: 0.7, sfx: 0.9, quality: 'high', shake: 1, motionBlur: true, pixel: 'hd' }, safeParse(lsGet(SKEY)));
+if (!settings.pixV) { settings.pixel = 'hd'; settings.pixV = 2; } // round 5: HD (less pixelated) is the new default
 function safeParse(s) { try { return s ? JSON.parse(s) : {}; } catch { return {}; } }
 function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
 export function saveSettings() { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch {} }

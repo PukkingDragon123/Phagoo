@@ -26,7 +26,7 @@ const fmtTime = (s) => { s = Math.floor(s || 0); const hh = Math.floor(s / 3600)
 const serial = (t) => { let n = 11; for (const ch of String(t)) n = (n * 31 + ch.charCodeAt(0)) % 9973; return String(n).padStart(4, '0'); };
 const saveData = () => { try { return JSON.parse(localStorage.getItem('phagoo_save_v1')) || null; } catch { return null; } };
 const iconScale = () => (artPx() >= 4 ? 2 : 1);
-const PIXEL = [['crisp', 'Crisp', 'Fine pixels, sharpest detail'], ['retro', 'Retro', 'Classic 16-bit chunk'], ['chunky', 'Chunky', 'Big bold pixels, fastest']];
+const PIXEL = [['hd', 'HD', 'Clean, sharpest detail'], ['crisp', 'Crisp', 'Fine pixels'], ['retro', 'Retro', 'Classic 16-bit chunk'], ['chunky', 'Chunky', 'Big bold pixels, fastest']];
 // field manual. keys: kbd labels; '/' = alternative
 const MANUAL = [
   ['Movement', [[['W', 'A', 'S', 'D'], 'Swim'], [['Shift'], 'Sprint', 'tap to dash once learned'], [['Space'], 'Spin push', 'hold to drill']]],
@@ -159,7 +159,7 @@ export class UI {
     c1.appendChild(h('h3', '', 'Audio')); c1.append(fader('master', 'Master'), fader('music', 'Music'), fader('sfx', 'Effects'));
     c1.appendChild(h('h3', '', 'Feel')); c1.append(fader('shake', 'Shake'));
     c2.appendChild(h('h3', '', 'Video'));
-    c2.append(...selector('Pixel Size', PIXEL.map(([v, t]) => [v, t]), () => settings.pixel || 'crisp', (v) => this.setPixel(v), (v) => (PIXEL.find((p) => p[0] === v) || PIXEL[0])[2]));
+    c2.append(...selector('Pixel Size', PIXEL.map(([v, t]) => [v, t]), () => settings.pixel || 'hd', (v) => this.setPixel(v), (v) => (PIXEL.find((p) => p[0] === v) || PIXEL[0])[2]));
     c2.append(toggle('Quality', [['high', 'High'], ['low', 'Low']], () => settings.quality, (v) => (settings.quality = v)));
     // --- field manual
     const mp = page('controls', 'Controls'); mp.appendChild(h('div', 'crtwell', manualHTML()));

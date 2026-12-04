@@ -58,6 +58,7 @@ class PaintEffect extends Effect {
 
 // rows = virtual render rows; dither = Bayer strength; levels = palette steps per channel; ink = outline strength; edge = outline depth threshold
 export const PIX_MODES = {
+  hd: { rows: 1080, dither: 0.08, levels: 48, ink: 0.55, edge: 0.12 }, // near-native: clean low-poly look, light outline, almost no dither
   crisp: { rows: 540, dither: 0.32, levels: 16, ink: 0.85, edge: 0.14 },
   retro: { rows: 360, dither: 0.45, levels: 12, ink: 1, edge: 0.17 },
   chunky: { rows: 270, dither: 0.55, levels: 9, ink: 1, edge: 0.2 },
@@ -65,7 +66,7 @@ export const PIX_MODES = {
 
 class Engine {
   init(canvas) {
-    this.pixMode = this.pixMode || 'crisp';
+    this.pixMode = this.pixMode || 'hd';
     const r = (this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false, depth: true }));
     r.setPixelRatio(this.pixRatio());
     r.setSize(innerWidth, innerHeight);
@@ -149,9 +150,9 @@ class Engine {
   }
   // Pixel size: integer upscale of a low-res buffer. 'crisp' ~540 rows (2x at 1080p), 'retro' ~360, 'chunky' ~270; low quality goes one step chunkier.
   // The pixel pass is tuned per mode: finer buffers get a lighter dither and more palette levels so they read clean, not noisy.
-  pixRatio() { const rows = PIX_MODES[this.pixMode || 'crisp']?.rows ?? 540; const s = Math.max(1, Math.round(innerHeight / rows)) + (this.quality === 'low' ? 1 : 0); this.pix = s; return 1 / s; }
-  setPixelMode(mode = 'crisp') {
-    if (!PIX_MODES[mode]) mode = 'crisp'; this.pixMode = mode; const M = PIX_MODES[mode];
+  pixRatio() { const rows = PIX_MODES[this.pixMode || 'hd']?.rows ?? 540; const s = Math.max(1, Math.round(innerHeight / rows)) + (this.quality === 'low' ? 1 : 0); this.pix = s; return 1 / s; }
+  setPixelMode(mode = 'hd') {
+    if (!PIX_MODES[mode]) mode = 'hd'; this.pixMode = mode; const M = PIX_MODES[mode];
     if (this.paint) { const u = this.paint.uniforms; u.get('uPaint').value = M.dither; u.get('uLevels').value = M.levels; u.get('uInk').value = M.ink; u.get('uEdgeK').value = M.edge; }
     if (this.renderer) this.resize();
     return mode;
